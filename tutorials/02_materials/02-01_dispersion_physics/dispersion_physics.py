@@ -835,7 +835,7 @@ def run_single_cell_bulk_ade(material, dt, nt, f0, fwidth, freqs):
     measured permittivity ``eps_FIT(f) = D_x(f) / (eps_0 * E_x(f))`` and the
     time-domain polarization ``P_x(t) = D_x(t) - eps_0 * eps_inf * E_x(t)``.
     """
-    grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.01, 0.01, 1, 1, 1, verbose=0)
+    grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.01, 0.01, 2, 2, 2, verbose=0)
     solver = SolverFIT3D(
         grid,
         dt=dt,
@@ -920,7 +920,7 @@ def run_dispersive_slab_pair(
     freqs = np.asarray(freqs, dtype=np.float64)
 
     def _run_one(mat):
-        grid = GridFIT3D(-dxy, dxy, -dxy, dxy, zmin, zmax, 2, 2, nz, verbose=0)
+        grid = GridFIT3D(-dxy, dxy, -dxy, dxy, zmin, zmax, 3, 3, nz + 1, verbose=0)
         solver = SolverFIT3D(
             grid,
             cfln=cfln,
@@ -1751,7 +1751,7 @@ def _plot_setup_schematic(fig_dir):
     zmax = zmin + nz * dz
     dxy = 4.0 * dz
     grid_slab = GridFIT3D(
-        -dxy, dxy, -dxy, dxy, zmin, zmax, 2, 2, nz, verbose=0
+        -dxy, dxy, -dxy, dxy, zmin, zmax, 3, 3, nz + 1, verbose=0
     )
     solver_slab = SolverFIT3D(
         grid_slab,

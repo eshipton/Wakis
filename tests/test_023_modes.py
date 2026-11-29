@@ -22,7 +22,18 @@ def _pec_guide(Na, Nb, length, axis="z", ends="cpml", use_gpu=False):
     a = "xyz".index(axis)
     n = [0, 0, 0]
     n[a], n[(a + 1) % 3], n[(a + 2) % 3] = length, Na, Nb
-    grid = wakis.GridFIT3D(0, n[0] * DX, 0, n[1] * DX, 0, n[2] * DX, *n, verbose=0)
+    grid = wakis.GridFIT3D(
+        0,
+        n[0] * DX,
+        0,
+        n[1] * DX,
+        0,
+        n[2] * DX,
+        n[0] + 1,
+        n[1] + 1,
+        n[2] + 1,
+        verbose=0,
+    )
     bc = ["pec"] * 3
     bc[a] = ends
     solver = wakis.SolverFIT3D(
@@ -99,7 +110,16 @@ def test_slab_te0_neff():
         dx = lam / (n1 * cells)
         Nx = int(round(4 * lam / dx))
         grid = wakis.GridFIT3D(
-            -Nx * dx / 2, Nx * dx / 2, 0, dx, 0, 4 * dx, Nx, 1, 4, verbose=0
+            -Nx * dx / 2,
+            Nx * dx / 2,
+            0,
+            dx,
+            0,
+            4 * dx,
+            Nx + 1,
+            2,
+            5,
+            verbose=0,
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -109,13 +129,13 @@ def test_slab_te0_neff():
         )
         # Ey and Ez sit on the x nodes, Ex on the midpoints; nodes on an
         # interface get the mean permittivity (tangential E continuous)
-        nodes = grid.x[:Nx]
-        mids = 0.5 * (grid.x[:-1] + grid.x[1:])
+        nodes = grid.x
+        mids = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
         for comp, x in (("x", mids), ("y", nodes), ("z", nodes)):
             dist = np.abs(x) - d / 2
             eps_r = np.where(dist < 0, n1**2, n2**2)
             eps_r = np.where(np.abs(dist) < 1e-6 * dx, (n1**2 + n2**2) / 2, eps_r)
-            for i in range(Nx):
+            for i in range(solver.Nx):
                 solver.ieps[i, :, :, comp] = 1 / (epsilon_0 * eps_r[i])
 
         mode = solve_modes(
@@ -142,7 +162,7 @@ def test_huygens_sheet(boundary, use_gpu):
     """
     dz = 5e-3
     grid = wakis.GridFIT3D(
-        -0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 2, 2, int(1.2 / dz), verbose=0
+        -0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 3, 3, int(1.2 / dz) + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,

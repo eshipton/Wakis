@@ -70,10 +70,10 @@ def _grid_edge_midpoints(grid):
     """Return flattened Fortran-ordered edge midpoint coordinates (xs, ys, zs)
     for the three edge families of ``grid``."""
     nx, ny, nz = grid.Nx, grid.Ny, grid.Nz
-    xn, yn, zn = grid.x[:-1], grid.y[:-1], grid.z[:-1]
-    xm = 0.5 * (grid.x[:-1] + grid.x[1:])
-    ym = 0.5 * (grid.y[:-1] + grid.y[1:])
-    zm = 0.5 * (grid.z[:-1] + grid.z[1:])
+    xn, yn, zn = grid.x, grid.y, grid.z
+    xm = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    ym = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
+    zm = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
     X0, Y0, Z0 = np.meshgrid(xm, yn, zn, indexing="ij")
     X1, Y1, Z1 = np.meshgrid(xn, ym, zn, indexing="ij")
     X2, Y2, Z2 = np.meshgrid(xn, yn, zm, indexing="ij")
@@ -247,11 +247,10 @@ def baseline_cartesian_eigenfrequencies(
             b,
             0.0,
             d,
-            nx,
-            ny,
-            nz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
             conformal=conformal,
-            boundary_at_domain_edge=True,
             verbose=0,
         )
         solver = SolverFIT3D(
@@ -278,13 +277,12 @@ def baseline_cartesian_eigenfrequencies(
             a,
             0.0,
             length,
-            nx,
-            ny,
-            nz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
             stl_solids={"cavity": cyl},
             stl_materials={"cavity": "vacuum"},
             conformal=conformal,
-            boundary_at_domain_edge=True,
             verbose=0,
         )
         solver = SolverFIT3D(
@@ -313,13 +311,12 @@ def baseline_cartesian_eigenfrequencies(
             a,
             -a,
             a,
-            nx,
-            ny,
-            nz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
             stl_solids={"cavity": sph},
             stl_materials={"cavity": "vacuum"},
             conformal=conformal,
-            boundary_at_domain_edge=True,
             verbose=0,
         )
         solver = SolverFIT3D(

@@ -724,8 +724,8 @@ def build_rgb_array_mesh(
 
     # GridFIT3D adds 1 edge ghost cell along non-periodic axes (x, y) and 1 along z
     # which SolverFIT3D removes along periodic z (so solver.Nx == grid.Nx, solver.Ny == grid.Ny)
-    nx_solver = int(grid.Nx)
-    ny_solver = int(grid.Ny)
+    nx_solver = int(grid.Nx) - 1
+    ny_solver = int(grid.Ny) - 1
     meta = {
         "channel": channel,
         "wavelength_m": wl,
@@ -1553,7 +1553,7 @@ def record_incoherent_Vs_coherent_movie_frames(
         multi_src.update(solver, t)
         solver.one_step()
         if step % stride == 0 and len(frames_ex) < n_frames:
-            frames_ex.append(np.array(solver.E[:, :, 0, "x"], dtype=float))
+            frames_ex.append(np.array(solver.E[:-1, :-1, 0, "x"], dtype=float))
             times_fs.append(float(t * 1e15))
 
     x_um = (grid.x[:-1] + 0.5 * grid.dx) * 1e6

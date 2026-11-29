@@ -343,8 +343,8 @@ def _bilinear_yee_weights_2d(grid, component, x0, y0):
     on the staggered 2D Yee grid for `component` in `('x', 'y', 'z')`.
     """
     c = "xyz".index(component[-1].lower())
-    ux = 0.5 * (grid.x[:-1] + grid.x[1:]) if c == 0 else grid.x[:-1]
-    uy = 0.5 * (grid.y[:-1] + grid.y[1:]) if c == 1 else grid.y[:-1]
+    ux = 0.5 * (grid.x[:-1] + grid.x[1:]) if c == 0 else grid.x
+    uy = 0.5 * (grid.y[:-1] + grid.y[1:]) if c == 1 else grid.y
 
     i0 = int(np.clip(np.searchsorted(ux, x0) - 1, 0, len(ux) - 2))
     j0 = int(np.clip(np.searchsorted(uy, y0) - 1, 0, len(uy) - 2))
@@ -375,7 +375,7 @@ class InterpolatedCurrentSource2D(CurrentSource):
         )
         vol = np.ones(4, dtype=float)
         for d in range(3):
-            widths = solver.grid.L if d == c else solver.grid.tL
+            widths = solver.grid.L if d == c else solver.tL
             vol = vol * widths[ix, iy, iz, "xyz"[d]]
         weights = (self.amplitude * w_interp) / vol
         flat = _flat_index(solver, self.component, ix, iy, iz)
@@ -498,8 +498,16 @@ def assign_materials_2d_dispersive(solver, structures, frequency, averaging="kot
     disp_mat = None
 
     for comp in range(3):
-        coords_1d = [centers[d] if d == comp else nodes[d][:-1] for d in range(3)]
-        sizes_1d = [prim_steps[d] if d == comp else dual_steps[d] for d in range(3)]
+        coords_1d = [
+            np.append(centers[d], nodes[d][-1]) if d == comp else nodes[d]
+            for d in range(3)
+        ]
+        sizes_1d = [
+            np.append(prim_steps[d], prim_steps[d][-1])
+            if d == comp
+            else dual_steps[d]
+            for d in range(3)
+        ]
         X, Y, Z = np.meshgrid(*coords_1d, indexing="ij")
         SX, SY, SZ = np.meshgrid(*sizes_1d, indexing="ij")
 
@@ -829,6 +837,8 @@ def build_uniform_aligned_grid(
     z_nodes = np.array([-0.5 * dz, 0.5 * dz])
 
     grid = GridFIT3D(x=x_nodes, y=y_nodes, z=z_nodes, verbose=0)
+    grid.tL[:, :, 0, "z"] = dz
+    grid.tL[:, :, -1, "z"] = 0.0
     info = {
         "dx": dx,
         "dx_skin": dx,
@@ -994,6 +1004,8 @@ def build_graded_horn_grid(
     z_nodes = np.array([-0.5 * dz, 0.5 * dz])
 
     grid = GridFIT3D(x=x_nodes, y=y_nodes, z=z_nodes, verbose=0)
+    grid.tL[:, :, 0, "z"] = dz
+    grid.tL[:, :, -1, "z"] = 0.0
     info = {
         "dx": dx,
         "dx_skin": dx_skin,

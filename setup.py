@@ -60,5 +60,11 @@ setup(
         "all": ["pyvista[jupyter]>=0.47.0", "jupyterlab", "ipympl", "bihc", "iddefix"],
         "test": ["pytest", "pytest-cov", "pyyaml", "fmmax"],
         "inverse": ["jax"],
+        "mcp": ["mcp>=2.3,<3; python_version >= '3.10'", "matplotlib"],
+    },
+    entry_points={
+        "console_scripts": [
+            "wakis-mcp=wakis.mcp_server.__main__:main",
+        ],
     },
 )

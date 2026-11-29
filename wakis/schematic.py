@@ -300,16 +300,7 @@ def _resolve_grid_and_solver(obj: Any) -> tuple[Any, Any]:
 def _axis_physical_nodes(grid: Any, axis: int) -> np.ndarray:
     """Return physical grid node coordinates [m] along ``axis`` (0=x, 1=y, 2=z)."""
     name = "xyz"[axis]
-    nodes = np.asarray(getattr(grid, name), dtype=float)
-    edge_ghosts = getattr(grid, "edge_ghosts", [0, 0, 0])
-    if axis < len(edge_ghosts) and edge_ghosts[axis]:
-        return nodes[:-1]
-    max_attr = f"{name}max"
-    if hasattr(grid, max_attr):
-        hi = float(getattr(grid, max_attr))
-        if hi > nodes[-1] + 1e-15:
-            return np.append(nodes, hi)
-    return nodes
+    return np.asarray(getattr(grid, name), dtype=float)
 
 
 def _describe_material(mat: Any, name_hint: str | None = None) -> dict[str, Any]:
@@ -458,11 +449,7 @@ def _extract_eps_map_2d(
     if not hasattr(ieps, "field_x"):
         return None
     shape = (int(grid.Nx), int(grid.Ny), int(grid.Nz))
-    edge_ghosts = getattr(grid, "edge_ghosts", [0, 0, 0])
-    phys_slices = [
-        slice(0, shape[d] - (1 if d < len(edge_ghosts) and edge_ghosts[d] else 0))
-        for d in range(3)
-    ]
+    phys_slices = [slice(0, max(1, shape[d] - 1)) for d in range(3)]
     comps = []
     for comp in ("x", "y", "z"):
         arr = _host_array(ieps[:, :, :, comp]).reshape(shape, order="F")
@@ -1226,15 +1213,17 @@ def extract_setup_info(
 
     stl_solids = getattr(grid, "stl_solids", None) or {}
     stl_materials = getattr(grid, "stl_materials", None) or {}
+    primal_masks = getattr(grid, "primal_masks", None) or {}
     for idx, key in enumerate(stl_solids):
         mat_spec = stl_materials.get(key, [1.0, 1.0, 0.0])
         hint = material_names.get(key, str(key))
         desc = _describe_material(mat_spec, name_hint=hint)
         color = _MATERIAL_PALETTE[(len(materials_list) + idx) % len(_MATERIAL_PALETTE)]
-        if hasattr(grid, "grid") and key in getattr(grid.grid, "cell_data", {}):
-            mask = np.reshape(
-                np.asarray(grid.grid.cell_data[key]),
-                (int(grid.Nx), int(grid.Ny), int(grid.Nz)),
+        if key in primal_masks:
+            pmask = primal_masks[key]
+            mask = np.any(
+                np.stack([_host_array(pmask[:, :, :, c]) for c in "xyz"], axis=0),
+                axis=0,
             )
             occ = np.any(mask > 0, axis=n_idx)
             if remaining := [d for d in range(3) if d != n_idx]:
@@ -1243,7 +1232,7 @@ def extract_setup_info(
             if np.any(occ):
                 hi = np.where(np.any(occ, axis=1))[0]
                 vi = np.where(np.any(occ, axis=0))[0]
-                h_n, v_n = nodes[h_idx], nodes[vertical_idx := v_idx]
+                h_n, v_n = nodes[h_idx], nodes[v_idx]
                 h0, h1 = float(h_n[hi[0]]), float(h_n[min(hi[-1] + 1, len(h_n) - 1)])
                 v0, v1 = float(v_n[vi[0]]), float(v_n[min(vi[-1] + 1, len(v_n) - 1)])
                 materials_list.append(

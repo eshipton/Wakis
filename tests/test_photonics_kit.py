@@ -508,6 +508,8 @@ def test_off_center_polyslab_mesh_and_kottke_anisotropy():
     assert np.any(cut_y), "Expected cut Ey cells on off-grid sidewall"
     assert np.all(ieps_yk[cut_y] > ieps_ya[cut_y])
     assert np.allclose(ieps_xk, ieps_xa, rtol=1e-12)
+    fig, _ = photonics_mod.plot_cross_section_mesh(solver_a, solver_k)
+    photonics_mod.plt.close(fig)
 
 
 def _circuit_straight(mesh_overrides=(), cpw=10):

@@ -46,17 +46,10 @@ class Patch:
 
 
 def _axes_from(x, y, z):
-    """Accept node arrays or a `GridFIT3D` (its ghost cells are dropped)."""
+    """Accept node arrays or a `GridFIT3D`."""
     if y is None and z is None and hasattr(x, "x"):
         g = x
-        out = []
-        for a, name in enumerate("xyz"):
-            v = np.asarray(getattr(g, name), float)
-            ghosts = getattr(g, "edge_ghosts", [0, 0, 0])
-            if ghosts[a]:
-                v = v[:-1]
-            out.append(v)
-        return out
+        return [np.asarray(getattr(g, name), float) for name in "xyz"]
     return [np.asarray(v, float) for v in (x, y, z)]
 
 

@@ -763,10 +763,9 @@ def test_mutation_glide_phase_and_bloch_sign_reversal():
 def test_floquet_harmonic_projection_full_period_vs_off_by_one():
     """
     Verify that `project_floquet_space_harmonics` sums over all N_z axial cells
-    of one Bloch period (after `SolverFIT3D` trims the periodic z ghost cell so
-    `int(grid.Nz) == N_z` and `grid.edge_ghosts[2] == 0`), recovering exact
+    of one Bloch period (`int(grid.Nz) - 1 == N_z`), recovering exact
     synthetic Floquet space-harmonic amplitudes to < 1e-12, whereas off-by-one
-    `nz = int(grid.Nz) - 1` indexing fails by > 1e-2.
+    `truncate_off_by_one=True` indexing fails by > 1e-2.
     """
     spec = GratingSWSSpec()
     d = spec.period_m
@@ -774,11 +773,7 @@ def test_floquet_harmonic_projection_full_period_vs_off_by_one():
     grid, _ = build_2d_grating_grid(
         spec=spec, n_feat=4, glide_symmetric=True, conformal="pec"
     )
-    # Trim periodic/Bloch ghost cells exactly as SolverFIT3D does on initialization
-    grid.remove_edge_ghost(0)
-    grid.remove_edge_ghost(2)
-    assert int(grid.edge_ghosts[2]) == 0
-    nz_period = int(grid.Nz)
+    nz_period = int(grid.Nz) - 1
     assert nz_period == 20
 
     n_x_ez = 1

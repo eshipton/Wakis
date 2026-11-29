@@ -312,6 +312,8 @@ def build_semi_infinite_mesh_2d(
     y_nodes = np.array([-0.5 * dy, 0.5 * dy])
     z_nodes = np.linspace(zmin_act, zmax_act, nz + 1)
     grid = wakis.GridFIT3D(x=x_nodes, y=y_nodes, z=z_nodes, verbose=0)
+    grid.tL[:, 0, :, "y"] = dy
+    grid.tL[:, -1, :, "y"] = 0.0
 
     zc = 0.5 * (z_nodes[:-1] + z_nodes[1:])
     min_feature_nm = float(min(abs(z_dip), zmax_act, abs(zmin_act - z_dip)) * 1e9)
@@ -551,14 +553,15 @@ def assign_planar_stack_materials(
     grid = solver.grid
     z_nodes = grid.z
     zc_edge = 0.5 * (z_nodes[:-1] + z_nodes[1:])
-    z_node = z_nodes[:-1]
+    z_node = z_nodes
     dz_edge = np.diff(z_nodes)
 
     z_dual_lo = np.empty(Nz, dtype=float)
     z_dual_hi = np.empty(Nz, dtype=float)
     z_dual_lo[0] = z_nodes[0] - 0.5 * dz_edge[0]
-    z_dual_lo[1:] = zc_edge[:-1]
-    z_dual_hi[:] = zc_edge
+    z_dual_lo[1:] = zc_edge
+    z_dual_hi[:-1] = zc_edge
+    z_dual_hi[-1] = z_nodes[-1] + 0.5 * dz_edge[-1]
     dz_dual = z_dual_hi - z_dual_lo
 
     eps_x_1d = np.ones(Nz, dtype=float)
@@ -594,6 +597,7 @@ def assign_planar_stack_materials(
             eps_z_1d[k] = 1.0 / (wk / mat.eps_inf + (1.0 - wk) / eps_z_1d[k])
             sigma_z_1d[k] = (1.0 - wk) * sigma_z_1d[k] + wk * mat.sigma
 
+    eps_z_1d[-1] = eps_z_1d[-2]
     eps_x = np.broadcast_to(eps_x_1d[None, None, :], (Nx, Ny, Nz))
     eps_z = np.broadcast_to(eps_z_1d[None, None, :], (Nx, Ny, Nz))
 
@@ -603,14 +607,15 @@ def assign_planar_stack_materials(
     ieps[2 * N : 3 * N] = (1.0 / (EPS0 * eps_z)).ravel(order="F")
     solver.ieps.fromarray(ieps)
 
-    x_nodes = grid.x[:-1]
-    xc_edge = 0.5 * (grid.x[:-1] + grid.x[1:])
+    x_nodes = grid.x
+    xc_edge = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    zc_edge_pad = np.append(zc_edge, z_nodes[-1])
 
     for c_idx, (eps_1d, sig_1d, z_arr, x_arr) in enumerate(
         (
             (eps_x_1d, sigma_x_1d, z_node, xc_edge),
             (eps_x_1d, sigma_x_1d, z_node, x_nodes),
-            (eps_z_1d, sigma_z_1d, zc_edge, x_nodes),
+            (eps_z_1d, sigma_z_1d, zc_edge_pad, x_nodes),
         )
     ):
         for k in np.flatnonzero(sig_1d > 0.0):
@@ -746,6 +751,8 @@ def build_planar_led_mesh_2d(
 
     z_nodes = graded_axis(pts_sorted, sizes, min_cells=min_cells, grading=grading)
     grid = wakis.GridFIT3D(x=x_nodes, y=y_nodes, z=z_nodes, verbose=0)
+    grid.tL[:, 0, :, "y"] = dy
+    grid.tL[:, -1, :, "y"] = 0.0
 
     dz_arr = np.diff(z_nodes)
     zc = 0.5 * (z_nodes[:-1] + z_nodes[1:])

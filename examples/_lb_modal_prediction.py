@@ -129,9 +129,9 @@ def _build_cpu_beam(
         0.5 * ly,
         -n_gap * dz,
         lz + n_ext * dz,
-        int(nx),
-        1,
-        int(nz) + n_gap + n_ext,
+        int(nx) + 1,
+        2,
+        int(nz) + n_gap + n_ext + 1,
         verbose=0,
     )
     dt, _ = _integer_period_dt(grid)
@@ -394,9 +394,9 @@ def lb_branch_group_velocities(
             0.5 * PERIODIC_LY_M,
             0.0,
             TUNNEL_LENGTH_M,
-            int(nx),
-            1,
-            int(nz),
+            int(nx) + 1,
+            2,
+            int(nz) + 1,
             verbose=0,
         )
     )

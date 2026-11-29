@@ -163,7 +163,7 @@ def _solver_2d(y_bc="cpml", use_gpu=False, **kwargs):
     """TM-like 2D domain: one periodic cell along z, 40 x 40 cells in x, y."""
     grid = wakis.GridFIT3D(
         -L_2D / 2, L_2D / 2, -L_2D / 2, L_2D / 2, -DX_2D / 2, DX_2D / 2,
-        N_2D, N_2D, 1, verbose=0,
+        N_2D + 1, N_2D + 1, 2, verbose=0,
     )  # fmt: skip
     return wakis.SolverFIT3D(
         grid,
@@ -215,7 +215,7 @@ DZ, GAP, WIDTH = 2e-3, 10e-3, 40e-3
 
 def _line_solver(use_gpu=False):
     grid = wakis.GridFIT3D(
-        0, GAP + DZ, -WIDTH / 2, WIDTH / 2, -0.06, 0.06, 6, 2, 60, verbose=0
+        0, GAP, -WIDTH / 2, WIDTH / 2, -0.06, 0.06, 6, 3, 61, verbose=0
     )
     return wakis.SolverFIT3D(
         grid,
@@ -474,7 +474,7 @@ def test_mode_coupler_ascent():
 
     def make_solver():
         grid = wakis.GridFIT3D(
-            -0.15, 0.15, -0.1, 0.1, -dx / 2, dx / 2, 60, 40, 1, verbose=0
+            -0.15, 0.15, -0.1, 0.1, -dx / 2, dx / 2, 61, 41, 2, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,

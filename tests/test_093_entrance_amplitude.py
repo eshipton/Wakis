@@ -19,6 +19,18 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import examples._space_charge_waves_common as scw
+from wakis import GridFIT3D
+
+_ORIG_GRID_FIT3D = GridFIT3D
+
+
+def _compat_grid_fit3d(*args, **kwargs):
+    if len(args) >= 9 and args[7] == 1:
+        args = (*args[:6], int(args[6]) + 1, 2, int(args[8]) + 1, *args[9:])
+    return _ORIG_GRID_FIT3D(*args, **kwargs)
+
+
+scw.GridFIT3D = _compat_grid_fit3d
 
 
 def test_bulk_limit_transfer_amplitude():

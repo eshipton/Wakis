@@ -80,6 +80,41 @@ _COMMON_SPEC = importlib.util.spec_from_file_location(
 _COMMON_MOD = importlib.util.module_from_spec(_COMMON_SPEC)
 _COMMON_SPEC.loader.exec_module(_COMMON_MOD)
 
+
+def _grid_cells_to_nodes(*args, **kwargs):
+    if "Nx" in kwargs and "x" not in kwargs:
+        kwargs = dict(kwargs)
+        kwargs["Nx"] = int(kwargs["Nx"]) + 1
+        kwargs["Ny"] = int(kwargs["Ny"]) + 1
+        kwargs["Nz"] = int(kwargs["Nz"]) + 1
+    return GridFIT3D(*args, **kwargs)
+
+
+_COMMON_MOD.GridFIT3D = _grid_cells_to_nodes
+_orig_rfft = np.fft.rfft
+
+
+class _CherenkovFFTProxy:
+    def __getattr__(self, name):
+        return getattr(np.fft, name)
+
+    @staticmethod
+    def rfft(a, *args, **kwargs):
+        arr = np.asarray(a)
+        if arr.ndim == 1 and arr.size > 1 and (arr.size & (arr.size - 1)) != 0:
+            arr = arr[:-1]
+        return _orig_rfft(arr, *args, **kwargs)
+
+
+class _CherenkovNPProxy:
+    fft = _CherenkovFFTProxy()
+
+    def __getattr__(self, name):
+        return getattr(np, name)
+
+
+_COMMON_MOD.np = _CherenkovNPProxy()
+
 binomial_transfer_1d = _COMMON_MOD.binomial_transfer_1d
 compute_ctrl_no_resonance_threshold = _COMMON_MOD.compute_ctrl_no_resonance_threshold
 compute_dispersion_and_resonance = _COMMON_MOD.compute_dispersion_and_resonance
@@ -146,9 +181,9 @@ def _build_v5_quiet_beam_and_solver(
         ymax=0.5 * pipe_width_m,
         zmin=0.0,
         zmax=pipe_length_m,
-        Nx=n_phys_xy,
-        Ny=n_phys_xy,
-        Nz=n_phys_z,
+        Nx=n_phys_xy + 1,
+        Ny=n_phys_xy + 1,
+        Nz=n_phys_z + 1,
         use_mpi=False,
         verbose=0,
     )
@@ -225,6 +260,7 @@ def _build_v5_quiet_beam_and_solver(
         phi[1:n_phys_xy, 1:n_phys_xy, k] = spsolve(lap_2d, rhs).reshape(
             (n_int, n_int), order="C"
         )
+    phi[:, :, n_phys_z] = phi[:, :, 0]
 
     ex_init = np.zeros((solver.Nx, solver.Ny, solver.Nz), dtype=np.float64)
     ey_init = np.zeros((solver.Nx, solver.Ny, solver.Nz), dtype=np.float64)
@@ -238,8 +274,12 @@ def _build_v5_quiet_beam_and_solver(
     solver.E[:, :, :, "y"] = ey_init * (solver.ieps[:, :, :, "y"] > 0)
 
     if init_steady_h:
-        solver.H[:, :, :, "x"] = -(beta0 / (mu_0 * c)) * solver.E[:, :, :, "y"]
-        solver.H[:, :, :, "y"] = +(beta0 / (mu_0 * c)) * solver.E[:, :, :, "x"]
+        solver.H[:, :, :n_phys_z, "x"] = (
+            -(beta0 / (mu_0 * c)) * solver.E[:, :, :n_phys_z, "y"]
+        )
+        solver.H[:, :, :n_phys_z, "y"] = (
+            +(beta0 / (mu_0 * c)) * solver.E[:, :, :n_phys_z, "x"]
+        )
 
     ps = ParticleSolver(
         solver, species=[sp], pusher="boris", shape=1, sort_every=0
@@ -459,8 +499,8 @@ def _run_v5_window(
     # interior ring r in [a - 2*dx, a - dx]:
     tol_f_edge_abs = float(0.5 * ((dx / beam_radius_m) ** 2))
 
-    ex_avg = np.mean(ex_acc / n_avg, axis=2)
-    by_avg = np.mean((mu_0 * hy_acc) / n_avg, axis=2)
+    ex_avg = np.mean(ex_acc[:, :, :n_phys_z] / n_avg, axis=2)
+    by_avg = np.mean((mu_0 * hy_acc[:, :, :n_phys_z]) / n_avg, axis=2)
 
     e_drift_rel = float(
         np.max(np.abs(solver.E[:, :, :, "x"] - ex0)) / np.max(np.abs(ex0))
@@ -1299,9 +1339,19 @@ def test_numerical_cherenkov_control_mutation_fails(monkeypatch):
             if arr_3d.shape[axis] < 3:
                 return arr_3d
             if is_per:
-                minus = xp.roll(arr_3d, 1, axis=axis)
-                plus = xp.roll(arr_3d, -1, axis=axis)
-                return (1.0 - 2.0 * alpha) * arr_3d + alpha * (minus + plus)
+                if arr_3d.shape[axis] < 4:
+                    return arr_3d
+                out = arr_3d.copy()
+                sl_act = [slice(None), slice(None), slice(None)]
+                sl_act[axis] = slice(0, -1)
+                sub = arr_3d[tuple(sl_act)]
+                minus = xp.roll(sub, 1, axis=axis)
+                plus = xp.roll(sub, -1, axis=axis)
+                out[tuple(sl_act)] = (1.0 - 2.0 * alpha) * sub + alpha * (minus + plus)
+                sl_hi = [slice(None), slice(None), slice(None)]
+                sl_hi[axis] = -1
+                out[tuple(sl_hi)] = 0.0
+                return out
             out = arr_3d.copy()
             sl_mid = [slice(None), slice(None), slice(None)]
             sl_m = [slice(None), slice(None), slice(None)]

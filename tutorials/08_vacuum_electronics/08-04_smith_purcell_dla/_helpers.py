@@ -982,9 +982,9 @@ def run_single_smith_purcell_case(
                 0.5 * dy_m,
                 zmin_m,
                 zmax_m,
-                nx,
-                1,
-                nz,
+                nx + 1,
+                2,
+                nz + 1,
                 verbose=0,
             )
         solver = SolverFIT3D(
@@ -1320,9 +1320,9 @@ def run_single_dla_unit_cell(
             0.5 * dy_m,
             -0.5 * lam_p,
             +0.5 * lam_p,
-            nx,
-            1,
-            nz,
+            nx + 1,
+            2,
+            nz + 1,
             verbose=0,
         )
     solver = SolverFIT3D(
@@ -1553,9 +1553,9 @@ def run_dla_multiperiod_tracking(
             0.5 * dy_m,
             0.0,
             lz,
-            nx,
-            1,
-            nz,
+            nx + 1,
+            2,
+            nz + 1,
             verbose=0,
         )
         solver = SolverFIT3D(
@@ -2313,9 +2313,9 @@ def _build_sp_solver_for_schematic(
             0.5 * dy_m,
             zmin_m,
             zmax_m,
-            nx,
-            1,
-            nz,
+            nx + 1,
+            2,
+            nz + 1,
             verbose=0,
         )
 
@@ -2415,9 +2415,9 @@ def _build_dla_solver_for_schematic(
             0.5 * dy_m,
             z0_dom,
             z1_dom,
-            nx,
-            1,
-            nz,
+            nx + 1,
+            2,
+            nz + 1,
             verbose=0,
         )
 

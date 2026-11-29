@@ -73,7 +73,7 @@ def arrays(n):
     out = {}
     for name, (kw, bg) in cases(n).items():
         grid = wakis.GridFIT3D(
-            -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, n, n, n, verbose=0, **kw
+            -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, n + 1, n + 1, n + 1, verbose=0, **kw
         )
         solver = wakis.SolverFIT3D(
             grid, bc_low=["pec"] * 3, bc_high=["pec"] * 3, bg=bg, use_stl=True, verbose=0

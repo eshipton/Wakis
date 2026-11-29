@@ -646,9 +646,8 @@ def field_slice(field, axis="y", position=0.0, component="x", solver=None):
         raise ValueError("solver is needed for the coordinates of a Field/array.")
     nodes = _nodes(solver)
     if hasattr(field, "to_matrix"):
-        arr = field.to_matrix(component)
-        arr = arr.get() if hasattr(arr, "get") else np.asarray(arr)
         c = _AXES.index(component[-1])
+        arr = np.asarray(field[:, :, :, _AXES[c]])
     else:
         arr, c = np.asarray(field), None
     coords = []

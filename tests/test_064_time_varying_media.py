@@ -43,9 +43,9 @@ def _make_1d_solver(nz=160, lz=4.0, eps_init=2.25, mu_init=1.0, cfln=0.25):
         0.05,
         0.0,
         lz,
-        1,
-        1,
-        nz,
+        2,
+        2,
+        nz + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -81,19 +81,21 @@ def _seed_travelling_wave(solver, k_z, eps_r, mu_r=1.0, amp=1.0):
       where Ex[k] is at node z_k = k * dz and Hy[k] is at Dual midpoint (k + 0.5) * dz!
     """
     dz = float(solver.grid.dz[0])
-    nz = solver.Nz
+    n_cells = solver.Nz - 1
     dt = float(solver.dt)
-    z_e = np.arange(nz) * dz
-    z_h = (np.arange(nz) + 0.5) * dz
+    z_e_all = np.arange(solver.Nz) * dz
+    z_h = (np.arange(n_cells) + 0.5) * dz
 
     v_p = c_light / np.sqrt(eps_r * mu_r)
     sin_arg = v_p * dt / dz * np.sin(0.5 * k_z * dz)
     omega_disc = 2.0 / dt * np.arcsin(sin_arg)
     z_imp = ETA_0 * np.sqrt(mu_r / eps_r)
 
-    solver.E[0, 0, :, "x"] = amp * np.cos(k_z * z_e)
-    solver.H[0, 0, :, "y"] = (amp / z_imp) * np.cos(k_z * z_h + 0.5 * omega_disc * dt)
-    return z_e, omega_disc, z_imp
+    solver.E[:, :, :, "x"] = amp * np.cos(k_z * z_e_all)
+    solver.H[:, :, :n_cells, "y"] = (amp / z_imp) * np.cos(
+        k_z * z_h + 0.5 * omega_disc * dt
+    )
+    return z_e_all[:n_cells], omega_disc, z_imp
 
 
 def _project_forward_backward(z_e, t_arr, a_k_arr, omega_2):
@@ -167,13 +169,13 @@ def test_temporal_interface_fresnel_frequency_energy_and_continuity(eps1, eps2):
 
     for n in range(nt_total):
         if n == n_switch:
-            D_before = solver.get_D()[0, 0, :, "x"].copy()
-            B_before = solver.get_B()[0, 0, :, "y"].copy()
-            E_before = solver.E[0, 0, :, "x"].copy()
+            D_before = solver.get_D()[0, 0, :nz, "x"].copy()
+            B_before = solver.get_B()[0, 0, :nz, "y"].copy()
+            E_before = solver.E[0, 0, :nz, "x"].copy()
 
         solver.one_step()
         t_now = solver._tv_step * dt
-        ex = solver.E[0, 0, :, "x"].copy()
+        ex = solver.E[0, 0, :nz, "x"].copy()
         ak = (2.0 / nz) * np.sum(ex * basis)
 
         if n < n_switch:
@@ -182,10 +184,10 @@ def test_temporal_interface_fresnel_frequency_energy_and_continuity(eps1, eps2):
             energy_pre.append(solver.field_energy())
         else:
             if n == n_switch:
-                D_after = solver.get_D()[0, 0, :, "x"].copy()
-                B_after = solver.get_B()[0, 0, :, "y"].copy()
-                E_after = solver.E[0, 0, :, "x"].copy()
-                hy_half = solver.H[0, 0, :, "y"].copy()
+                D_after = solver.get_D()[0, 0, :nz, "x"].copy()
+                B_after = solver.get_B()[0, 0, :nz, "y"].copy()
+                E_after = solver.E[0, 0, :nz, "x"].copy()
+                hy_half = solver.H[0, 0, :nz, "y"].copy()
             t_post.append(t_now)
             a_k_post.append(ak)
             energy_post.append(solver.field_energy())
@@ -269,21 +271,21 @@ def test_temporal_interface_zero_k_exact_D_conservation_and_mutation():
     eps1, eps2 = 2.0, 5.0
     solver = _make_1d_solver(nz=32, lz=1.0, eps_init=eps1, cfln=0.25)
     dt = float(solver.dt)
-    solver.E[0, 0, :, "x"] = 3.5
-    solver.H[0, 0, :, "y"] = 0.01
+    solver.E[:, :, :, "x"] = 3.5
+    solver.H[:, :, :-1, "y"] = 0.01
 
     mat = TimeVaryingMaterial(eps_r=StepProfile(eps1, eps2, t_switch=1.5 * dt))
     solver.add_time_varying_material(mat)
 
     solver.one_step()  # step 0 -> t = dt (still eps1)
-    D_pre = solver.get_D()[0, 0, :, "x"].copy()
-    B_pre = solver.get_B()[0, 0, :, "y"].copy()
-    E_pre = solver.E[0, 0, :, "x"].copy()
+    D_pre = solver.get_D()[0, 0, :-1, "x"].copy()
+    B_pre = solver.get_B()[0, 0, :-1, "y"].copy()
+    E_pre = solver.E[0, 0, :-1, "x"].copy()
 
     solver.one_step()  # step 1 -> t = 2*dt (switched to eps2!)
-    D_post = solver.get_D()[0, 0, :, "x"].copy()
-    B_post = solver.get_B()[0, 0, :, "y"].copy()
-    E_post = solver.E[0, 0, :, "x"].copy()
+    D_post = solver.get_D()[0, 0, :-1, "x"].copy()
+    B_post = solver.get_B()[0, 0, :-1, "y"].copy()
+    E_post = solver.E[0, 0, :-1, "x"].copy()
 
     # D and B continuous to machine round-off
     np.testing.assert_allclose(D_post, D_pre, rtol=1e-15, atol=1e-25)
@@ -344,7 +346,7 @@ def test_temporal_slab_fabry_perot_resonances():
             solver.one_step()
             if n >= n_start + n_slab_steps + 2:
                 t_after.append(solver._tv_step * dt)
-                ak_after.append((2.0 / nz) * np.sum(solver.E[0, 0, :, "x"] * basis))
+                ak_after.append((2.0 / nz) * np.sum(solver.E[0, 0, :nz, "x"] * basis))
 
         a_fwd, a_bwd = _project_forward_backward(
             z_e, np.asarray(t_after), np.asarray(ak_after), omega1_disc
@@ -400,11 +402,12 @@ def test_photonic_time_crystal_momentum_gap_and_growth_rate():
         # Omega / 2 = omega_0(k_c) / (1 - m^2)^(1/4)
         omega_mod = 2.0 * omega_kc_disc / ((1.0 - m_depth**2) ** 0.25)
 
-        z_e = np.arange(nz) * dz
+        z_e_all = np.arange(solver.Nz) * dz
+        z_e = z_e_all[:nz]
         # Seed a standing mode at k_c (plus a tiny off-resonant probe at k_out);
         # phase=pi/2 aligns E(t=0)=cos(k_c z), H(t=0)=0 with the pure growing
         # Floquet eigenmode exp(+gamma t) * cos(Omega t / 2).
-        solver.E[0, 0, :, "x"] = np.cos(k_c * z_e) + 0.1 * np.cos(k_out * z_e)
+        solver.E[:, :, :, "x"] = np.cos(k_c * z_e_all) + 0.1 * np.cos(k_out * z_e_all)
 
         mod = CosineModulation(eps_avg, m_depth, omega_mod, phase=0.5 * np.pi)
         solver.add_time_varying_material(TimeVaryingMaterial(eps_r=mod))
@@ -424,7 +427,7 @@ def test_photonic_time_crystal_momentum_gap_and_growth_rate():
         for _ in range(nt):
             solver.one_step()
             t_now = solver._tv_step * dt
-            dx = solver.get_D()[0, 0, :, "x"] / eps_0
+            dx = solver.get_D()[0, 0, :nz, "x"] / eps_0
             t_hist.append(t_now)
             d_kc_hist.append((2.0 / nz) * np.sum(dx * basis_kc))
             d_kout_hist.append((2.0 / nz) * np.sum(dx * basis_kout))
@@ -592,7 +595,7 @@ def test_time_varying_drude_flash_ionization_upshift():
             solver.one_step()
             if n >= n_switch + 2:
                 t_post.append(solver._tv_step * dt)
-                ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :, "x"] * basis))
+                ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :nz, "x"] * basis))
 
         a_fwd, a_bwd = _project_forward_backward(
             z_e, np.asarray(t_post), np.asarray(ak_post), omega2_disc
@@ -680,7 +683,7 @@ def test_nonconservative_mutation_fails_fresnel_and_magnetic_switch():
             solver.E.array[:] *= eps2 / eps1
         if n >= n_switch + 1:
             t_post.append(solver._tv_step * dt)
-            ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :, "x"] * basis))
+            ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :nz, "x"] * basis))
 
     a_fwd_mut, a_bwd_mut = _project_forward_backward(
         z_e, np.asarray(t_post), np.asarray(ak_post), omega2_disc
@@ -693,17 +696,17 @@ def test_nonconservative_mutation_fails_fresnel_and_magnetic_switch():
     mu1, mu2 = 1.6, 3.2
     solver_m = _make_1d_solver(nz=32, lz=1.0, eps_init=1.0, mu_init=mu1, cfln=0.2)
     dt_m = float(solver_m.dt)
-    solver_m.H[0, 0, :, "y"] = 2.4
+    solver_m.H[:, :, :-1, "y"] = 2.4
     mat_m = TimeVaryingMaterial(mu_r=StepProfile(mu1, mu2, t_switch=1.0 * dt_m))
     solver_m.add_time_varying_material(mat_m)
 
     solver_m.one_step()  # n=0: t_mhalf=-0.5*dt_m -> t_half=+0.5*dt_m (still mu1)
-    B_pre = solver_m.get_B()[0, 0, :, "y"].copy()
-    H_pre = solver_m.H[0, 0, :, "y"].copy()
+    B_pre = solver_m.get_B()[0, 0, :-1, "y"].copy()
+    H_pre = solver_m.H[0, 0, :-1, "y"].copy()
 
     solver_m.one_step()  # n=1: t_mhalf=+0.5*dt_m (mu1) -> t_half=+1.5*dt_m (mu2)
-    B_post = solver_m.get_B()[0, 0, :, "y"].copy()
-    H_post = solver_m.H[0, 0, :, "y"].copy()
+    B_post = solver_m.get_B()[0, 0, :-1, "y"].copy()
+    H_post = solver_m.H[0, 0, :-1, "y"].copy()
 
     np.testing.assert_allclose(B_post, B_pre, rtol=1e-15, atol=1e-25)
     np.testing.assert_allclose(H_post, (mu1 / mu2) * H_pre, rtol=1e-15)

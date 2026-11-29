@@ -48,7 +48,7 @@ from wakis.resonances import ResonanceMonitor
 
 def _make_1d_solver(z_min, z_max, dz, lx=2.0e-6, ly=2.0e-6, n_pml=10, cfln=0.8):
     """Create a 1D-periodic (x, y) SolverFIT3D with CPML along z."""
-    nz = int(round((z_max - z_min) / dz))
+    nz = int(round((z_max - z_min) / dz)) + 1
     grid = wakis.GridFIT3D(
         -0.5 * lx,
         0.5 * lx,
@@ -56,8 +56,8 @@ def _make_1d_solver(z_min, z_max, dz, lx=2.0e-6, ly=2.0e-6, n_pml=10, cfln=0.8):
         0.5 * ly,
         z_min,
         z_max,
-        2,
-        2,
+        3,
+        3,
         nz,
         verbose=0,
     )
@@ -245,9 +245,9 @@ def test_default_noise_off_and_seeded_reproducibility():
         tr_reset[n] = float(solver_a.E[0, 0, solver_a.Nz // 2, "x"])
     np.testing.assert_array_equal(tr_a, tr_reset)
 
-    # 3. 3D periodic grid with Nx=4, Ny=4 > 2 does NOT use transverse-uniform noise
+    # 3. 3D periodic grid with Nx=5, Ny=5 > 3 does NOT use transverse-uniform noise
     grid_3d_per = wakis.GridFIT3D(
-        -1.0e-6, 1.0e-6, -1.0e-6, 1.0e-6, -0.3e-6, 0.3e-6, 4, 4, 10, verbose=0
+        -1.0e-6, 1.0e-6, -1.0e-6, 1.0e-6, -0.3e-6, 0.3e-6, 5, 5, 11, verbose=0
     )
     solver_3d_per = wakis.SolverFIT3D(
         grid_3d_per,

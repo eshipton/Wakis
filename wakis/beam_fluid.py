@@ -825,12 +825,12 @@ class LinearizedBeam:
         bc_hi = str(solver.bc_high[c_ax]).lower()
         periodic_axis = bc_lo in ("periodic", "bloch") or bc_hi in ("periodic", "bloch")
 
-        # Primary edge midpoints along axis `c_ax`
-        s_edges = 0.5 * (nodes[c_ax][:Ns] + nodes[c_ax][1 : Ns + 1])
-        ds_edges = np.diff(nodes[c_ax])[:Ns]
+        # Primary edge midpoints along axis `c_ax` (Ns - 1 physical cells)
+        s_edges = 0.5 * (nodes[c_ax][:-1] + nodes[c_ax][1:])
+        ds_edges = np.diff(nodes[c_ax])
 
         if periodic_axis and self.s_min is None and self.s_max is None:
-            k_start, k_stop = 0, Ns
+            k_start, k_stop = 0, Ns - 1
             self.periodic_s = True
             if self.inflow_rho1 is not None or self.inflow_v1 is not None:
                 raise ValueError(
@@ -840,8 +840,8 @@ class LinearizedBeam:
         else:
             self.periodic_s = False
             k_min = 0
-            # Non-periodic axes have a domain-edge ghost E_s sample at Ns - 1
-            k_max = Ns if periodic_axis else Ns - 1
+            # Primary E_s edges span 0 .. Ns - 2; terminal slot Ns - 1 has zero length
+            k_max = max(Ns - 1, 1)
             n_pml = int(getattr(solver, "n_pml", 0))
             if bc_lo in ("cpml", "pml"):
                 k_min = max(k_min, n_pml)
@@ -870,13 +870,24 @@ class LinearizedBeam:
 
         # Transverse fill fractions w_perp in [0, 1] on the (a, b) plane
         w_perp_3d = self._build_transverse_weights(solver, c_ax)
-        # Slice to active axial indices and move `c_ax` to axis 0 -> (M, Na, Nb)
-        sl = [slice(None), slice(None), slice(None)]
+        # Slice to active axial indices and active transverse nodes -> (M, Na, Nb)
+        periodic_axes = [
+            str(solver.bc_low[d]).lower() in ("periodic", "bloch")
+            or str(solver.bc_high[d]).lower() in ("periodic", "bloch")
+            for d in range(3)
+        ]
+        sl = [
+            slice(0, dims[d] - 1) if periodic_axes[d] else slice(0, dims[d])
+            for d in range(3)
+        ]
         sl[c_ax] = self.k_indices
         w_sub = np.moveaxis(w_perp_3d[tuple(sl)], c_ax, 0)
 
         # Dual areas dA_perp and cell volumes dV on the E_s grid
-        tA_all = np.where(grid.itA.toarray() != 0, 1.0 / grid.itA.toarray(), 0.0)
+        itA_arr = solver.itA.toarray()
+        tA_all = np.divide(
+            1.0, itA_arr, out=np.zeros_like(itA_arr), where=itA_arr != 0
+        )
         dV_all = grid.L.toarray() * tA_all
         ieps_host = np.asarray(
             solver.ieps.array.get() if solver.use_gpu else solver.ieps.array
@@ -951,18 +962,13 @@ class LinearizedBeam:
             w_perp_eff = w_perp_lines * scale
             rho0_2d = self.rho0_peak * w_perp_eff
         elif callable(self._rho0_spec):
-            X, Y, Z = np.meshgrid(
-                0.5 * (grid.x[: dims[0]] + grid.x[1 : dims[0] + 1])
-                if c_ax == 0
-                else grid.x[: dims[0]],
-                0.5 * (grid.y[: dims[1]] + grid.y[1 : dims[1] + 1])
-                if c_ax == 1
-                else grid.y[: dims[1]],
-                0.5 * (grid.z[: dims[2]] + grid.z[1 : dims[2] + 1])
-                if c_ax == 2
-                else grid.z[: dims[2]],
-                indexing="ij",
-            )
+            coords = [
+                np.append(0.5 * (nodes[d][:-1] + nodes[d][1:]), nodes[d][-1])
+                if d == c_ax
+                else nodes[d]
+                for d in range(3)
+            ]
+            X, Y, Z = np.meshgrid(*coords, indexing="ij")
             rho_eval = np.asarray(self._rho0_spec(X, Y, Z), dtype=float)
             if np.any(rho_eval > 0):
                 raise ValueError("Callable `rho0` returned positive charge density.")
@@ -1064,8 +1070,8 @@ class LinearizedBeam:
         a_ax, b_ax = t_axes
         La = float(nodes[a_ax][-1] - nodes[a_ax][0])
         Lb = float(nodes[b_ax][-1] - nodes[b_ax][0])
-        is_2d_a = dims[a_ax] == 1
-        is_2d_b = dims[b_ax] == 1
+        is_2d_a = (dims[a_ax] - 1) <= 1
+        is_2d_b = (dims[b_ax] - 1) <= 1
         if self.radius is not None:
             if is_2d_a:
                 return min(2.0 * self.radius, Lb) * La
@@ -1093,9 +1099,9 @@ class LinearizedBeam:
         if self.mask_spec is not None:
             if callable(self.mask_spec):
                 coords = [
-                    0.5 * (nodes[d][: dims[d]] + nodes[d][1 : dims[d] + 1])
+                    np.append(0.5 * (nodes[d][:-1] + nodes[d][1:]), nodes[d][-1])
                     if d == c_ax
-                    else nodes[d][: dims[d]]
+                    else nodes[d]
                     for d in range(3)
                 ]
                 X, Y, Z = np.meshgrid(*coords, indexing="ij")
@@ -1129,12 +1135,12 @@ class LinearizedBeam:
         for d in t_axes:
             n = dims[d]
             nd = nodes[d]
-            if n == 1:
-                dual_intervals[d] = (np.array([nd[0]]), np.array([nd[1]]))
+            if n - 1 <= 1:
+                dual_intervals[d] = (np.repeat(nd[0], n), np.repeat(nd[-1], n))
             else:
                 mid = 0.5 * (nd[:-1] + nd[1:])
-                lo = np.concatenate([[nd[0]], mid[: n - 1]])
-                hi = np.concatenate([mid[: n - 1], [nd[n]]])
+                lo = np.concatenate([[nd[0]], mid])
+                hi = np.concatenate([mid, [nd[-1]]])
                 dual_intervals[d] = (lo, hi)
 
         def interval_overlap(lo, hi, c0, half_w):
@@ -1150,16 +1156,18 @@ class LinearizedBeam:
         alo, ahi = dual_intervals[a_ax]
         blo, bhi = dual_intervals[b_ax]
         ca, cb = self.center[a_ax], self.center[b_ax]
+        n_cells_a = dims[a_ax] - 1
+        n_cells_b = dims[b_ax] - 1
 
         if self.radius is not None:
             R = self.radius
             # In 2D (one transverse axis has 1 cell), treat radius as sheet half-width
-            if dims[b_ax] == 1 and dims[a_ax] > 1:
+            if n_cells_b <= 1 and n_cells_a > 1:
                 wa = interval_overlap(alo, ahi, ca, R)
-                wb = np.ones(1, dtype=float)
+                wb = np.ones_like(blo, dtype=float)
                 w2d = wa[:, None] * wb[None, :]
-            elif dims[a_ax] == 1 and dims[b_ax] > 1:
-                wa = np.ones(1, dtype=float)
+            elif n_cells_a <= 1 and n_cells_b > 1:
+                wa = np.ones_like(alo, dtype=float)
                 wb = interval_overlap(blo, bhi, cb, R)
                 w2d = wa[:, None] * wb[None, :]
             else:
@@ -1173,11 +1181,11 @@ class LinearizedBeam:
             if np.ndim(self.half_thickness) == 0:
                 b = float(self.half_thickness)
                 # Sheet beam across the non-periodic / resolved transverse axis
-                b_periodic = dims[b_ax] == 1 or str(solver.bc_low[b_ax]).lower() in (
+                b_periodic = n_cells_b <= 1 or str(solver.bc_low[b_ax]).lower() in (
                     "periodic",
                     "bloch",
                 )
-                a_periodic = dims[a_ax] == 1 or str(solver.bc_low[a_ax]).lower() in (
+                a_periodic = n_cells_a <= 1 or str(solver.bc_low[a_ax]).lower() in (
                     "periodic",
                     "bloch",
                 )

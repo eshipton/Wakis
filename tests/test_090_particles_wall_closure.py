@@ -12,8 +12,7 @@ Covers:
    ``p = 1, 2, 3``, ``gauss_residual(..., include_wall_planes=True) <= 1e-12`` at
    every recorded step through transit and after absorption. Also covers
    absorption on all six PEC domain faces (``x_low``, ``x_high``, ``y_low``,
-   ``y_high``, ``z_low``, ``z_high``) and both ``GridFIT3D`` boundary layouts
-   (``boundary_at_domain_edge=True`` and ``False``), as well as high-face
+   ``y_high``, ``z_low``, ``z_high``), as well as high-face
    injection (``z0 = zmax``, ``direction = -1``) and ``_injector_pec_wall_face``
    orientation validation.
 2. Mutation check: monkeypatching the wall-closure current off for ``p = 2``
@@ -94,7 +93,9 @@ def _run_z_wall_to_wall_transit(
     ymin, ymax = -0.005, 0.005
     zmin, zmax = 0.0, 0.04
 
-    grid = GridFIT3D(xmin, xmax, ymin, ymax, zmin, zmax, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(
+        xmin, xmax, ymin, ymax, zmin, zmax, nx + 1, ny + 1, nz + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -274,7 +275,9 @@ def test_q_bg_after_pec_wall_injection_on_wall_plane_only(order: int):
     ``-injected_charge`` for ``p = 1, 2, 3`` to ``<= 1e-12`` relative.
     """
     nx, ny, nz = 6, 1, 20
-    grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.02, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(
+        -0.03, 0.03, -0.005, 0.005, 0.0, 0.02, nx + 1, ny + 1, nz + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -337,7 +340,9 @@ def test_whole_domain_and_wall_node_gauss_identity_and_field_invariance(
 
     def _run_case(use_legacy_q_bg: bool, m_ctx=None):
         nx, ny, nz = 1, 1, 40
-        grid = GridFIT3D(-0.005, 0.005, -0.005, 0.005, 0.0, 0.04, nx, ny, nz, verbose=0)
+        grid = GridFIT3D(
+            -0.005, 0.005, -0.005, 0.005, 0.0, 0.04, nx + 1, ny + 1, nz + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -497,7 +502,7 @@ def test_whole_domain_and_wall_node_gauss_identity_and_field_invariance(
 def test_pec_wall_absorption_all_six_faces(order: int, face: str):
     """Verify axis-agnostic PEC wall-closure current on absorption at all 6 PEC faces."""
     nx, ny, nz = 10, 10, 10
-    grid = GridFIT3D(0.0, 0.05, 0.0, 0.05, 0.0, 0.05, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(0.0, 0.05, 0.0, 0.05, 0.0, 0.05, nx + 1, ny + 1, nz + 1, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -540,12 +545,9 @@ def test_pec_wall_absorption_all_six_faces(order: int, face: str):
     assert max_res <= 1e-12
 
 
-@pytest.mark.parametrize("boundary_at_domain_edge", [True, False])
 @pytest.mark.parametrize("order", [1, 2])
-def test_pec_wall_absorption_z_high_grid_layouts(
-    boundary_at_domain_edge: bool, order: int
-):
-    """Verify PEC ``z_high`` absorption with ``boundary_at_domain_edge=True`` and ``False``
+def test_pec_wall_absorption_z_high_grid_layouts(order: int):
+    """Verify PEC ``z_high`` absorption on the node-based ``GridFIT3D`` layout
     for ``p = 1, 2`` raises no ``IndexError`` and satisfies Gauss's law ``<= 1e-12``.
     """
     grid = GridFIT3D(
@@ -555,10 +557,9 @@ def test_pec_wall_absorption_z_high_grid_layouts(
         0.06,
         0.0,
         0.10,
-        6,
-        6,
-        20,
-        boundary_at_domain_edge=boundary_at_domain_edge,
+        6 + 1,
+        6 + 1,
+        20 + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -597,10 +598,7 @@ def test_pec_wall_absorption_z_high_grid_layouts(
 
     assert sp.n_particles == 0
     assert ps.boundaries.absorbed_count["z_high"] == 1
-    print(
-        f"[z_high layout boundary_at_domain_edge={boundary_at_domain_edge}, p={order}] "
-        f"max_gauss_res={max_res:.3e}"
-    )
+    print(f"[z_high layout p={order}] max_gauss_res={max_res:.3e}")
     assert max_res <= 1e-12
 
 
@@ -613,7 +611,9 @@ def test_pec_wall_high_face_injection_and_orientation_validation(order: int):
     """
     nx, ny, nz = 6, 1, 24
     zmin, zmax = 0.0, 0.024
-    grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, zmin, zmax, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(
+        -0.03, 0.03, -0.005, 0.005, zmin, zmax, nx + 1, ny + 1, nz + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -704,7 +704,9 @@ def test_wall_closure_work_p1_zero_p2_residual_and_mutation(monkeypatch):
 
     # (a) p = 1 with injection at zeta = 0 (z0 = 0.0) -> W_wall_closure == 0.0 exactly
     nx, ny, nz = 6, 1, 20
-    grid_p1 = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, nx, ny, nz, verbose=0)
+    grid_p1 = GridFIT3D(
+        -0.03, 0.03, -0.005, 0.005, 0.0, 0.04, nx + 1, ny + 1, nz + 1, verbose=0
+    )
     solver_p1 = SolverFIT3D(
         grid_p1,
         cfln=0.5,
@@ -806,7 +808,9 @@ def test_wall_closure_work_mesh_refinement_p2():
     hs = []
     for scale in (1, 2):
         nx, ny, nz = 1, 1, 20 * scale
-        grid = GridFIT3D(-0.005, 0.005, -0.005, 0.005, 0.0, 0.04, nx, ny, nz, verbose=0)
+        grid = GridFIT3D(
+            -0.005, 0.005, -0.005, 0.005, 0.0, 0.04, nx + 1, ny + 1, nz + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.4,
@@ -861,7 +865,7 @@ def test_wall_closure_work_mesh_refinement_p2():
 
 def _build_p2_energy_case():
     """p = 2 pec_wall injection with energy tracking (closure work nonzero from step 1)."""
-    grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6, 1, 20, verbose=0)
+    grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6 + 1, 2, 20 + 1, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -994,7 +998,9 @@ def test_pec_wall_closure_cpu_vs_gpu_p2():
     def _run(use_gpu: bool):
         nx, ny, nz = 6, 1, 24
         zmin, zmax = 0.0, 0.024
-        grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, zmin, zmax, nx, ny, nz, verbose=0)
+        grid = GridFIT3D(
+            -0.03, 0.03, -0.005, 0.005, zmin, zmax, nx + 1, ny + 1, nz + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -1085,7 +1091,9 @@ def test_interior_mpi_rank_has_pec_domain_wall_from_global_bc():
     rank whose local ``bc_low``/``bc_high`` on ``z`` are ``'mpi'`` while
     ``solver._global_bc_z`` is ``('pec', 'pec')`` and ``x``/``y`` are periodic.
     """
-    grid = GridFIT3D(-0.03, 0.03, -0.03, 0.03, 0.0, 0.04, 6, 6, 12, verbose=0)
+    grid = GridFIT3D(
+        -0.03, 0.03, -0.03, 0.03, 0.0, 0.04, 6 + 1, 6 + 1, 12 + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         cfln=0.45,
@@ -1120,7 +1128,9 @@ def test_pec_wall_birth_kick_p1_skipped_and_bitwise_equal(monkeypatch):
     """
 
     def _run(shape: int, enable_kick: bool):
-        grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6, 1, 20, verbose=0)
+        grid = GridFIT3D(
+            -0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6 + 1, 2, 20 + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -1390,7 +1400,16 @@ def test_pec_wall_birth_kick_static_uniform_field_physics(
 
     def _run(enable_kick: bool):
         grid = GridFIT3D(
-            -0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0
+            -0.5 * lx,
+            0.5 * lx,
+            -0.5 * ly,
+            0.5 * ly,
+            0.0,
+            lz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
+            verbose=0,
         )
         solver = SolverFIT3D(
             grid,
@@ -1673,7 +1692,9 @@ def test_pec_wall_birth_kick_at_rest_energy_balance_and_retarding_raises(monkeyp
 
     # 1. Direct inward-normal momentum check on both low and high z PEC walls at |u| = 0:
     for side in ("low", "high"):
-        grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6, 1, 20, verbose=0)
+        grid = GridFIT3D(
+            -0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6 + 1, 2, 20 + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -1763,7 +1784,16 @@ def test_pec_wall_birth_kick_at_rest_energy_balance_and_retarding_raises(monkeyp
         lx, ly, lz = 0.08, 0.08, 0.08
         radius = 0.020
         grid_ref = GridFIT3D(
-            -0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0
+            -0.5 * lx,
+            0.5 * lx,
+            -0.5 * ly,
+            0.5 * ly,
+            0.0,
+            lz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
+            verbose=0,
         )
         s_ref = SolverFIT3D(
             grid_ref,
@@ -1775,7 +1805,16 @@ def test_pec_wall_birth_kick_at_rest_energy_balance_and_retarding_raises(monkeyp
         t_total = 8.0 * float(s_ref.dt)
 
         grid = GridFIT3D(
-            -0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0
+            -0.5 * lx,
+            0.5 * lx,
+            -0.5 * ly,
+            0.5 * ly,
+            0.0,
+            lz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
+            verbose=0,
         )
         solver = SolverFIT3D(
             grid,
@@ -1875,7 +1914,16 @@ def test_pec_wall_birth_kick_at_rest_energy_balance_and_retarding_raises(monkeyp
 
     def _run_static_rest(use_legacy_kick: bool):
         grid = GridFIT3D(
-            -0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0
+            -0.5 * lx,
+            0.5 * lx,
+            -0.5 * ly,
+            0.5 * ly,
+            0.0,
+            lz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
+            verbose=0,
         )
         solver = SolverFIT3D(
             grid,
@@ -2063,7 +2111,9 @@ def test_pec_wall_birth_kick_device_accumulators_and_slab_gather_bitwise_cpu(
         )
 
     def _run_sim(side: str, use_legacy: bool, truncate_slab: bool = False):
-        grid = GridFIT3D(-0.03, 0.03, -0.02, 0.02, 0.0, 0.04, 6, 4, 24, verbose=0)
+        grid = GridFIT3D(
+            -0.03, 0.03, -0.02, 0.02, 0.0, 0.04, 6 + 1, 4 + 1, 24 + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -2167,7 +2217,7 @@ def test_pec_wall_birth_kick_device_accumulators_and_slab_gather_bitwise_cpu(
         assert not np.array_equal(sp_new.uz, sp_mut.uz)
 
     # 2. Deferred periodic check of _d_wall_kick_error every _wall_kick_check_every steps:
-    grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6, 1, 20, verbose=0)
+    grid = GridFIT3D(-0.03, 0.03, -0.005, 0.005, 0.0, 0.04, 6 + 1, 2, 20 + 1, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,

@@ -83,7 +83,7 @@ def test_sheet_source_plane_wave(use_gpu):
     |E| = eta0 |K| / 2 in both directions, uniform over the transverse plane.
     """
     Nx = Ny = 4
-    grid = wakis.GridFIT3D(-0.02, 0.02, -0.02, 0.02, -0.6, 0.6, Nx, Ny, 120)
+    grid = wakis.GridFIT3D(-0.02, 0.02, -0.02, 0.02, -0.6, 0.6, Nx + 1, Ny + 1, 121)
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,
@@ -103,8 +103,8 @@ def test_sheet_source_plane_wave(use_gpu):
     for n in range(Nt):
         sheet.update(solver, n * solver.dt)
         solver.one_step()
-        Ex[n, 0] = solver.E[:, :, iz_below, "x"]
-        Ex[n, 1] = solver.E[:, :, iz_above, "x"]
+        Ex[n, 0] = solver.E[:-1, :-1, iz_below, "x"]
+        Ex[n, 1] = solver.E[:-1, :-1, iz_above, "x"]
 
     f = np.array([0.8e9, 1.0e9, 1.2e9])
     E_f = _dtft(Ex, (np.arange(Nt) + 1) * solver.dt, f)

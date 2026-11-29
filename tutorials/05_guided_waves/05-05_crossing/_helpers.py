@@ -223,21 +223,12 @@ def measure_grid_resolution(
         `cells_across_feature` (measured as `min_feature / max_cell_across_feature`),
         `grid_shape`, and `n_cells`.
     """
-    x = np.asarray(x_nodes, dtype=float)
-    y = np.asarray(y_nodes, dtype=float)
-    if has_ghost:
-        x_phys = x[:-1]
-        y_phys = y[:-1]
-        nx = len(x) - 1
-        ny = len(y) - 1
-    else:
-        x_phys = x
-        y_phys = y
-        nx = len(x)
-        ny = len(y)
-
+    x_phys = np.asarray(x_nodes, dtype=float)
+    y_phys = np.asarray(y_nodes, dtype=float)
     dx = np.diff(x_phys)
     dy = np.diff(y_phys)
+    nx = len(dx)
+    ny = len(dy)
     hw = 0.5 * float(min_feature)
     overlap_x = (x_phys[:-1] < hw - 1e-12) & (x_phys[1:] > -hw + 1e-12)
     overlap_y = (y_phys[:-1] < hw - 1e-12) & (y_phys[1:] > -hw + 1e-12)
@@ -1550,13 +1541,13 @@ def plot_mesh_upgrade_comparison_crossing(
     fig, (ax0, ax1, ax2) = figstyle.new_figure(nrows=1, ncols=3, width=15.4, height=4.7)
 
     # Panel (a): Split-half mesh view (y >= 0: kottke_L3, y <= 0: kottke_nonuniform)
-    iz = circuit_nonuniform.solver.Nz // 2
+    iz = (circuit_nonuniform.solver.Nz - 1) // 2
     ieps = np.asarray(circuit_nonuniform.solver.ieps[:, :, iz, "y"])
     eps_r = np.where(ieps > 0, 1.0 / (np.where(ieps > 0, ieps, 1.0) * epsilon_0), 1.0)
     xu_nu = circuit_nonuniform.grid.x * 1e6
     yu_nu = circuit_nonuniform.grid.y * 1e6
     ax0.pcolormesh(
-        xu_nu, yu_nu, eps_r.T, cmap=figstyle.CMAP_EPS, shading="flat", alpha=0.88
+        xu_nu, yu_nu, eps_r[:-1, :-1].T, cmap=figstyle.CMAP_EPS, shading="flat", alpha=0.88
     )
 
     xl_m, yl_m = (-4.50, 4.50), (-4.50, 4.50)

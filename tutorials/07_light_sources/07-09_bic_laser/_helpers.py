@@ -258,7 +258,9 @@ def run_bar_width_bic_sweep(
                 slv.grid.x, slv.grid.z, alpha=alpha_val, w0=w0
             )
             eps_r = EPS_BG + fill * (EPS_SI - EPS_BG)
-            slv.ieps[:, 0, :, "y"] = 1.0 / (epsilon_0 * eps_r)
+            slv.ieps[:-1, 0, :-1, "y"] = 1.0 / (epsilon_0 * eps_r)
+            slv.ieps[-1, 0, :-1, "y"] = slv.ieps[0, 0, :-1, "y"]
+            slv.ieps[:, 1, :, "y"] = slv.ieps[:, 0, :, "y"]
             slv.update_tensors()
             slv.step_0 = True
 
@@ -301,7 +303,7 @@ def run_bar_width_bic_sweep(
                 if step >= n_start:
                     sig[step - n_start] = float(e_arr[fL] - e_arr[fR])
                 if step == n_snap:
-                    ey_snap = np.real(slv.E.to_matrix("y")[:, 0, :]).copy()
+                    ey_snap = np.real(slv.E.to_matrix("y")[:-1, 0, :-1]).copy()
 
             res = harminv(sig, dt, 0.85 * f0, 1.15 * f0, max_rel_error=None)
             idx = int(np.argmax(np.abs(res.amplitude)))
@@ -500,7 +502,9 @@ def make_3d_cylinder_bloch_solver(
         fill_xy = np.clip((float(r_cyl) + 0.5 * dx - rr) / dx, 0.0, 1.0)
         fill_z = np.clip((0.5 * float(h_cyl) + 0.5 * dz_cyl - np.abs(zc)) / dz_cyl, 0.0, 1.0)
         eps_3d = 1.0 + (fill_xy[:, :, None] * fill_z[None, None, :]) * (float(eps_cyl) - 1.0)
-        solver.ieps[:, :, :, comp] = 1.0 / (epsilon_0 * eps_3d)
+        solver.ieps[:-1, :-1, :-1, comp] = 1.0 / (epsilon_0 * eps_3d)
+        solver.ieps[-1, :-1, :-1, comp] = solver.ieps[0, :-1, :-1, comp]
+        solver.ieps[:, -1, :-1, comp] = solver.ieps[:, 0, :-1, comp]
 
     _set_comp_ieps(x_mid, y_node, z_node, "x")
     _set_comp_ieps(x_node, y_mid, z_node, "y")
@@ -758,7 +762,7 @@ def compute_3d_bloch_farfield_polarizations(
         n_tot = solver.N
         f1_x = 0 * n_tot + ix1 + nx_s * iy1 + nx_s * ny_s * iz0
         f2_y = 1 * n_tot + ix2 + nx_s * iy2 + nx_s * ny_s * iz0
-        ii, jj = np.meshgrid(np.arange(nx_s), np.arange(ny_s), indexing="ij")
+        ii, jj = np.meshgrid(np.arange(nx_s - 1), np.arange(ny_s - 1), indexing="ij")
         flat_xy = ii + nx_s * jj
         flat_ex_top = 0 * n_tot + flat_xy + nx_s * ny_s * iz_top
         flat_ex_bot = 0 * n_tot + flat_xy + nx_s * ny_s * iz_bot
@@ -768,8 +772,8 @@ def compute_3d_bloch_farfield_polarizations(
         e_arr = solver.E.array
         n_rec = n_steps - n_start
         sig_te = np.empty(n_rec, dtype=float)
-        ex_rec = np.empty((n_rec, nx_s, ny_s), dtype=np.complex128)
-        ey_rec = np.empty((n_rec, nx_s, ny_s), dtype=np.complex128)
+        ex_rec = np.empty((n_rec, nx_s - 1, ny_s - 1), dtype=np.complex128)
+        ey_rec = np.empty((n_rec, nx_s - 1, ny_s - 1), dtype=np.complex128)
         for step in range(n_steps):
             t = step * dt
             for s in srcs:
@@ -1022,7 +1026,7 @@ def make_finite_array_solver(
     )
     fill = f_x[:, None] * f_z[None, :]
     eps_r = EPS_BG + fill * (EPS_SI - EPS_BG)
-    solver.ieps[:, 0, :, "y"] = 1.0 / (epsilon_0 * eps_r)
+    solver.ieps[:-1, :, :-1, "y"] = (1.0 / (epsilon_0 * eps_r))[:, None, :]
     solver.update_tensors()
     solver.step_0 = True
     b_arr = Box(
@@ -1043,9 +1047,9 @@ def make_finite_array_solver(
         "n_cells_array": int(n_cells_array),
         "alpha": float(alpha),
         "nx_per_cell": int(nx_per_cell),
-        "nx_total": int(solver.Nx),
-        "nz_total": int(solver.Nz),
-        "n_grid_cells": int(solver.Nx * solver.Ny * solver.Nz),
+        "nx_total": int(solver.Nx - 1),
+        "nz_total": int(solver.Nz - 1),
+        "n_grid_cells": int((solver.Nx - 1) * (solver.Ny - 1) * (solver.Nz - 1)),
         "dx_nm": float(dx * 1e9),
         "dz_min_nm": float(dz_min * 1e9),
         "cpw_si_min": cpw_si_min,
@@ -1163,7 +1167,7 @@ def run_finite_array_ringdown(
             sig.append(proj)
             if capture_fields and (n_snap_min <= step <= n_snap_max) and abs(proj) > best_proj:
                 best_proj = abs(proj)
-                ey_snap = np.real(solver.E.to_matrix("y")[:, 0, :]).copy()
+                ey_snap = np.real(solver.E.to_matrix("y")[:-1, 0, :-1]).copy()
 
     sig_arr = np.asarray(sig, dtype=float)
     res = harminv(sig_arr, dt, 0.90 * f0, 1.10 * f0, max_rel_error=None)
@@ -1206,7 +1210,8 @@ def attach_subpixel_gain(
     """
     nx, ny, nz = solver.Nx, solver.Ny, solver.Nz
     n_tot = solver.N
-    ii, kk = np.meshgrid(np.arange(nx), np.arange(nz), indexing="ij")
+    nx_f, nz_f = fill_2d.shape
+    ii, kk = np.meshgrid(np.arange(nx_f), np.arange(nz_f), indexing="ij")
     flat_y = n_tot + ii + nx * 0 + nx * ny * kk
     w_flat = np.asarray(fill_2d, dtype=float).ravel()
     keep = w_flat > 0.0
@@ -1857,7 +1862,7 @@ def run_finite_array_lasing_doughnut(
             n2f.update(solver, t + dt)
 
         if step in frame_steps:
-            frames_ey.append(np.real(solver.E.to_matrix("y")[:, 0, :]).copy())
+            frames_ey.append(np.real(solver.E.to_matrix("y")[:-1, 0, :-1]).copy())
             frames_t_fs.append((t + dt) * 1e15)
 
     ey_final_2d = frames_ey[-1]

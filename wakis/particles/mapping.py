@@ -36,12 +36,20 @@ class LogicalGridMap:
         y_nodes,
         z_nodes,
         xp=np,
-        edge_ghosts=(0, 0, 0),
+        periodic=None,
         use_mpi: bool = False,
+        dz_hi_ghost: float | None = None,
     ):
         self.xp = xp
-        self.edge_ghosts = tuple(int(g) for g in edge_ghosts)
         self.use_mpi = bool(use_mpi)
+        if periodic is None:
+            self.periodic = (True, True, not self.use_mpi)
+        else:
+            self.periodic = (
+                bool(periodic[0]),
+                bool(periodic[1]),
+                bool(periodic[2]) and not self.use_mpi,
+            )
         self.x_nodes = xp.asarray(x_nodes, dtype=np.float64)
         self.y_nodes = xp.asarray(y_nodes, dtype=np.float64)
         self.z_nodes = xp.asarray(z_nodes, dtype=np.float64)
@@ -83,16 +91,12 @@ class LogicalGridMap:
         self._counts = (self.Nx, self.Ny, self.Nz)
         self._mins = (self.xmin, self.ymin, self.zmin)
         self._maxs = (self.xmax, self.ymax, self.zmax)
-        non_periodic = (
-            bool(self.edge_ghosts[0]),
-            bool(self.edge_ghosts[1]),
-            bool(self.edge_ghosts[2]) or self.use_mpi,
-        )
         self._spans = tuple(
-            -1.0 if np_ax else float(mx - mn)
-            for np_ax, mn, mx in zip(non_periodic, self._mins, self._maxs)
+            float(mx - mn) if is_per else -1.0
+            for is_per, mn, mx in zip(self.periodic, self._mins, self._maxs)
         )
         self._dx0 = (float(self.dx[0]), float(self.dy[0]), float(self.dz[0]))
+        self._dz_hi_ghost = float(dz_hi_ghost) if dz_hi_ghost is not None else None
 
         # Detect uniform spacing per axis for fast O(1) affine mapping while
         # preserving exact piecewise-linear searchsorted mapping on graded axes.
@@ -124,25 +128,46 @@ class LogicalGridMap:
                 getattr(grid_or_solver, "use_mpi", False)
                 or getattr(grid, "use_mpi", False)
             )
+            bc_low = getattr(grid_or_solver, "bc_low", None)
+            bc_high = getattr(grid_or_solver, "bc_high", None)
         else:
             grid = grid_or_solver
             use_mpi = bool(getattr(grid, "use_mpi", False))
+            bc_low = getattr(grid, "bc_low", None)
+            bc_high = getattr(grid, "bc_high", None)
         if xp is None:
             field_E = getattr(grid_or_solver, "E", None)
             xp = getattr(field_E, "xp", np)
-        edge_ghosts = getattr(grid, "edge_ghosts", (0, 0, 0))
+        if bc_low is not None and bc_high is not None:
+            periodic = tuple(
+                str(lo).strip().lower() in ("periodic", "bloch")
+                and str(hi).strip().lower() in ("periodic", "bloch")
+                for lo, hi in zip(bc_low, bc_high)
+            )
+        else:
+            periodic = getattr(grid, "periodic", None)
+        dz_hi_ghost = None
+        if (
+            use_mpi
+            and getattr(grid, "Z", None) is not None
+            and int(getattr(grid, "size", 1)) > 1
+            and int(getattr(grid, "rank", 0)) < int(getattr(grid, "size", 1)) - 1
+        ):
+            nz_own = int(grid.NZ) // int(grid.size)
+            k_stop = (int(grid.rank) + 1) * nz_own
+            if k_stop + 1 < int(grid.Z.size):
+                dz_hi_ghost = float(grid.Z[k_stop + 1] - grid.Z[k_stop])
         return cls(
             grid.x,
             grid.y,
             grid.z,
             xp=xp,
-            edge_ghosts=edge_ghosts,
+            periodic=periodic,
             use_mpi=use_mpi,
+            dz_hi_ghost=dz_hi_ghost,
         )
 
-    def to_logical_1d(
-        self, pos, axis: int, use_searchsorted: bool = False, out=None
-    ):
+    def to_logical_1d(self, pos, axis: int, use_searchsorted: bool = False, out=None):
         """Map 1D physical coordinates [m] to logical coordinates along ``axis``.
 
         For ``pos`` inside cell ``i`` (``nodes[i] <= pos < nodes[i+1]``),
@@ -198,14 +223,20 @@ class LogicalGridMap:
         idx = xp.searchsorted(nodes, pos, side="right") - 1
         idx = xp.clip(idx, 0, n_cells - 1)
         res = idx.astype(np.float64) + (pos - nodes[idx]) / deltas[idx]
+        if axis == 2 and self._dz_hi_ghost is not None:
+            above_hi = pos > nodes[-1]
+            if bool(xp.any(above_hi)):
+                res = xp.where(
+                    above_hi,
+                    float(n_cells) + (pos - nodes[-1]) / self._dz_hi_ghost,
+                    res,
+                )
         if out is not None and out.shape == pos.shape:
             out[...] = res
             return out
         return res
 
-    def to_logical(
-        self, x, y, z, use_searchsorted: bool = False, out=None
-    ):
+    def to_logical(self, x, y, z, use_searchsorted: bool = False, out=None):
         """Map 3D physical coordinates ``(x, y, z)`` [m] to ``(xi, eta, zeta)``.
 
         Parameters
@@ -282,9 +313,7 @@ class LogicalGridMap:
         xp = self.xp
         if xp is np and np.size(x) > 65536:
             n = int(np.size(x))
-            idx_dt = (
-                np.int32 if self.Nx * self.Ny * self.Nz < 2**31 else np.int64
-            )
+            idx_dt = np.int32 if self.Nx * self.Ny * self.Nz < 2**31 else np.int64
             out = np.empty(n, dtype=idx_dt)
             chunk = 65536
             for s0 in range(0, n, chunk):
@@ -302,4 +331,3 @@ class LogicalGridMap:
         iy = xp.clip(xp.floor(eta).astype(np.int64), 0, self.Ny - 1)
         iz = xp.clip(xp.floor(zeta).astype(np.int64), 0, self.Nz - 1)
         return ix + self.Nx * (iy + self.Ny * iz)
-

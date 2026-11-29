@@ -697,7 +697,14 @@ class _Half:
             for side, bcs in (("low", solver.bc_low), ("high", solver.bc_high)):
                 if bcs["xyz".index(d)].lower() != "cpml":
                     continue
-                idx = _host(getattr(solver, f"idx_{d}_{side}")).astype(np.int64)
+                idx_attr = (
+                    f"idx_H_{d}_high"
+                    if field == "H"
+                    and side == "high"
+                    and hasattr(solver, f"idx_H_{d}_high")
+                    else f"idx_{d}_{side}"
+                )
+                idx = _host(getattr(solver, idx_attr)).astype(np.int64)
                 rows = "xyz".index(T) * N + idx
                 slots = slot_a if s > 0 else slot_b
                 if np.any(slots[rows] >= 0) or np.unique(rows).size != rows.size:
@@ -754,7 +761,11 @@ class FusedStep:
         self.ready = False
         self.cpml = solver.activate_cpml
         self.views = {}
-        self.pre, self.mid, self.post = [], [], []  # device-only hooks around/inside the step
+        self.pre, self.mid, self.post = (
+            [],
+            [],
+            [],
+        )  # device-only hooks around/inside the step
 
     def _build(self):
         s = self.solver
@@ -794,7 +805,6 @@ class FusedStep:
                 hook()
             return
         if s.step_0:
-            s._set_ghosts_to_0()
             s.step_0 = False
             s._attrcleanup()
             if s.source_type == "direct" or s.use_conductivity:

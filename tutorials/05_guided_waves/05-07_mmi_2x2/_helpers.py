@@ -141,7 +141,7 @@ def measure_grid_resolution(
     y_wall = 0.5 * float(w_mmi)
     sidewall_err = float(np.min(np.abs(y_nodes - y_wall)))
 
-    nx, ny, nz = int(grid.Nx), int(grid.Ny), int(grid.Nz)
+    nx, ny, nz = int(len(grid.dx)), int(len(grid.dy)), int(len(grid.dz))
     return {
         "min_feature_nm": round(float(min_feature) * 1e9, 3),
         "dx_background_nm": round(dx_bg * 1e9, 3),
@@ -360,7 +360,6 @@ def build_task_grid_only(
             n_cells_feature=int(n_cells_feature),
         )
         grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
-        grid.remove_edge_ghost(2)
         return grid
 
     margin = 20.0 * float(wl_max)
@@ -395,7 +394,6 @@ def build_task_grid_only(
     )
     x, y, z = [sim._axis(a) for a in range(3)]
     grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
-    grid.remove_edge_ghost(2)
     return grid
 
 

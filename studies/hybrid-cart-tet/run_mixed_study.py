@@ -128,11 +128,11 @@ def measure_cartesian_solverfit3d(v, n_steps=200, mutate=None):
     # self.BC and self.iDa attributes during step_0 (the warm-up one_step()
     # call), and SolverFIT3D exposes no persistent attribute or method for the
     # PEC boundary edge mask. Derive the PEC outer-wall tangential edge mask
-    # from the public grid geometry (solver.Nx, solver.Ny, solver.Nz) and use
-    # grid.iA for the primary inverse face areas: with
-    # GridFIT3D(boundary_at_domain_edge=True), transverse node indices 0 (low
-    # wall, v[0]) and -1 (high wall, v[-1], before the isolated edge-ghost cell
-    # where solver.ieps == 0) are the tangential PEC boundary planes.
+    # from the public grid geometry (solver.Nx, solver.Ny, solver.Nz), use
+    # grid.L > 0 to exclude zero-extent terminal primary edge slots, and use
+    # grid.iA for the primary inverse face areas: transverse node indices 0
+    # (low wall, v[0]) and -1 (high wall, v[-1]) are the tangential PEC
+    # boundary planes.
     pec_wall_edges = Field(solver.Nx, solver.Ny, solver.Nz, dtype=np.int8)
     if mutate != "ignore_pec_walls":
         for d in ("x", "y", "z"):
@@ -148,10 +148,11 @@ def measure_cartesian_solverfit3d(v, n_steps=200, mutate=None):
 
     not_pec_wall = pec_wall_edges.toarray().ravel() == 0
     ieps_diag = solver.ieps.toarray().ravel() > 0
+    l_diag = grid.L.toarray().ravel() > 0
     imu_diag = solver.imu.toarray().ravel() > 0
     ia_diag = grid.iA.toarray().ravel() > 0
 
-    cart_n_free_edges = int((not_pec_wall & ieps_diag).sum())
+    cart_n_free_edges = int((not_pec_wall & ieps_diag & l_diag).sum())
     cart_n_faces = int((imu_diag & ia_diag).sum())
     cart_n_unknowns = int(cart_n_free_edges + cart_n_faces)
     cart_n_padded = int(6 * solver.N)

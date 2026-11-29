@@ -90,7 +90,7 @@ def _sphere_cavity_frequency(n, conformal, use_gpu):
         radius=SPHERE_A, center=SPHERE_CENTER, theta_resolution=300, phi_resolution=300
     )
     grid = wakis.GridFIT3D(
-        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], n + 4, n + 4, n + 4,
+        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], n + 5, n + 5, n + 5,
         stl_solids={"cavity": sphere},
         stl_materials={"cavity": "vacuum"},
         conformal=conformal,
@@ -176,7 +176,7 @@ def _rod_cavity_frequency(n, conformal, f0, use_gpu):
 
     grid = wakis.GridFIT3D(
         CAV_X0 - n * h / 2, CAV_X0 + n * h / 2, -n * h / 2, n * h / 2, -h / 2, h / 2,
-        n, n, 1,
+        n + 1, n + 1, 2,
         stl_solids={"cavity": cylinder(CAV_B), "rod": cylinder(ROD_A)},
         stl_materials={"cavity": "vacuum", "rod": [ROD_EPS, 1.0, 0.0]},
         conformal=conformal,
@@ -240,7 +240,7 @@ def _fin_frequencies(h, correction, use_gpu):
     )
     grid = wakis.GridFIT3D(
         0, FIN_LX, -h / 2, h / 2, 0, FIN_LZ,
-        int(round(FIN_LX / h)), 1, int(round(FIN_LZ / h)),
+        int(round(FIN_LX / h)) + 1, 2, int(round(FIN_LZ / h)) + 1,
         sheets={"fin": sheet},
         sheet_edge_correction=correction,
         verbose=0,
@@ -289,7 +289,7 @@ def test_thin_sheet_edge(use_gpu):
 def _mixed_solver(bc, use_gpu=False):
     """Conformal PEC ball, dielectric rod and a sheet in a 14 x 12 x 12 box."""
     grid = wakis.GridFIT3D(
-        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 14, 12, 12,
+        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 15, 13, 13,
         stl_solids={
             "ball": pv.Sphere(radius=0.043, center=(0.021, -0.013, 0.008)),
             "rod": pv.Cylinder(
@@ -372,7 +372,7 @@ def test_box_metrics_exact():
     the x edges equals the domain total minus the box chords.
     """
     grid = wakis.GridFIT3D(
-        0, 1, 0, 1, 0, 1, 10, 12, 8,
+        0, 1, 0, 1, 0, 1, 11, 13, 9,
         stl_solids={"box": pv.Box(bounds=(0.13, 0.71, 0.22, 0.9, 0.05, 0.63))},
         stl_materials={"box": "pec"},
         conformal="pec",
@@ -381,10 +381,12 @@ def test_box_metrics_exact():
     solver = wakis.SolverFIT3D(
         grid, bc_low=["pec"] * 3, bc_high=["pec"] * 3, use_stl=True, verbose=0
     )
-    y, z = grid.y[:-1], grid.z[:-1]
+    y, z = grid.y, grid.z
     inside = np.outer((y > 0.22) & (y < 0.9), (z > 0.05) & (z < 0.63))
     open_x = solver.L.to_matrix("x")[:10].sum(axis=0)  # per (y, z) node line
     np.testing.assert_allclose(open_x, 1.0 - 0.58 * inside, atol=1e-6)
+    assert np.all(solver.L.to_matrix("x")[-1] == 0.0)
+    assert np.all(solver.iA.to_matrix("x")[:, -1, :] == 0.0)
 
 
 @pytest.mark.slow

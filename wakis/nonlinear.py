@@ -1139,9 +1139,7 @@ class NonlinearMixin:
         for key, material in self.grid.stl_materials.items():
             if not isinstance(material, NonlinearMaterial):
                 continue
-            mask = np.reshape(self.grid.grid[key], (self.Nx, self.Ny, self.Nz))
-            fraction = np.reshape(mask, self.N, order="F").astype(float)
-            fraction = np.tile(fraction, 3)
+            fraction = self.grid.primal_masks[key].toarray().astype(float)
             idx = np.flatnonzero(fraction)
             self._add_nonlinear_edges(material, idx, fraction[idx], eps_bg=1.0)
 
@@ -1208,7 +1206,8 @@ class NonlinearMixin:
         self._check_nonlinear_supported_and_stable(material)
 
         ieps = np.asarray(self.ieps.array)
-        keep = (weight > 0.0) & (ieps[idx] != 0.0)
+        L = np.asarray(self.L.array)
+        keep = (weight > 0.0) & (ieps[idx] != 0.0) & (L[idx] > 0.0)
         idx, weight = idx[keep], weight[keep]
         if idx.size == 0:
             return

@@ -584,15 +584,16 @@ def run_phased_dual_drive(
 
     dft_out = {}
     if dft_mon is not None:
-        nx, ny = circuit.grid.Nx, circuit.grid.Ny
         xc = 0.5 * (circuit.grid.x[:-1] + circuit.grid.x[1:])
         yc = 0.5 * (circuit.grid.y[:-1] + circuit.grid.y[1:])
         ex_raw, _ = dft_mon.get_field("Ex")
         ey_raw, _ = dft_mon.get_field("Ey")
-        ex_c = ex_raw[:, :nx, :ny, 0]
-        ey_c = ey_raw[:, :nx, :ny, 0]
-        x_dft = xc[::stride].astype(np.float32)
-        y_dft = yc[::stride].astype(np.float32)
+        nx_m = min(len(xc), ex_raw.shape[1], ey_raw.shape[1])
+        ny_m = min(len(yc), ex_raw.shape[2], ey_raw.shape[2])
+        ex_c = ex_raw[:, :nx_m, :ny_m, 0]
+        ey_c = ey_raw[:, :nx_m, :ny_m, 0]
+        x_dft = xc[:nx_m:stride].astype(np.float32)
+        y_dft = yc[:ny_m:stride].astype(np.float32)
         for idx_w, w_val in enumerate(circuit.field_wavelengths):
             ex = ex_c[idx_w, ::stride, ::stride].astype(np.complex64)
             ey = ey_c[idx_w, ::stride, ::stride].astype(np.complex64)
@@ -1320,13 +1321,13 @@ def plot_mesh_upgrade_comparison_coupler(
     fig, (ax0, ax1, ax2) = figstyle.new_figure(nrows=1, ncols=3, width=15.4, height=4.7)
 
     # Panel (a): Split-half mesh view (y >= 0: kottke_L3, y <= 0: kottke_nonuniform)
-    iz = circuit_nonuniform.solver.Nz // 2
+    iz = (circuit_nonuniform.solver.Nz - 1) // 2
     ieps = np.asarray(circuit_nonuniform.solver.ieps[:, :, iz, "y"])
     eps_r = np.where(ieps > 0, 1.0 / (np.where(ieps > 0, ieps, 1.0) * epsilon_0), 1.0)
     xu_nu = circuit_nonuniform.grid.x * 1e6
     yu_nu = circuit_nonuniform.grid.y * 1e6
     ax0.pcolormesh(
-        xu_nu, yu_nu, eps_r.T, cmap=figstyle.CMAP_EPS, shading="flat", alpha=0.88
+        xu_nu, yu_nu, eps_r[:-1, :-1].T, cmap=figstyle.CMAP_EPS, shading="flat", alpha=0.88
     )
 
     xl_m, yl_m = (-6.50, 6.50), (-2.95, 2.95)

@@ -276,10 +276,9 @@ def benchmark_cpu_grid(n_grid: int) -> tuple[dict, str]:
         1.0,
         0.0,
         1.0,
-        n_grid,
-        n_grid,
-        n_grid,
-        boundary_at_domain_edge=False,
+        n_grid + 1,
+        n_grid + 1,
+        n_grid + 1,
         verbose=0,
     )
     grid.grid = None
@@ -457,10 +456,9 @@ def benchmark_gpu_grid(n_grid: int) -> tuple[dict, dict, str]:
         1.0,
         0.0,
         1.0,
-        n_grid,
-        n_grid,
-        n_grid,
-        boundary_at_domain_edge=False,
+        n_grid + 1,
+        n_grid + 1,
+        n_grid + 1,
         verbose=0,
     )
     grid.grid = None
@@ -826,7 +824,7 @@ def compute_validation_metrics() -> dict:
         w0 = rng.uniform(1.0e11, 2.0e11, size=n_p_v2)
 
         def _run_v2(on_gpu: bool):
-            g_v2 = GridFIT3D(0.0, 0.08, 0.0, 0.08, 0.0, 0.10, 8, 8, 8, verbose=0)
+            g_v2 = GridFIT3D(0.0, 0.08, 0.0, 0.08, 0.0, 0.10, 9, 9, 9, verbose=0)
             s_v2 = SolverFIT3D(
                 g_v2,
                 cfln=0.45,
@@ -881,9 +879,9 @@ def compute_validation_metrics() -> dict:
             eta1_c,
             zeta1_c,
             sp_c.charge * sp_c.w,
-            8,
-            8,
-            8,
+            9,
+            9,
+            9,
             order=order,
         )
         cnt_all = np.concatenate(cnt_c).astype(np.float64)
@@ -942,16 +940,16 @@ def compute_validation_metrics() -> dict:
                     0.08,
                     0.0,
                     0.10,
-                    6,
-                    6,
-                    6,
+                    7,
+                    7,
+                    7,
                     x=x_n,
                     y=y_n,
                     z=z_n,
                     verbose=0,
                 )
             else:
-                g_g = GridFIT3D(0.0, 0.08, 0.0, 0.08, 0.0, 0.10, 6, 6, 6, verbose=0)
+                g_g = GridFIT3D(0.0, 0.08, 0.0, 0.08, 0.0, 0.10, 7, 7, 7, verbose=0)
             s_g = SolverFIT3D(
                 g_g,
                 cfln=0.45,

@@ -216,7 +216,7 @@ def test_supermodes_and_gap_mutation():
             circuit.grid.x, circuit.grid.y, gap_eff, Nz=circuit.grid.Nz
         )
         assert m["cells_across_feature"] >= 4.0
-        assert circuit.grid.Nz == 1
+        assert len(circuit.grid.dz) == 1 and circuit.grid.Nz == 2
         z_mid = 0.5 * (circuit.grid.zmin + circuit.grid.zmax)
         modes = solve_modes(
             circuit.solver, f0, (0.0, 0.0, z_mid), (0.0, 3.2e-6, np.inf), n_modes=2
@@ -713,7 +713,7 @@ def test_setup_figures_mesh_upgrade_and_mutation():
     np.testing.assert_allclose(ya + ya[::-1], 0.0, atol=1e-13)
     xg = circuit_nu.grid.x
     yg = circuit_nu.grid.y
-    np.testing.assert_allclose(yg[:-1] + yg[:-1][::-1], 0.0, atol=1e-13)
+    np.testing.assert_allclose(yg + yg[::-1], 0.0, atol=1e-13)
     dx = np.diff(xg)
     dy = np.diff(yg)
     assert float(np.max(dx)) > float(np.min(dy))

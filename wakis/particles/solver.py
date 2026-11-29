@@ -99,9 +99,7 @@ def _pec_wall_closure_1d(
     if side not in ("low", "high"):
         raise ValueError(f"Unsupported side={side!r}; expected 'low' or 'high'.")
     if event not in ("inject", "absorb"):
-        raise ValueError(
-            f"Unsupported event={event!r}; expected 'inject' or 'absorb'."
-        )
+        raise ValueError(f"Unsupported event={event!r}; expected 'inject' or 'absorb'.")
 
     dW_n = xp.zeros_like(q_vis)
     if not _ENABLE_PEC_WALL_CLOSURE:
@@ -139,10 +137,7 @@ def _pec_wall_closure_1d(
 
 def _cpu_chunk_ranges(n_p: int):
     """Yield ``(s0, s1)`` slice bounds of size at most ``_CPU_CHUNK``."""
-    return (
-        (s0, min(s0 + _CPU_CHUNK, n_p))
-        for s0 in range(0, n_p, _CPU_CHUNK)
-    )
+    return ((s0, min(s0 + _CPU_CHUNK, n_p)) for s0 in range(0, n_p, _CPU_CHUNK))
 
 
 def apply_binomial_filter_3d(
@@ -166,9 +161,19 @@ def apply_binomial_filter_3d(
         if arr_3d.shape[axis] < 3:
             return arr_3d
         if is_per:
-            minus = xp.roll(arr_3d, 1, axis=axis)
-            plus = xp.roll(arr_3d, -1, axis=axis)
-            return (1.0 - 2.0 * alpha) * arr_3d + alpha * (minus + plus)
+            if arr_3d.shape[axis] < 4:
+                return arr_3d
+            out = arr_3d.copy()
+            sl_act = [slice(None), slice(None), slice(None)]
+            sl_act[axis] = slice(0, -1)
+            sub = arr_3d[tuple(sl_act)]
+            minus = xp.roll(sub, 1, axis=axis)
+            plus = xp.roll(sub, -1, axis=axis)
+            out[tuple(sl_act)] = (1.0 - 2.0 * alpha) * sub + alpha * (minus + plus)
+            sl_hi = [slice(None), slice(None), slice(None)]
+            sl_hi[axis] = -1
+            out[tuple(sl_hi)] = 0.0
+            return out
         out = arr_3d.copy()
         sl_mid = [slice(None), slice(None), slice(None)]
         sl_m = [slice(None), slice(None), slice(None)]
@@ -192,6 +197,21 @@ def apply_binomial_filter_3d(
     return out_flats[0], out_flats[1], out_flats[2]
 
 
+def _to_host_f64(arr_obj) -> np.ndarray:
+    """Return ``arr_obj`` (or its ``.toarray()``) as a host ``float64`` NumPy array."""
+    raw = arr_obj.toarray() if hasattr(arr_obj, "toarray") else arr_obj
+    if hasattr(raw, "get"):
+        return np.asarray(raw.get(), dtype=np.float64)
+    return np.asarray(raw, dtype=np.float64)
+
+
+def _to_xp_array(arr_obj, xp, dtype=None):
+    """Return ``arr_obj`` on ``xp`` without unnecessary host-device copies."""
+    if xp is np and hasattr(arr_obj, "get"):
+        arr_obj = arr_obj.get()
+    return xp.asarray(arr_obj) if dtype is None else xp.asarray(arr_obj, dtype=dtype)
+
+
 def compute_dual_divergence_d(solver):
     """Compute dual divergence ``(S_tilde d_tilde)_{i,j,k}`` [C] on primal nodes.
 
@@ -212,35 +232,40 @@ def compute_dual_divergence_d(solver):
         for a in range(3)
     )
 
+    L_field = getattr(solver, "L", solver.grid.L)
     itA_field = getattr(solver, "itA", solver.grid.itA)
     flux_comps = []
     for comp in ("x", "y", "z"):
-        E_c = solver.E.to_matrix(comp)
-        ieps_c = solver.ieps.to_matrix(comp)
-        itA_c = xp.asarray(itA_field.to_matrix(comp), dtype=np.float64)
+        E_c = _to_xp_array(solver.E.to_matrix(comp), xp)
+        ieps_c = _to_xp_array(solver.ieps.to_matrix(comp), xp)
+        itA_c = _to_xp_array(itA_field.to_matrix(comp), xp, dtype=np.float64)
+        L_c = _to_xp_array(L_field.to_matrix(comp), xp, dtype=np.float64)
         denom = ieps_c * itA_c
-        active = denom > 0.0
+        active = (denom > 0.0) & (L_c > 0.0)
         d_c = xp.where(active, E_c / xp.where(active, denom, 1.0), 0.0)
         flux_comps.append(d_c)
 
     dx_f, dy_f, dz_f = flux_comps
 
     if periodic[0]:
-        div_x = dx_f - xp.roll(dx_f, 1, axis=0)
+        div_x = xp.zeros_like(dx_f)
+        div_x[:-1, :, :] = dx_f[:-1, :, :] - xp.roll(dx_f[:-1, :, :], 1, axis=0)
     else:
         div_x = xp.zeros_like(dx_f)
         div_x[1:, :, :] = dx_f[1:, :, :] - dx_f[:-1, :, :]
         div_x[0, :, :] = dx_f[0, :, :]
 
     if periodic[1]:
-        div_y = dy_f - xp.roll(dy_f, 1, axis=1)
+        div_y = xp.zeros_like(dy_f)
+        div_y[:, :-1, :] = dy_f[:, :-1, :] - xp.roll(dy_f[:, :-1, :], 1, axis=1)
     else:
         div_y = xp.zeros_like(dy_f)
         div_y[:, 1:, :] = dy_f[:, 1:, :] - dy_f[:, :-1, :]
         div_y[:, 0, :] = dy_f[:, 0, :]
 
     if periodic[2]:
-        div_z = dz_f - xp.roll(dz_f, 1, axis=2)
+        div_z = xp.zeros_like(dz_f)
+        div_z[:, :, :-1] = dz_f[:, :, :-1] - xp.roll(dz_f[:, :, :-1], 1, axis=2)
     else:
         div_z = xp.zeros_like(dz_f)
         div_z[:, :, 1:] = dz_f[:, :, 1:] - dz_f[:, :, :-1]
@@ -289,6 +314,9 @@ def _interior_vacuum_node_mask(solver, include_wall_planes: bool = False):
         high_s = str(bc_high[ax]).strip().lower()
         is_per = low_s in ("periodic", "bloch") and high_s in ("periodic", "bloch")
         if is_per:
+            sl_hi = [slice(None), slice(None), slice(None)]
+            sl_hi[ax] = n_ax - 1
+            mask[tuple(sl_hi)] = False
             continue
 
         if ax == 2 and mpi_z:
@@ -297,18 +325,15 @@ def _interior_vacuum_node_mask(solver, include_wall_planes: bool = False):
             nz_glob = int(solver.NZ)
             nz_own = nz_glob // size
             k0 = rank * nz_own - (1 if rank > 0 else 0)  # global index of local node 0
-            # Global node count as in the serial solver (NZ, plus the appended
-            # edge ghost when boundary_at_domain_edge=True); the high boundary
-            # node sits at global index n_glob - 1.
-            n_glob = int(getattr(solver.grid, "NZ_samples", nz_glob + 1))
+            # Global primal node count is NZ; the high boundary node sits at
+            # global index n_glob - 1.
+            n_glob = int(getattr(solver.grid, "NZ", nz_glob))
             n_phys_g = n_glob - 1
             g_low, g_high = (str(b).strip().lower() for b in bc_z_glob[:2])
             n_pml_g = int(bc_z_glob[2])
             g_start = (n_pml_g + pad) if g_low in ("pml", "cpml") else 1
             g_end = (
-                n_phys_g - n_pml_g - pad + 1
-                if g_high in ("pml", "cpml")
-                else n_phys_g
+                n_phys_g - n_pml_g - pad + 1 if g_high in ("pml", "cpml") else n_phys_g
             )
             k_glob = xp.arange(n_ax) + k0
             keep = (k_glob >= g_start) & (k_glob < g_end)
@@ -320,7 +345,7 @@ def _interior_vacuum_node_mask(solver, include_wall_planes: bool = False):
             continue
 
         # On any non-periodic axis, SolverFIT3D places the high-side boundary
-        # node at index n_ax - 1 (both when boundary_at_domain_edge=True and False).
+        # node at index n_ax - 1 (spanning n_ax - 1 physical cells).
         n_phys = n_ax - 1
         i_start = (n_pml + pad) if low_s in ("pml", "cpml") else 1
         if high_s == "mpi":
@@ -341,7 +366,7 @@ def _interior_vacuum_node_mask(solver, include_wall_planes: bool = False):
 
     # Exclude nodes adjacent to any internal PEC edge (ieps == 0)
     for ax, comp in enumerate(("x", "y", "z")):
-        pec_edge = solver.ieps.to_matrix(comp) == 0.0
+        pec_edge = _to_xp_array(solver.ieps.to_matrix(comp), xp) == 0.0
         if bool(xp.any(pec_edge)):
             mask &= ~pec_edge
             shifted = xp.zeros_like(pec_edge)
@@ -503,7 +528,16 @@ def gauss_residual(
         wi = getattr(ps_att, "_wall_images", None) if ps_att is not None else None
         if wi is not None:
             wi.deposit_charge(
-                xi, eta, zeta, qw, solver.Nx, solver.Ny, solver.Nz, periodic, q_nodes, xp=xp
+                xi,
+                eta,
+                zeta,
+                qw,
+                solver.Nx,
+                solver.Ny,
+                solver.Nz,
+                periodic,
+                q_nodes,
+                xp=xp,
             )
 
     if getattr(solver, "use_mpi", False) and getattr(solver, "size", 1) > 1:
@@ -785,9 +819,7 @@ class ParticleSolver:
             self.capacity_headroom = float(capacity_headroom)
 
         pc_norm = (
-            "auto"
-            if particles_comm is None
-            else str(particles_comm).strip().lower()
+            "auto" if particles_comm is None else str(particles_comm).strip().lower()
         )
         if pc_norm not in ("auto", "nccl", "mpi", "none"):
             raise ValueError(
@@ -958,7 +990,9 @@ class ParticleSolver:
                     "wall_stencil='image' is not implemented with MPI domain decomposition."
                 )
             if self.deposit_scheme != "esirkepov":
-                raise ValueError("wall_stencil='image' requires deposit_scheme='esirkepov'.")
+                raise ValueError(
+                    "wall_stencil='image' requires deposit_scheme='esirkepov'."
+                )
             from .wall_images import WallImages
 
             wi = WallImages(
@@ -988,12 +1022,21 @@ class ParticleSolver:
                 getattr(
                     solver.grid,
                     "z_own_max",
-                    solver.grid.z[self._k_own_end],
+                    solver.grid.z[min(self._k_own_end, len(solver.grid.z) - 1)],
                 )
             )
             self._z_ghost_lo = float(solver.grid.z[0])
-            n_phys_z = solver.Nz - int(solver.grid.edge_ghosts[2])
-            self._z_ghost_hi = float(solver.grid.z[n_phys_z])
+            if (
+                size > 1
+                and rank < size - 1
+                and getattr(solver.grid, "Z", None) is not None
+            ):
+                k_hi_ghost = min((rank + 1) * nz_own + 1, int(solver.grid.Z.size) - 1)
+                self._z_ghost_hi = float(solver.grid.Z[k_hi_ghost])
+            elif size > 1 and rank < size - 1:
+                self._z_ghost_hi = float(solver.grid.z[-1] + solver.grid.dz[-1])
+            else:
+                self._z_ghost_hi = float(solver.grid.z[-1])
             self._Nz_dep = solver.Nz + (1 if (size > 1 and rank < size - 1) else 0)
             self._filter_species_to_owned_slab()
         else:
@@ -1024,11 +1067,11 @@ class ParticleSolver:
         self._q0_buf = self.xp.zeros(
             (solver.Nx, solver.Ny, solver.Nz), dtype=np.float64, order="F"
         )
-        itA_raw = getattr(solver, "itA", solver.grid.itA).toarray()
+        itA_raw = _to_host_f64(getattr(solver, "itA", solver.grid.itA)).copy()
+        L_raw = _to_host_f64(getattr(solver, "L", solver.grid.L))
+        itA_raw[L_raw == 0.0] = 0.0
         self._itA_arr = (
-            self.xp.asarray(itA_raw, dtype=np.float64)
-            if self.on_gpu or itA_raw.dtype != np.float64
-            else itA_raw
+            self.xp.asarray(itA_raw, dtype=np.float64) if self.on_gpu else itA_raw
         )
         self._m_eps_arr = None
         self._m_mu_arr = None
@@ -1062,9 +1105,7 @@ class ParticleSolver:
         self._K_particles_0 = 0.0
         self._K_wall_kick = 0.0
         self._H_prev = None
-        self._d_cfl_error = (
-            self.xp.zeros(1, dtype=np.int32) if self.on_gpu else None
-        )
+        self._d_cfl_error = self.xp.zeros(1, dtype=np.int32) if self.on_gpu else None
         self._dx_min = float(
             min(
                 np.min(np.asarray(solver.grid.dx)),
@@ -1072,12 +1113,14 @@ class ParticleSolver:
                 np.min(np.asarray(solver.grid.dz)),
             )
         )
-        if self.use_mpi and int(getattr(solver, "size", 1)) > 1:
+        if (
+            self.use_mpi
+            and int(getattr(solver, "size", 1)) > 1
+            and getattr(solver, "comm", None) is not None
+        ):
             from mpi4py import MPI
 
-            self._dx_min = float(
-                solver.comm.allreduce(self._dx_min, op=MPI.MIN)
-            )
+            self._dx_min = float(solver.comm.allreduce(self._dx_min, op=MPI.MIN))
         self._attached_dt = None
         self._attached = False
         self._initialized_half_step = False
@@ -1225,9 +1268,7 @@ class ParticleSolver:
             )
         if local_exc is not None:
             raise RuntimeError(str(local_exc)) from local_exc
-        raise RuntimeError(
-            "A peer MPI rank failed during a collective particle step."
-        )
+        raise RuntimeError("A peer MPI rank failed during a collective particle step.")
 
     def _ensure_gpu_mpi_buffers(
         self,
@@ -1533,19 +1574,11 @@ class ParticleSolver:
 
             reqs = []
             if rank > 0:
-                reqs.append(
-                    comm.Irecv(self._h_guard_recv_lo, source=rank - 1, tag=20)
-                )
-                reqs.append(
-                    comm.Isend(self._h_guard_send_lo, dest=rank - 1, tag=21)
-                )
+                reqs.append(comm.Irecv(self._h_guard_recv_lo, source=rank - 1, tag=20))
+                reqs.append(comm.Isend(self._h_guard_send_lo, dest=rank - 1, tag=21))
             if rank < size - 1:
-                reqs.append(
-                    comm.Irecv(self._h_guard_recv_hi, source=rank + 1, tag=21)
-                )
-                reqs.append(
-                    comm.Isend(self._h_guard_send_hi, dest=rank + 1, tag=20)
-                )
+                reqs.append(comm.Irecv(self._h_guard_recv_hi, source=rank + 1, tag=21))
+                reqs.append(comm.Isend(self._h_guard_send_hi, dest=rank + 1, tag=20))
             if reqs:
                 MPI.Request.Waitall(reqs)
 
@@ -1559,9 +1592,7 @@ class ParticleSolver:
                 view[:, k_own_end - 1, :], self._d_guard_recv_hi
             )
         if rank > 0:
-            self._accumulate_guard_plane(
-                view[:, 1, :], self._d_guard_recv_lo[:, 0, :]
-            )
+            self._accumulate_guard_plane(view[:, 1, :], self._d_guard_recv_lo[:, 0, :])
             if s.Nz > 2:
                 self._accumulate_guard_plane(
                     view[:, 2, :], self._d_guard_recv_lo[:, 1, :]
@@ -1911,13 +1942,9 @@ class ParticleSolver:
                 n_p = sp.n_particles
                 if n_p > 0:
                     z_h = sp.z
-                    leave_lo = (
-                        (z_h < z_lo) if rank > 0 else np.zeros(n_p, dtype=bool)
-                    )
+                    leave_lo = (z_h < z_lo) if rank > 0 else np.zeros(n_p, dtype=bool)
                     leave_hi = (
-                        (z_h >= z_hi)
-                        if rank < size - 1
-                        else np.zeros(n_p, dtype=bool)
+                        (z_h >= z_hi) if rank < size - 1 else np.zeros(n_p, dtype=bool)
                     )
                     if rank > 0 and bool(np.any(leave_lo)):
                         if bool(np.any(z_h[leave_lo] < self._z_ghost_lo)):
@@ -2124,9 +2151,7 @@ class ParticleSolver:
             is_target = True
         else:
             f_list = s.comm.gather(f_local, root=root)
-            id_list = (
-                s.comm.gather(id_local, root=root) if sp_obj.track_ids else None
-            )
+            id_list = s.comm.gather(id_local, root=root) if sp_obj.track_ids else None
             is_target = int(s.rank) == int(root)
 
         if not is_target:
@@ -2212,11 +2237,14 @@ class ParticleSolver:
             if fn is not None
         ]
         step_fn = getattr(s, "one_step", None)
+        inner_fn = step_fn
+        per_fn = getattr(s, "_one_step_with_periodic", None)
+        if inner_fn == per_fn and per_fn is not None:
+            inner_fn = getattr(s, "_one_step_periodic", None)
         abc_fn = getattr(s, "_one_step_with_abc", None)
-        if step_fn == abc_fn and abc_fn is not None:
-            is_hooked = getattr(s, "_one_step_backend", None) in hooked_steps
-        else:
-            is_hooked = step_fn in hooked_steps
+        if inner_fn == abc_fn and abc_fn is not None:
+            inner_fn = getattr(s, "_one_step_backend", None)
+        is_hooked = inner_fn in hooked_steps
         if not is_hooked:
             step_name = getattr(step_fn, "__name__", repr(step_fn))
             raise ValueError(
@@ -2339,17 +2367,35 @@ class ParticleSolver:
         if not self._attached:
             s.register_mid_step(self._mid_step_hook)
             self._attached = True
+        if self.on_gpu and any(self.boundaries.periodic):
+            fused = getattr(s, "_fused_step", None)
+            if (
+                fused is not None
+                and hasattr(fused, "post")
+                and self._sync_periodic_fused_post not in fused.post
+            ):
+                fused.post.append(self._sync_periodic_fused_post)
         return self
+
+    def _sync_periodic_fused_post(self) -> None:
+        """Synchronize periodic boundary copies on GPU when ``FusedStep`` runs unwrapped."""
+        s = self.solver
+        if s.one_step == getattr(s, "_one_step_with_periodic", None):
+            return
+        from .gpu_kernels import sync_periodic_eh_gpu
+
+        sync_periodic_eh_gpu(
+            s.E.array,
+            s.H.array,
+            s.Nx,
+            s.Ny,
+            s.Nz,
+            self.boundaries.periodic,
+        )
 
     def _init_energy_weights(self) -> None:
         """Compute discrete FIT energy weights ``M_eps``, ``M_mu``, and edge dual-volume ``V_E``."""
         s = self.solver
-
-        def _to_host_f64(arr_obj):
-            raw = arr_obj.toarray() if hasattr(arr_obj, "toarray") else arr_obj
-            if hasattr(raw, "get"):
-                return np.asarray(raw.get(), dtype=np.float64)
-            return np.asarray(raw, dtype=np.float64)
 
         s_grid = getattr(s, "grid", None)
         L_obj = getattr(s_grid, "L", None)
@@ -2553,7 +2599,11 @@ class ParticleSolver:
             has_pec = has_pec or any(
                 str(b).strip().lower() in ("pec", "electric") for b in global_bc_z
             )
-        if self.use_mpi and int(getattr(s, "size", 1)) > 1:
+        if (
+            self.use_mpi
+            and int(getattr(s, "size", 1)) > 1
+            and getattr(s, "comm", None) is not None
+        ):
             from mpi4py import MPI
 
             has_pec = bool(s.comm.allreduce(bool(has_pec), op=MPI.LOR))
@@ -2993,9 +3043,7 @@ class ParticleSolver:
         local_exc = None
         try:
             if self._q0_buf is None:
-                self._q0_buf = xp.zeros(
-                    (s.Nx, s.Ny, s.Nz), dtype=np.float64, order="F"
-                )
+                self._q0_buf = xp.zeros((s.Nx, s.Ny, s.Nz), dtype=np.float64, order="F")
             q0 = self._q0_buf
             q0.fill(0.0)
             for sp in self.species:
@@ -3072,9 +3120,7 @@ class ParticleSolver:
             if q_bg is not None and q_bg.shape == q0.shape and q_bg.flags.f_contiguous:
                 q_bg[...] = div_d0 - q0
             else:
-                s._particles_q_bg = xp.asarray(
-                    div_d0 - q0, dtype=np.float64, order="F"
-                )
+                s._particles_q_bg = xp.asarray(div_d0 - q0, dtype=np.float64, order="F")
             if self.use_mpi and int(getattr(s, "size", 1)) > 1:
                 rank = int(s.rank)
                 size = int(s.size)
@@ -3100,9 +3146,7 @@ class ParticleSolver:
 
             if self.on_gpu:
                 q_loc = float(s._particles_q_scale_ref.get())
-                s._particles_q_scale_ref = float(
-                    s.comm.allreduce(q_loc, op=MPI.MAX)
-                )
+                s._particles_q_scale_ref = float(s.comm.allreduce(q_loc, op=MPI.MAX))
             else:
                 s._particles_q_scale_ref = float(
                     s.comm.allreduce(s._particles_q_scale_ref, op=MPI.MAX)
@@ -3211,8 +3255,16 @@ class ParticleSolver:
             a = xp.zeros(int(n_l), dtype=np.float64)
             a[:n_act] = c
             full.append(a)
-        E_new = tuple(full[:3]) if E_arr is None else tuple(a + b for a, b in zip(E_arr, full[:3]))
-        B_new = tuple(full[3:]) if B_arr is None else tuple(a + b for a, b in zip(B_arr, full[3:]))
+        E_new = (
+            tuple(full[:3])
+            if E_arr is None
+            else tuple(a + b for a, b in zip(E_arr, full[:3]))
+        )
+        B_new = (
+            tuple(full[3:])
+            if B_arr is None
+            else tuple(a + b for a, b in zip(B_arr, full[3:]))
+        )
         return E_new, B_new
 
     def _initialize_species_half_step(self, sp: Species, B_n_tuple, t_n: float) -> None:
@@ -3666,14 +3718,10 @@ class ParticleSolver:
                                     (Wx_tot, Wy_tot, Wz_tot),
                                     s._particles_q_bg,
                                 )
-                            sp._keep_mask_scratch[:n_act] = keep_mask_b.astype(
-                                np.int32
-                            )
+                            sp._keep_mask_scratch[:n_act] = keep_mask_b.astype(np.int32)
                             keep_mask_i32 = sp._keep_mask_scratch
 
-                        d_n_ptr = (
-                            sp._d_n_particles if sp._n_dirty_gpu else None
-                        )
+                        d_n_ptr = sp._d_n_particles if sp._n_dirty_gpu else None
                         if self.deposit_scheme == "esirkepov":
                             deposit_current_esirkepov_gpu(
                                 sp._xi0_scratch,
@@ -3738,9 +3786,7 @@ class ParticleSolver:
                             sp._compact_async_gpu(keep_mask_i32)
                         launch_periodic_wrap_gpu(self.boundaries, sp)
                 except Exception as exc:
-                    if not (
-                        use_mpi_multi and self._enable_step_status_piggyback
-                    ):
+                    if not (use_mpi_multi and self._enable_step_status_piggyback):
                         raise
                     self._local_step_exc = exc
 
@@ -4031,24 +4077,22 @@ class ParticleSolver:
                                 x0_c = sp._x[s0:s1].copy()
                                 y0_c = sp._y[s0:s1].copy()
                                 z0_c = sp._z[s0:s1].copy()
-                                xi0_c, eta0_c, zeta0_c = (
-                                    self.grid_map.to_logical(x0_c, y0_c, z0_c)
+                                xi0_c, eta0_c, zeta0_c = self.grid_map.to_logical(
+                                    x0_c, y0_c, z0_c
                                 )
-                                Ex_c, Ey_c, Ez_c, Bx_c, By_c, Bz_c = (
-                                    gather_fields(
-                                        xi0_c,
-                                        eta0_c,
-                                        zeta0_c,
-                                        E_tup,
-                                        B_n_tuple,
-                                        Nx,
-                                        Ny,
-                                        Nz,
-                                        order=self.shape,
-                                        gather=self.gather,
-                                        periodic=self.boundaries.periodic,
-                                        xp=xp,
-                                    )
+                                Ex_c, Ey_c, Ez_c, Bx_c, By_c, Bz_c = gather_fields(
+                                    xi0_c,
+                                    eta0_c,
+                                    zeta0_c,
+                                    E_tup,
+                                    B_n_tuple,
+                                    Nx,
+                                    Ny,
+                                    Nz,
+                                    order=self.shape,
+                                    gather=self.gather,
+                                    periodic=self.boundaries.periodic,
+                                    xp=xp,
                                 )
                                 Ex_e, Ey_e, Ez_e = self._eval_ext_field(
                                     self.E_ext, x0_c, y0_c, z0_c, t_n
@@ -4082,12 +4126,10 @@ class ParticleSolver:
                                 sp._x[s0:s1] = x0_c + fac * ux_c
                                 sp._y[s0:s1] = y0_c + fac * uy_c
                                 sp._z[s0:s1] = z0_c + fac * uz_c
-                                xi1_c, eta1_c, zeta1_c = (
-                                    self.grid_map.to_logical(
-                                        sp._x[s0:s1],
-                                        sp._y[s0:s1],
-                                        sp._z[s0:s1],
-                                    )
+                                xi1_c, eta1_c, zeta1_c = self.grid_map.to_logical(
+                                    sp._x[s0:s1],
+                                    sp._y[s0:s1],
+                                    sp._z[s0:s1],
                                 )
                                 del (
                                     x0_c,
@@ -4183,9 +4225,7 @@ class ParticleSolver:
 
                         # 3. Advance x^{n+1} = x^n + dt * u^{n+1/2} / gamma^{n+1/2}
                         push_position(sp, dt=dt)
-                        xi1, eta1, zeta1 = self.grid_map.to_logical(
-                            sp.x, sp.y, sp.z
-                        )
+                        xi1, eta1, zeta1 = self.grid_map.to_logical(sp.x, sp.y, sp.z)
                         if do_profile:
                             t_g1 = time.perf_counter()
                             t_pg_acc += t_g1 - t_g0
@@ -4282,9 +4322,7 @@ class ParticleSolver:
                         sp.keep(keep_mask)
                         self.boundaries.apply_periodic_wrap(sp)
                 except Exception as exc:
-                    if not (
-                        use_mpi_multi and self._enable_step_status_piggyback
-                    ):
+                    if not (use_mpi_multi and self._enable_step_status_piggyback):
                         raise
                     self._local_step_exc = exc
 

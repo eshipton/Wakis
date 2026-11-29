@@ -86,6 +86,31 @@ class DiffractionMonitor(FluxMonitor):
             # The plane spans the whole cell along the periodic axes
             self.size[d] = np.inf
         super()._initialize(solver)
+        b, c = (a + 1) % 3, (a + 2) % 3
+        nb_cells = int((solver.Nx, solver.Ny, solver.Nz)[b]) - 1
+        nc_cells = int((solver.Nx, solver.Ny, solver.Nz)[c]) - 1
+        d1, d2 = min(b, c), max(b, c)
+        n1 = int((solver.Nx, solver.Ny, solver.Nz)[d1]) - 1
+        n2 = int((solver.Nx, solver.Ny, solver.Nz)[d2]) - 1
+        n_f = len(self.frequencies)
+        for term in self._terms:
+            if term["E_acc"].shape[-1] == 0:
+                continue
+            shape2 = (term["coords"][d1].size, term["coords"][d2].size)
+            if shape2 != (n1, n2):
+                for key in ("E", "H_above", "H_below"):
+                    arr = _host(term[key]).reshape(shape2)[:n1, :n2].ravel()
+                    term[key] = self.xp.asarray(arr)
+                term["coords"][b] = term["coords"][b][:nb_cells]
+                term["coords"][c] = term["coords"][c][:nc_cells]
+                w = np.asarray(term["weight"]).reshape(shape2).copy()
+                if shape2[0] > n1:
+                    w[0, :] += w[n1, :]
+                if shape2[1] > n2:
+                    w[:, 0] += w[:, n2]
+                term["weight"] = w[:n1, :n2].ravel()
+                term["E_acc"] = self.xp.zeros((n_f, n1 * n2), dtype=self.xp.complex128)
+                term["H_acc"] = self.xp.zeros((n_f, n1 * n2), dtype=self.xp.complex128)
         self.geometry = order_geometry(solver, self)
 
     def _raw(self):

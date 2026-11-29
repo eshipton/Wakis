@@ -135,9 +135,9 @@ def run_time_history(smoke: bool = False) -> dict:
         0.5 * ly,
         0.0,
         lz,
-        nx,
-        ny,
-        nz,
+        nx + 1,
+        ny + 1,
+        nz + 1,
         verbose=0,
     )
     if nx * ny * nz >= 1_000_000:
@@ -280,9 +280,9 @@ def run_dt_convergence(smoke: bool = False) -> dict:
         0.5 * ly,
         0.0,
         lz,
-        nx,
-        ny,
-        nz,
+        nx + 1,
+        ny + 1,
+        nz + 1,
         verbose=0,
     )
     solver_ref = SolverFIT3D(
@@ -319,9 +319,9 @@ def run_dt_convergence(smoke: bool = False) -> dict:
             0.5 * ly,
             0.0,
             lz,
-            nx,
-            ny,
-            nz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
             verbose=0,
         )
         solver = SolverFIT3D(

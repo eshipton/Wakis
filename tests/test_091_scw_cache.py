@@ -54,9 +54,9 @@ def _make_fake_simulators() -> tuple[Any, Any, dict[str, int], list[dict[str, An
             b = scw.BEAM_HALF_THICKNESS_M
             ly = scw.PERIODIC_LY_M
             lz = scw.TUNNEL_LENGTH_M
-            # Use nz_grid=8 for fast SolverFIT3D construction, then set axial coordinates for nz
+            # Use nz_grid=8 cells (9 nodes) for fast SolverFIT3D construction, then set axial coordinates for nz
             grid = GridFIT3D(
-                -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx), 1, 8, verbose=0
+                -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx) + 1, 2, 8 + 1, verbose=0
             )
             solver = SolverFIT3D(
                 grid,

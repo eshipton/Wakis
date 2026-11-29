@@ -4,7 +4,7 @@ This section provides the theoretical foundations behind Wakis, offering a clear
 
 We begin by revisiting Maxwell’s equations in their integral form and explaining how they are discretized using the Finite Integration Technique (FIT) on a structured Cartesian grid. The formulation naturally leads to Maxwell Grid Equations (MGEs), which are solved in time using a leapfrog scheme. The fields and material properties are represented on a Yee-type staggered lattice, and anisotropic or spatially varying materials are handled via sparse metric tensors.
 
-Boundary conditions (PEC, PMC, periodic, Mur ABC, PML, and CPML) are discussed along with the treatment of sources and initial conditions. We also highlight how the solver supports geometry import and sub-pixel smoothing for embedded CAD models.
+Boundary conditions (PEC, PMC, periodic, Mur ABC, PML, and CPML) are discussed along with the treatment of sources and initial conditions. We also describe geometry import and staggered material sampling for embedded CAD models.
 
 Finally, we cover the implementation aspects, including GPU acceleration with CuPy and parallelization with mpi4py, enabling high-resolution 3D simulations across multiple devices.
 
@@ -78,7 +78,7 @@ Wakis employs a **time-domain approach** using the Finite Integration Technique 
 - Natural support for transient excitation (e.g., Gaussian bunch)
 - Efficient use of explicit solvers with GPU and MPI support
 
-This makes Wakis well-suited for impedance characterization across a **wide frequency range**, complementing frequency-domain solvers like CST or HFSS.
+This makes Wakis well-suited for impedance characterization across a **wide frequency range**, complementing frequency-domain solvers.
 
 For a broader overview of impedance modeling, see [Metral et al., 2020](https://cds.cern.ch/record/2743945).
 ```
@@ -117,9 +117,18 @@ In these equations, $`\varepsilon`$, $`\mu`$, $`\sigma`$ can be considered tenso
 
 Wakis discretizes the integral form of Maxwell's equations using the **Finite Integration Technique (FIT)** on a structured three-dimensional Cartesian grid.
 
-```math
-N_\text{cells} = N_x \times N_y \times N_z
-```
+$$
+N_\text{comp} = N_xN_yN_z, \qquad
+N_\text{phys} = (N_x-1)(N_y-1)(N_z-1)
+$$
+
+Here $N_x$, $N_y$, and $N_z$ count stored primal nodes and computational
+cells; the final computational cell on each axis has zero primal extent. Mesh
+refinement and HDF5 loading preserve this convention: an axis array of length
+$N_x$ defines $N_x$ computational cells and $N_x-1$ physical intervals.
+MPI partitions the global primal nodes along $z$ and adds neighboring nodes
+for ghost exchange at internal interfaces. The beam origin remains the global
+low boundary, as in a serial simulation.
 
 This approach maps:
 - Line integrals → to grid **edges**
@@ -185,6 +194,9 @@ T_00 = 0.5*(solver.E.get_abs()**2 + solver.H.get_abs()**2)
 solver.J.inspect()
 ```
 
+`get_abs()` averages each component to the cell centres $(x_{i+1/2}, y_{j+1/2}, z_{k+1/2})$ before taking the norm, so `E` and `H` in `T_00` refer to the same points. The centres are midpoints of the primal nodes, so the average of the two neighbouring samples is exact for linear fields and second order for smooth fields, also on non-uniform grids. An index-wise norm would combine components from different edges (E, J) or faces (H), an $O(h)$ error.
+
+
 This formulation enables stable, explicit time stepping and modular extensions to lossy media, materials, and sources.
 
 #### Material tensors and grid information
@@ -202,50 +214,7 @@ To support **anisotropic materials** and **imported geometries**, Wakis stores t
 
 Before time-stepping, these directional fields are assembled into the corresponding **sparse diagonal matrices** using `scipy.sparse.diags`. This preserves the **locality of FIT updates** while enabling efficient CPU and GPU execution.
 
-Wakis also supports spatially varying media, embedded materials from CAD imports, and subpixel smoothing, ensuring accurate representation of complex geometries and composite structures.
-
-#### Grid conventions
-
-**Staggering.** The primary grid has nodes $`x_0 < x_1 < \dots`$ (`grid.x`, likewise $`y`$, $`z`$), primary edge lengths $`L_i = x_{i+1}-x_i`$ and edge midpoints $`x_{i+1/2}`$ (`solver.x`). The curl matrix $`\mathbf{C}`$ is built from forward differences (`Px`, `Py`, `Pz`), which fixes where the sample $`(i,j,k)`$ of each component lives:
-
-| sample $`(i,j,k)`$ | along $`x`$ | along $`y`$ | along $`z`$ |
-|---|---|---|---|
-| $`E_x`$, $`J_x`$ | $`x_{i+1/2}`$ | $`y_j`$ | $`z_k`$ |
-| $`E_y`$, $`J_y`$ | $`x_i`$ | $`y_{j+1/2}`$ | $`z_k`$ |
-| $`E_z`$, $`J_z`$ | $`x_i`$ | $`y_j`$ | $`z_{k+1/2}`$ |
-| $`H_x`$ | $`x_i`$ | $`y_{j+1/2}`$ | $`z_{k+1/2}`$ |
-| $`H_y`$ | $`x_{i+1/2}`$ | $`y_j`$ | $`z_{k+1/2}`$ |
-| $`H_z`$ | $`x_{i+1/2}`$ | $`y_{j+1/2}`$ | $`z_k`$ |
-
-i.e. $`E_c`$ sits at the edge midpoint along $`c`$ and on the nodes transversally, $`H_c`$ on the node along $`c`$ and at the midpoints transversally. Along one axis (here $`x`$, domain $`[x_\text{min}, x_\text{max}]`$ meshed with $`N`$ cells):
-
-```text
- index i:     0         1               N-1         N      (ghost)
- nodes:    x_0=xmin    x_1    ...    x_{N-1}    x_N=xmax    x_{N+1}
-             |----------|---- ... ------|----------|- - - - - -|
- E_y,E_z,H_x o          o               o          o
- E_x,H_y,H_z      *          *     ...       *           (*)
- dual length  L_0/2   (L_0+L_1)/2  (L_{N-2}+L_{N-1})/2  L_{N-1}/2
-```
-
-**Dual lengths.** The dual edge through node $`i`$ joins the neighbouring midpoints, $`\tilde L_i = (L_{i-1}+L_i)/2`$ (`grid.tL`), and the dual areas are products of dual and primary lengths (`grid.itA` stores their inverse). The first and last node of an axis get half a cell, $`L_0/2`$ and $`L_{N-1}/2`$: their dual cells end on the boundary. These are the lengths in Ampère's law $`\widetilde{\mathbf{C}}\widetilde{\mathbf{D}}_s\mathbf{h}`$, in the source normalization of `CurrentSource` and in the `FluxMonitor` area elements [Weiland, 1977; Weiland, 1996].
-
-**Boundaries on the domain bounds.** By default (`GridFIT3D(..., boundary_at_domain_edge=True)`) one ghost cell is appended beyond $`x_\text{max}`$ on every axis, so the field arrays hold $`N+1`$ samples along each axis (`grid.Nx = N + 1`) and the last index is the boundary node $`x_N = x_\text{max}`$:
-- **PEC** (and the PEC-terminated PML/CPML) zeroes the tangential E on the nodes $`x_0`$ and $`x_N`$: a PEC box meshed with $`N`$ cells is exactly $`N\Delta x`$ wide.
-- **PMC** is the natural boundary of FIT and needs no masking: the tangential E on $`x_0`$ (or $`x_N`$) integrates H over the half dual cell $`L/2`$, and the tangential H just outside the domain is zero. This is exact by image symmetry ($`H_\parallel`$ odd about the wall), so the wall sits on $`x_0`$ (or $`x_N`$).
-- **ABC** (Mur) updates the tangential E on $`x_0`$ and $`x_N`$.
-- The ghost samples beyond $`x_N`$ ($`E_x`$, $`H_y`$, $`H_z`$ at $`x_{N+1/2}`$) have $`1/\varepsilon = 1/\mu = 0`$, so they stay zero and never couple to the domain; the forward difference of the last sample of a grid line does not wrap into the next line.
-- On a **periodic/Bloch** axis `SolverFIT3D` removes the ghost cell from the grid (in place, `GridFIT3D.remove_edge_ghost`), so the axis keeps $`N`$ samples; the forward difference of sample $`N-1`$ wraps to sample 0, the period is $`x_\text{max}-x_\text{min}`$ and $`\tilde L_0 = (L_{N-1}+L_0)/2`$. Such a grid cannot be reused with non-periodic faces on that axis.
-- With MPI only the last rank carries the $`z`$ ghost cell; `mpi_gather` and `mpi_gather_asField` return `grid.NZ_samples` $`= N_z+1`$ samples along $`z`$, the same layout as a serial run, and MPI runs reproduce the serial fields to round-off.
-
-Verification (`tests/test_026_grid_conventions.py`): the TM$`_{110}`$ frequency of an empty PEC box matches the leapfrog dispersion relation $`\frac{2}{c\Delta t}\sin\frac{\omega\Delta t}{2} = \sqrt{\sum_a \left(\frac{2}{\Delta_a}\sin\frac{\pi\Delta_a}{2\ell_a}\right)^2}`$ with $`\ell_a`$ the *domain* lengths to $`10^{-5}`$, and the continuum error converges at second order; PEC/PMC quarter-wave resonators ($`f=c/4d`$) and a box with PEC $`x`$/PMC $`y`$ walls ($`f=c/2a`$) match their discrete relations to $`10^{-5}`$; on a mesh graded by a factor 3 the TM$`_{110}`$ error converges at second order (−0.65 %, −0.16 %, −0.04 % at 12, 24, 48 cells), and the discrete energy $`\tfrac12\sum\varepsilon V_e (E^n)^2 + \tfrac12\sum \mu V_h H^{n-1/2}H^{n+1/2}`$ of the closed cavity is constant to round-off.
-
-**Legacy convention** (`boundary_at_domain_edge=False`, used by the wake/meshing regression tests 001, 007, 013 and 014 and to reproduce results of earlier Wakis versions): $`N`$ samples per axis and the last index is a ghost layer, so the high-side PEC/ABC/CPML walls sit on $`x_{N-1} = x_\text{max} - L_{N-1}`$ (a PEC guide meshed with $`N`$ cells is $`(N-1)\Delta x`$ wide; a high-side PMC face also behaves as a PEC on $`x_{N-1}`$ because $`\tilde L_{N-1} = 0`$ freezes the tangential E there, and a low-side PMC sits on $`x_{1/2}`$); $`\tilde L_i = (L_i + L_{i+1})/2`$ is centred on node $`i+1`$, which makes the error of a graded mesh first order (+4.9 %, +2.5 %, +1.2 % for the case above). With MPI the legacy high $`z`$ wall sits on $`z_\text{max}`$ for one rank but one cell below it for several ranks. For the embedded-boundary cavity of test 001 (a 50 mm square box, $`f_{110} = c/(\sqrt2\,a) = 4.240`$ GHz without beam pipes) the dominant impedance peak moves from 4.333 GHz (legacy: the box is cut to 49 mm by the ghost layer, $`c/(\sqrt2 \cdot 49\,\text{mm}) = 4.326`$ GHz) to 4.268 GHz. Where the walls are embedded STL solids inside the domain (lossy cavity of tests 007/013) the domain-edge cell barely matters: $`|Z|`$ changes by 0.06 % and the wake potential by 3 % of its maximum.
-
-References:
-- T. Weiland, "A discretization method for the solution of Maxwell's equations for six-component fields", *Electronics and Communication (AEÜ)* **31**, 116–120 (1977).
-- T. Weiland, "Time domain electromagnetic field computation with finite difference methods", *Int. J. Numer. Model.* **9**, 295–319 (1996).
-- A. Taflove and S. C. Hagness, *Computational Electrodynamics: The Finite-Difference Time-Domain Method*, 3rd ed., Artech House (2005), Ch. 4 (numerical dispersion).
+Wakis also supports spatially varying media and embedded materials from CAD imports through binary sampling at staggered field locations. Subpixel interface averaging is not supported.
 
 ### 🕒 Time-Stepping Routine
 
@@ -275,43 +244,116 @@ Most matrix operations are precomputed and cached, enabling large-scale simulati
 
 Wakis allows arbitrary initial conditions on $`\vec{E}`$, $`\vec{H}`$, and $`\vec{J}`$. Sources can be defined in multiple ways:
 - **User-defined time-dependent callbacks** placed after each step
-- **Predefined source types**: Gaussian beams, dipoles, plane waves, laser pulses, available in `sources.py`
+- **Predefined source types**: particle beams, dipoles, plane waves, and pulses, available in `wakis.sources`
+
+#### Prescribed waveform sources
+
+These sources impose a waveform on selected field or current components at fixed grid indices. Their profiles can be separated into three factors:
+
+$$
+S(u,v,w,t) = A\,P(u,v)\,G(w,t)\,C(w,t),
+$$
+
+where $P(u,v)$ is the transverse profile, $G(w,t)$ is the temporal envelope, and $C(w,t)$ is the carrier. The envelope determines the pulse duration and spectral width, while the carrier sets its central frequency. A source with $C(w,t)=1$ is a carrier-free broadband pulse.
+
+The predefined plane sources use these factors as follows:
+
+| Source | Temporal envelope $G(w,t)$ | Transverse profile $P(u,v)$ | Carrier $C(w,t)$ | Injected fields |
+|---|---|---|---|---|
+| `PlaneWave` | Constant, optionally time limited | Uniform on the selected plane | $\cos(\omega t-kw+\phi)$ | Matched TM fields |
+| `GaussianPacket` | Gaussian | Gaussian | None, $C(t)=1$ | Either $E_x$ or $H_y$ |
+| `WavePacket` | Gaussian | Gaussian | $\cos(\omega t-kw+\phi)$ | Matched TM fields, normal or oblique |
+| `Pulse` | Harris, Gaussian, or rectangular | Defined by the selected indices | None | One selected component of $\mathbf{E}$, $\mathbf{H}$, or $\mathbf{J}$ |
+
+For `GaussianPacket`, the value imposed at the plane $z=z_s$ is
+
+$$
+S(x,y,t) = A
+\exp\left[-\frac{x^2+y^2}{2\sigma_{xy}^2}\right]
+\exp\left[-\frac{(\beta c t-t_{\mathrm{inj}})^2}{2\sigma_z^2}\right].
+$$
+
+The pulse peaks at $t=t_{\mathrm{inj}}/(\beta c)$. Selecting `field="E"` imposes $E_x=S$ with amplitude in V/m; selecting `field="H"` preserves the existing convention $H_y=-S$ with amplitude in A/m. Only the selected field is prescribed, and Maxwell's equations evolve the companion field. This differs from `WavePacket`, which explicitly imposes an impedance-matched electric and magnetic pair with an oscillating carrier.
+
+The source arrays are sampled at their staggered field positions: $E_x$ at an $x$-edge midpoint and primal $y,z$ nodes; $H_y$ at $x,z$ edge midpoints and a primal $y$ node. A tilted `WavePacket` also samples $E_z$ at a primal $x,y$ node and a $z$-edge midpoint. Its electric and magnetic amplitudes therefore obey the impedance relation for the underlying continuous packet, rather than at identical array indices.
+
+`PlaneWave` uses the same component positions for its carrier phase and finite-duration window; the half-cell offset delays the magnetic sample at normal incidence.
+
+`PlaneWave` and `WavePacket` use the same TM polarization and propagation angle $\theta$, measured from $+z$ towards $+x$. The propagation direction is
+
+$$
+\hat{\mathbf{k}}=(\sin\theta,0,\cos\theta), \qquad
+\mathbf{H}=H_y(0,1,0), \qquad
+\mathbf{E}=\mu_0\beta c H_y(\cos\theta,0,-\sin\theta).
+$$
+
+The source frame uses coordinates $(u,v,w)$: $w$ follows the propagation direction and $(u,v)$ span the transverse plane. Global Cartesian coordinates remain $(x,y,z)$, while $s$ is reserved for the distance between a source particle and an observation or integration point. On the injection plane, $w=x\sin\theta$, $u=x\cos\theta$, and $v=y$. Consequently, $\mathbf{k}\cdot\mathbf{E}=0$ and $\mathbf{E}\times\mathbf{H}$ points along $\hat{\mathbf{k}}$. The default $\theta=0$ gives the normal-incidence $E_x/H_y$ packet.
+
+The `Beam` source does not belong to this table because it prescribes a moving physical current distribution rather than a fixed-location waveform. The resulting fields are generated self-consistently by Maxwell's equations and the surrounding structure.
+
+#### Common waveform-source lifecycle
+
+The predefined waveform sources inherit from `WaveformSource` (`Source` remains an alias for compatibility). Their common update sequence is:
+
+1. Resolve mesh-dependent defaults once through `_initialize()`.
+2. Evaluate the shared spatial profile, temporal envelope, and carrier helpers.
+3. Compute and inject the physical field components explicitly in each concrete
+   source's `update()` method.
+
+With `injection="hard"`, which preserves the previous default behavior, the source replaces the selected field components. With `injection="soft"`, it adds to the existing field values. Plotting methods use the same shared profile and carrier helpers as the simulation updates.
+
+`WaveformSource` provides the reusable transformation from global Cartesian coordinates $(x,y,z)$ to source-frame coordinates $(u,v,w)$. `PlaneWave` and `WavePacket` use this transformation while keeping their polarization equations explicit in their own `update()` methods.
+
+#### Beam source for wakefield simulations
+
+`Beam` is the main excitation used for wakefield and beam-coupling impedance simulations. Calling `SolverFIT3D.wakesolve()` constructs it automatically from the bunch parameters stored in `WakeSolver`. It can also be passed directly to `emsolve()` when only the time-domain fields are needed.
+
+A rigid Gaussian bunch moving in the positive $z$ direction is represented in the continuum by
+
+$$
+J_z(x,y,z,t) =
+\frac{qv}{\sqrt{2\pi}\sigma_z}
+\delta(x-x_{\mathrm{src}})\delta(y-y_{\mathrm{src}})
+\exp\left[-\frac{(z-vt-s_0)^2}{2\sigma_z^2}\right],
+$$
+
+with:
+- $v=\beta c$: beam velocity
+- $s_0=z_{\min}-vt_{\mathrm{inj}}$: initial bunch-center offset
+- $q$: total bunch charge in C
+- $\sigma_z$: rms bunch length in m
+- $(x_{\mathrm{src}},y_{\mathrm{src}})$: transverse source position
+
+On the discrete grid, the transverse delta functions are deposited in the source cell by dividing the line current by its transverse cell area. The bunch current drives the solver fields, and those fields contain both the direct beam field and the wake scattered by the geometry. Wake potentials and impedances are then obtained from the fields sampled along the test trajectory, as described in Section 4.
+
+This source supports both **ultra-relativistic** ($\beta \approx 1$) and **low-beta** scenarios.
+
+```{warning}
+First-order Mur ABCs are not sufficient for open-boundary wakefield simulations driven by `Beam`. Mur assumes an outgoing plane wave close to normal incidence with a single propagation speed. A moving bunch also produces broadband, co-propagating space-charge and transverse/TEM-like field components that do not satisfy this approximation, so appreciable fields can be reflected from the longitudinal boundary and contaminate the computed wake.
+
+CPML is the recommended longitudinal absorber for beam-driven simulations because it handles broadband, low-frequency, evanescent, and non-normal field content more effectively. The simpler PML remains available, but its absorption is less robust.
+```
+
+With PML or CPML boundaries, the bunch current is injected only into the physical domain and excluded from the absorbing layer. Abruptly truncating the current would otherwise violate the discrete continuity relation and generate parasitic fields. Wakis therefore uses a Total-Field/Scattered-Field (TF/SF) formulation [M.C. Balk et al., 2006].
+
+The computational domain is divided into total-field and scattered-field regions, with the TF/SF boundary offset by one cell from the CPML interface. The beam is injected strictly within the total-field region, where the total field is defined as:
+
+$$E^t = E^s + E^i$$
+
+At each TF/SF boundary, curl corrections add or subtract the incident fields. A **2D Poisson solve** supplies transverse electric-field templates, scaled by the instantaneous bunch current.
+
+- **Assumptions:** $\beta=1$, vacuum wave impedance, and straight vacuum pipe cross-sections at both injection planes.
+- **Potential boundary:** zero potential on the outer transverse boundary and at nodes incident to PEC electric edges, including longitudinal edges.
+- **Staggering:** E and H profiles use their respective sample positions and times.
+- **Cutoff:** injection ends when the bunch centre passes the exit plane by **8σ**. The omitted charge is approximately $6.2\times10^{-16}$ of the bunch, compared with $2.9\times10^{-7}$ at 5σ. The later cutoff reduces the residual amplified by transverse wake integration.
 
 ```{tip}
 #### ⚙️ Source callbacks
 
 A source callback can be easily created as:
 - A function like `def update(solver, time)` placed in a `for` loop after each step `solver.one_step()`.
-- a class with the method `Source.update(solver, time)`, passed to the `solver.emsolve()` routine.
+- A class with the method `Source.update(solver, time)`, passed to the `solver.emsolve()` routine.
 ```
-
-#### Example: Gaussian Beam Current $`J_z`$
-
-A rigid Gaussian bunch current is modeled as a line distribution:
-
-```math
-\mathbf{J}_z(x_{\text{src}}, y_{\text{src}}, \vec{z}) =
-\frac{q \beta c}{\sqrt{2\pi} \sigma_z} \,
-\exp\left( -\frac{(\vec{s} - s_0)^2}{2\sigma_z^2} \right)
-```
-
-with:
-- $`\vec{s} = \vec{z} - \beta c t`$: beam-frame coordinate
-- $`s_0 = z_{\min} - \beta c t_{\text{inj}}`$: center of bunch
-- $`q`$ the charge in $`\text{nC}`$
-- $`\sigma_z`$ the bunch length in $`\text{m}`$
-
-This supports both **ultra-relativistic** ($`\beta \approx 1`$) and **low-beta** scenarios.
-
-To avoid parasitic fields interacting with the Perfect Matched Layer (PML) boundary, particle beams are only injected into the physical domain, excluding the PML region. To mitigate the divergence error fields that arise from this truncation, a Total-Field/Scattered-Field (TF/SF) formulation is applied [M.C. Balk et al., 2006].
-
-The computational domain is divided into total-field and scattered-field regions, with the TF/SF boundary offset by one cell from the CPML interface. The beam is injected strictly within the total-field region, where the total field is defined as:
-
-```math
-E^t = E^s + E^i
-```
-
-At the boundary, the curl operator is modified to add or subtract the incident fields, rendering the boundary transparent to field propagation. For ultrarelativistic beams, incident transverse electric fields are pre-calculated using a 2D Poisson solver and dynamically scaled by the instantaneous longitudinal current density during time integration.
 
 #### Soft current sources: `CurrentSource`
 
@@ -495,6 +537,8 @@ References:
 - D. C. Rife and R. R. Boorstyn, "Single-tone parameter estimation from discrete-time observations", *IEEE Trans. Inf. Theory* **20**(5), 591–598 (1974), [doi:10.1109/TIT.1974.1055282](https://doi.org/10.1109/TIT.1974.1055282).
 - D. M. Pozar, *Microwave Engineering*, 4th ed., Wiley (2012), Sec. 6.3 (rectangular cavity modes and $`Q`$ of a lossy filling).
 
+
+**Ring-down extrapolation and adaptive stopping.** Early stopping of time-domain S-parameter runs from a validated pole fit of the ring-down, with the analytic tail added to the DFT (`wakis.ringdown`: `fit_ringdown`, `extrapolated_dtft`, `RingdownStopper`), is derived and verified in [`physicsguide_sections/td_extrapolation.md`](physicsguide_sections/td_extrapolation.md). Passive rational macromodels of the resulting S-parameters by relaxed vector fitting with Hamiltonian passivity enforcement and Touchstone export (`wakis.vectorfit`: `vector_fit`, `RationalModel`) are in [`physicsguide_sections/vectorfit_macromodel.md`](physicsguide_sections/vectorfit_macromodel.md).
 ### 🌈 Dispersive materials (auxiliary differential equations)
 
 Metals at optical frequencies, Lorentz dielectrics and lossy RF substrates have a frequency-dependent permittivity. `DispersiveMaterial` models it as a sum of poles plus a static conductivity:
@@ -967,13 +1011,41 @@ References:
 ### 🧊🔚 Boundary Conditions
 
 Wakis supports several boundary condition (BC) types:
-- **PEC (Perfect Electric Conductor)**: masks tangential electric-field degrees of freedom, enforcing $`\vec{E}_{\parallel} = 0`$ at the selected face. All non-periodic faces lie on the domain bounds.
-- **PMC (Perfect Magnetic Conductor)**: enforces $`\vec{H}_{\parallel} = 0`$ on the face. It is the natural boundary of FIT (half dual cell on the boundary node, zero H outside), so no masking is needed; legacy grids mask the tangential H samples instead (see *Grid conventions*).
-- **Periodic**: pairs the low and high faces of an axis and closes the corresponding FIT derivative stencil (`Px`, `Py`, or `Pz`) across that seam. The curl matrix is then rebuilt from the corrected derivative matrices and the periodic dual metrics are updated. A periodic face must be paired with the opposite face. Serial periodic boundaries are available in all three directions; longitudinal periodic MPI requires cyclic ghost exchange and is intentionally not enabled yet.
+- **PEC (Perfect Electric Conductor)**: masks tangential electric-field degrees of freedom, enforcing $\vec{E}_{\parallel} = 0$ at the selected face.
+- **PMC (Perfect Magnetic Conductor)**: uses the natural boundary of the staggered FIT grid. Tangential magnetic-field samples lie inside the first and last physical half-cells, rather than on the wall, so no interior H sample is masked. The high-side ghost samples have zero primal area. Tangential electric-field samples on a PMC face remain free.
+- **Periodic**: connects opposite faces so fields repeat across the boundary. The last physical cell wraps to the first node, and the boundary half-cells form one dual cell. Both faces of an axis must be periodic. All three directions work in serial runs but periodic $z$ is not supported with MPI.
 - **ABC**: a first-order Mur radiation condition for selected domain faces.
 - **PML**: a finite, graded, electrically lossy layer terminated by the usual electric boundary mask.
 - **CPML**: a convolutional absorbing layer that adds auxiliary curl-correction fields.
 - **Bloch**: a periodic axis whose wrap-around coupling carries the phase $`e^{ik_aL}`$ of a prescribed Bloch wavevector (complex fields); see below.
+
+#### Periodic stencil
+
+For an axis with $N_x$ stored primal nodes, the $N_x-1$ physical cells span
+$x_0$ to $x_{N_x-1}$. On a periodic axis, the two endpoint nodes represent
+the same location. The final physical forward difference and the terminal
+computational row are therefore
+
+$$
+(P_x u)_{N_x-2} = u_0-u_{N_x-2}, \qquad
+(P_x u)_{N_x-1} = 0.
+$$
+
+The dual width of the identified seam node combines the half-cells on either
+side:
+
+$$
+\widetilde L_{x,0} = \frac{\Delta x_0+\Delta x_{N_x-2}}{2}.
+$$
+
+The high stored plane is a copy for node-centred field components and an
+inactive ghost plane for components centred in primal cells. Wakis assembles
+the periodic metric corrections in solver-owned copies of the dual metrics
+when the solver is initialized, so the input grid can be reused with different
+boundary conditions. The solver aliases the primal metrics as `solver.L` and
+`solver.iA`, and owns the corrected dual metrics as `solver.tL` and `solver.itA`.
+This endpoint representation is a Wakis adaptation
+of the staggered-grid placement introduced by [Yee (1966)](https://doi.org/10.1109/TAP.1966.1138693).
 
 #### Mur ABC implementation
 
@@ -1042,9 +1114,9 @@ where $`\eta = \sqrt{\mu/\varepsilon}`$ is the wave impedance. In a matched elec
 
 This preserves the impedance while introducing attenuation. Equivalently, a PML can be formulated through complex coordinate stretching [Gedney et al., 2000]:
 
-```math
-s = 1 + \frac{\sigma}{j\omega\varepsilon_0}.
-```
+$$
+S_{\mathrm{PML}} = 1 + \frac{\sigma}{j\omega\varepsilon_0}.
+$$
 
 The current Wakis `pml` boundary is a deliberately simple adiabatic absorber rather than a complete matched, stretched-coordinate PML. It adds a geometrically graded artificial electric conductivity to the PML cells and uses the regular electric-current update. The inverse permittivity in those cells is set to the vacuum value, and no corresponding artificial magnetic conductivity is applied. Consequently, its effectiveness depends on layer thickness and the low-conductivity ramp; it is not expected to be reflectionless, especially for oblique incidence, broadband pulses, or non-vacuum material at the interface.
 
@@ -1052,11 +1124,20 @@ The current Wakis `pml` boundary is a deliberately simple adiabatic absorber rat
 
 Convolutional PML (CPML) improves absorption of grazing-incidence, low-frequency, and evanescent fields by using a complex-frequency-shifted coordinate stretch [Gedney et al., 2000]:
 
-```math
-s = \kappa + \frac{\sigma}{\alpha + j\omega\varepsilon_0}.
-```
+$$
+S_{\mathrm{PML}} = \kappa + \frac{\sigma}{\alpha + j\omega\varepsilon_0}.
+$$
 
 Here $`\kappa \geq 1`$ scales the coordinate stretch, $`\sigma`$ is the graded conductivity, and $`\alpha`$ is a non-negative frequency-shift parameter. Wakis constructs $`\sigma`$, $`\kappa`$, and $`\alpha`$ on both primal and dual field locations with a polynomial distance profile. It converts them into recursion coefficients and stores only the CPML auxiliary fields needed to correct curl terms inside each boundary layer.
+
+The layer thickness `n_pml` counts physical cells. Along an axis with $N$
+stored nodes and $m$ high-side CPML cells, the interface is at $x_{N-m-1}$.
+Electric profiles use nodes $N-m,\ldots,N-1$, while magnetic profiles use
+physical edges $N-m-1,\ldots,N-2$, evaluated at
+$(x_i+x_{i+1})/2$. Their high-side auxiliary corrections therefore use separate
+node and edge index ranges. The terminal plane has no forward physical edge
+and receives no magnetic CPML correction. Using the actual endpoint midpoint
+also preserves this placement on nonuniform meshes.
 
 CPML is therefore distinct from the scalar `pml` path: it does not modify the bulk material conductivity tensor to absorb waves, and its auxiliary convolution fields make it the preferred absorbing boundary for the beam and TF/SF workflows. As with all finite layers, its practical reflection level still depends on the number of cells and the selected profile parameters.
 
@@ -1267,9 +1348,82 @@ References:
 
 ### 📥🗿 Geometry Importing & Embedded Boundaries
 
-Wakis integrates with [**PyVista**](https://docs.pyvista.org/) to import CAD geometries in `.STL`, `.STEP`, or `.OBJ` formats. The mesh is overlaid onto the simulation domain and mapped onto the Cartesian grid using:
-- `pyvista`'s surface collision algorithm, based on VTK optimized ray-tracing, allows to detect where the input geometry intersects the primal and dual grids.
-- Assignment of material properties ($`\varepsilon_r`$, $`\mu_r`$, $`\sigma`$) in $`x`$, $`y`$, and $`z`$ to the intersected cells using a first-order subpixel smoothing, inspired by the open-source solver MEEP (MIT).
+Wakis uses [PyVista](https://docs.pyvista.org/) to classify imported solids at the staggered electric and magnetic sample locations.
+
+```{note}
+**Added in v0.9.0:** primal and dual material masks, physical Field coordinates, and TF/SF PEC boundary completion.
+```
+
+**Sampling methods:**
+
+- `"voxelize_rectilinear"` requires uniform spacing.
+- `"legacy"` supports nonuniform axes by inserting each interval's actual midpoint and querying `select_interior_points`.
+
+Both use one shared **2× reference lattice**: even indices are primal nodes; odd indices are interior dual nodes.
+
+- **Primal grid:** `x`, `y`, `z`.
+- **Dual (tilde) grid:** `tx`, `ty`, `tz`, corresponding to $\tilde{x}$, $\tilde{y}$, $\tilde{z}$.
+
+The dual arrays include the domain endpoints. Field samples use their interior entries, `tx[1:-1]`, `ty[1:-1]`, and `tz[1:-1]`:
+
+| Component | Primal: E/J, ε, σ | Dual: H, μ |
+| --- | --- | --- |
+| x | `(tx[1:-1], y, z)` | `(x, ty[1:-1], tz[1:-1])` |
+| y | `(x, ty[1:-1], z)` | `(tx[1:-1], y, tz[1:-1])` |
+| z | `(x, y, tz[1:-1])` | `(tx[1:-1], ty[1:-1], z)` |
+
+Primal and dual refer to the edges carrying E and H; their component coordinates mix the two grids as shown above.
+
+**Storage and allocation:**
+
+- Each solid has boolean Fields in `grid.primal_masks` and `grid.dual_masks`, bound to the matching coordinate dictionaries.
+- Each Field contains three Fortran-ordered component blocks. Together they store **6N booleans per solid**, where $N=N_xN_yN_z$.
+- Inactive terminal planes are false; other boundary samples are classified directly.
+- The solver assigns inverse permittivity/conductivity from primal masks and inverse permeability from dual masks. Later solids overwrite earlier assignments; other samples retain background coefficients.
+
+This is a **staircase point classification**, without interface averaging or conformal boundaries. Subpixel smoothing and SIBC are not supported. Scalar cell labels are no longer generated. Mask plots use the selected primal/dual Field component: the 3D plot shows occupied display voxels, while the slice plot builds only the selected 2D plane. Display voxels span halfway between neighboring samples and are truncated at domain boundaries; they do not change the material sampling.
+
+**PEC consistency for TF/SF:**
+
+The scalar incident model sets $E_z=0$, but the sampled staircase wall can
+leave longitudinal vacuum edges at nodes where the potential has a conductor
+boundary reaction. The discrete magnetic curl then drives $E_z$ on those
+edges. Longitudinal completion aligns the time-domain wall with this model.
+
+During TF/SF initialization, before material matrices and conductivity timestep
+limits are built, Wakis completes **only z-directed edges throughout the domain**.
+A candidate edge needs a sampled three-edge PEC path around an adjacent $xz$
+or $yz$ face: the two transverse sides and the opposite longitudinal side.
+For example, the positive-$x$ detour requires
+
+$$
+\varepsilon^{-1}_{x,i,j,k}=0,\qquad
+\varepsilon^{-1}_{z,i+1,j,k}=0,\qquad
+\varepsilon^{-1}_{x,i,j,k+1}=0.
+$$
+
+The three other transverse neighbours supply equivalent alternatives. All
+conditions use the original sampled edges; newly completed edges do not
+propagate completion to further neighbours.
+
+This rule never joins separate sampled conductors because an existing PEC path
+already connects the candidate's endpoints. It is more conservative than global
+connectivity: longer or remote paths do not authorize completion.
+Only Boolean masks for one adjacent pair of transverse planes are needed,
+using auxiliary storage proportional to $N_xN_y$. No connectivity graph or
+component labels are constructed for completion. Transverse inverse-permittivity
+coefficients, material masks, permeability, conductivity, and inactive terminal
+storage remain unchanged. **Direct-source simulations do not apply completion.**
+
+Completion still changes the effective longitudinal PEC wall. It can close a
+sampled vacuum or dielectric edge with an existing three-edge PEC detour,
+including a slot in a connected conductor. It cannot reconstruct
+unresolved geometry or guarantee preservation of every physical gap. Refine
+narrow features and do not assume identical TF/SF and direct-source materials.
+
+This completion rule is a **Wakis adaptation**. The underlying edge/node
+representation and discrete gradient/curl identities follow
+[Clemens and Weiland (2001)](https://doi.org/10.2528/PIER00080103).
 
 | STL geometry | Imported material mask |
 | ----- | ---- |
@@ -1698,6 +1852,8 @@ The unstructured mesh is second order in both polarizations. Where $`\mathbf E`$
 **Limitations.** No PML yet (first-order absorbing boundary only). No GPU or MPI. The 3D time step is about 4 times below the Cartesian Yee step at equal lattice spacing. Dispersive eigenmodes exist only in 2D TE; 3D dispersive cases run in the time domain. Polyhedral PEC walls stay inscribed. The eigensolver uses SuperLU, whose fill-in limits it to about $`10^5`$ tetrahedra.
 
 **Adaptive mesh refinement.** A-posteriori error indicators, Dörfler bulk marking and Rivara longest-edge bisection for 3D tetrahedral cavity eigenmodes (`wakis.unstructured.adapt`) are derived and verified in [`physicsguide_sections/unstructured_adapt.md`](physicsguide_sections/unstructured_adapt.md).
+Single-frequency S-parameter-driven adaptive refinement with modal waveguide ports (`wakis.unstructured.freqdomain`, `wakis.unstructured.adapt_driven`, `wakis.unstructured.waveguide_refs`) is derived and verified in [`physicsguide_sections/unstructured_adapt_driven.md`](physicsguide_sections/unstructured_adapt_driven.md).
+Shape derivatives by mesh morphing and a reduced-order derivative-tuning model for frequency-domain tetrahedral FIT (`wakis.unstructured.shape`, `wakis.unstructured.tuning`) are derived and verified in [`physicsguide_sections/unstructured_shape_tuning.md`](physicsguide_sections/unstructured_shape_tuning.md).
 
 References:
 - M. Clemens and T. Weiland, "Discrete electromagnetism with the Finite Integration Technique", *Progress In Electromagnetics Research* **32**, 65–87 (2001).
@@ -2330,7 +2486,7 @@ References:
 
 ### 📏 Benchmark suite: plasmonic cylinders, a gap dimer and a dipole
 
-`wakis.benchmarks` collects cases that every mesh and scheme can be scored on with the same references, metrics and cost accounting. The cases, the arm interface and the baseline arms are described in `wakis/benchmarks/README.md`; baselines are in `studies/benchmarks/`. This section derives the three new pieces: the multi-cylinder reference, the dispersive scattered-field source on triangles, and the thin-wire reference.
+`wakis.benchmarks` collects cases that every mesh and scheme can be scored on with the same references, metrics and cost accounting. The cases, the arm interface and the baseline arms are described in `wakis/benchmarks/README.md`; baselines are in `studies/benchmarks/`. The cross-solver 3D RF benchmark suite (`wakis.benchmarks.rf`, `studies/rf-bench/`) is derived and verified in [`physicsguide_sections/rf_bench.md`](physicsguide_sections/rf_bench.md). This section derives the three new pieces: the multi-cylinder reference, the dispersive scattered-field source on triangles, and the thin-wire reference.
 
 #### Multiple scattering by parallel cylinders (T-matrix with Graf's theorem)
 
@@ -2489,69 +2645,11 @@ with $`\beta = p\pi/h`$, $`k_1^2 = \varepsilon k^2-\beta^2`$ and $`k_2^2 = k^2-\
 
 ### Surface impedance boundary condition (SIBC)
 
-When the metal walls are very good conductors and the skin depth is much smaller than the grid spacing, it becomes inefficient (and inaccurate) to resolve the fields inside the conductor volume. Instead of using a volumetric conductivity, Wakis can model such metals with a **Leontovich surface impedance boundary condition (SIBC)** applied only on the surface cells. This can be disabled in the solver by turning `use_sibc=False`
+```{note}
+**Unavailable in v0.9.0:** the previous SIBC implementation and its scalar surface-mask helper have been removed. `use_sibc=True` raises `NotImplementedError`.
+```
 
-**🔍 Algorithm explanation**
-
-Starting from the imported solid mask of the full volume, our algorithm tags the **surface of solid regions** by computing the gradient magnitude of a scalar field (e.g. material mask) and converting it to a boolean mask. It uses [PyVista's Gradient filter](https://docs.pyvista.org/api/core/_autosummary/pyvista.datasetfilters.compute_derivative):
-
-The surface is identified where the gradient of the scalar field is non-zero:
-
-$`\|\nabla \phi\| = \sqrt{ (\partial_x \phi)^2 + (\partial_y \phi)^2 + (\partial_z \phi)^2 }`$
-
-Cells where $`\|\nabla \phi\| > 0`$ are marked as surface.
-
-| SIBC  float  | SIBC bool                                                                             | No SIBC                                                                             |
-| --- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-|   ![](img/sibc_float.png)  | ![](img/sibc_bool.png) | ![](img/no_sibc.png) |
-
-**See also:**
-<details>
-<summary> Maximum conductivity resolvable w/o a Leontovich boundary</summary>
-
-To accurately model a conducting material volumetrically in FIT/FDTD, the **skin depth**
-
-$`\displaystyle \delta = \sqrt{\frac{2}{2\pi f_{\max}\,\mu_0\,\sigma}}`$
-
-must be resolved by the grid. A common requirement is at least **3 cells per skin depth**, i.e.
-
-$`\displaystyle \delta \gtrsim 3\Delta_n`$
-
-where $`(\Delta_n)`$ is the grid spacing normal to the wall, considered as $`\sqrt{2}\cdot \text{min}(\Delta x, \Delta y, \Delta z)`$. Substituting the skin-depth expression and solving for $`\sigma`$ gives the maximum conductivity that can be volumetrically resolved at a target frequency $`f_{\max}`$:
-
-$`\displaystyle \sigma_{\max} = \frac{10}{\pi f_{\max}\,\mu \Delta_n^2}`$
-
-Materials with $`\sigma > \sigma_{\max}`$ have a skin depth too small to be captured by the mesh and should be modeled using a **Leontovich (surface impedance) boundary condition** instead of volumetric conductivity.
-</details>
-
-
-<details>
-<summary> Surface parameters for the Leontovich (SIBC) boundary</summary>
-
-For a good conductor, the Leontovich surface impedance has the form
-
-$`\displaystyle Z_s = (1+j)\sqrt{\dfrac{\omega\mu}{2\sigma}}`$
-
-meaning that the resistive and reactive parts are equal (a $`45^\circ`$ phase).
-In the SIBC implementation, we approximate $`Z_s`$ by its magnitude-based form
-
-$`\displaystyle Z_s \approx \sqrt{\pi f_{\max}\mu / \sigma}`$
-
-and define an equivalent **surface admittance**
-
-$`\displaystyle Y_s = 1/Z_s`$
-
-To embed this into the time-domain FIT update, we convert $`Y_s`$ into effective
-surface parameters:
-- **surface conductivity:** $`\sigma_s = 1/Z_s`$
-- **surface permittivity term:** $`\varepsilon_s = 1/Z_s`$
-
-Both appear with the same magnitude because the $`45^\circ`$ impedance angle implies
-equal real and imaginary parts in the admittance. These values are applied only to
-boundary edges or cells marked as SIBC, replacing the volumetric response of the metal.
-
-</details>
-
+Use **resolved bulk conductivity** for lossy conductors, or **PEC** when the perfect-conductor approximation is appropriate. Bulk simulations must resolve the field penetration into the wall; no surface-impedance model is currently provided.
 
 ### 🚀 GPU and MPI Parallelization
 
@@ -2932,31 +3030,86 @@ w_\parallel(\mathbf r_s,\mathbf r_t,s)
 E_z(\mathbf r_t,z,t=(z+s)/v)\,dz ,
 ```
 
-while the transverse component contains the transverse Lorentz force. Both
-are quoted in $`\mathrm{V/C}`$, or more commonly $`\mathrm{V/pC}`$. A test charge
-$`q_t`$ receives an integrated voltage $`q_s w`$ and an energy change proportional
-to $`q_tq_s w`$; the sign depends on the charge and wake conventions.
+while the transverse component is given by the transverse Lorentz force,
+
+$$
+\mathbf w_\perp(\mathbf r_s,\mathbf r_t,s)
+=\frac{1}{q_s}\int_{-\infty}^{\infty}
+\left[\mathbf E_\perp(\mathbf r_t,z,t)
++v\,\mathbf e_z\times\mathbf B(\mathbf r_t,z,t)\right]
+_{t=(z+s)/v}\,dz .
+$$
+
+Wakis does not integrate the transverse Lorentz force directly; it obtains
+$\mathbf W_\perp$ from $W_\parallel$ with the Panofsky–Wenzel theorem,
+$\mathbf W_\perp(s)=-\nabla_\perp\int_{-\infty}^{s}W_\parallel(s')\,ds'$
+($\partial_s\mathbf W_\perp=-\nabla_\perp W_\parallel$), in
+`WakeSolver.calc_trans_WP`.
+Both are quoted in $\mathrm{V/C}$, or more commonly $\mathrm{V/pC}$. A test charge
+$q_t$ receives an integrated voltage $q_s w$ and an energy change proportional
+to $q_tq_s w$; the sign depends on the charge and wake conventions.
 
 A simulation uses a finite bunch rather than a point source. Let
-$`\lambda(s)`$ be its **charge-normalized longitudinal profile**,
+$\lambda(s)$ be its **charge-normalized longitudinal profile** (by default a
+Gaussian $\lambda(s)=\frac{1}{\sqrt{2\pi}\sigma_z}\exp[-s^2/(2\sigma_z^2)]$ in
+`WakeSolver`),
 
 ```math
 \int_{-\infty}^{\infty}\lambda(s)\,ds=1,
 \qquad [\lambda]=\mathrm{m}^{-1}.
 ```
 
-The resulting **wake potential** is the convolution
+The resulting **wake potential** is the convolution of the wake function with
+the normalized bunch distribution,
 
-```math
-W_{\parallel,\perp}(s)
+$$
+W_{\parallel,\perp}(\mathbf r_s,\mathbf r_t,s)
 =\int_{-\infty}^{\infty}
-w_{\parallel,\perp}(s-s')\lambda(s')\,ds'.
-```
+w_{\parallel,\perp}(\mathbf r_s,\mathbf r_t,s')\,\lambda(s-s')\,ds'
+=\int_{-\infty}^{\infty}
+w_{\parallel,\perp}(\mathbf r_s,\mathbf r_t,s-s')\,\lambda(s')\,ds'.
+$$
 
-Thus $`w`$ denotes the point-charge response and $`W`$ the response to the bunch
-profile. `WakeSolver.WP`, `WPx`, and `WPy` store the latter in
-$`\mathrm{V/pC}`$. This distinction follows the definitions in
-[Teofili et al., *Phys. Rev. Accel. Beams* **24**, 041001 (2021)](https://doi.org/10.1103/PhysRevAccelBeams.24.041001).
+By linearity of Maxwell's equations, integrating the longitudinal electric
+field $E_z$ generated by the distributed bunch of total charge $q$ along the
+test trajectory directly yields the longitudinal wake potential:
+
+$$
+W_\parallel(\mathbf r_s,\mathbf r_t,s)
+=\frac{1}{q}\int_{-\infty}^{\infty}
+E_z(\mathbf r_t,z,t=(z+s)/v)\,dz .
+$$
+
+Thus $w$ denotes the point-charge Green's function and $W$ the response to the
+bunch profile. `WakeSolver.WP`, `WPx`, and `WPy` store the latter in
+$\mathrm{V/pC}$. This distinction follows the definitions in
+M. Dohlus and R. Wanzenberg, "An Introduction to Wake Fields and Impedances", in *Proceedings of the CAS-CERN Accelerator School: Intensity Limitations in Particle Beams*, Geneva, 2–11 November 2015, ed. W. Herr, CERN Yellow Reports: School Proceedings, Vol. 3/2017, CERN-2017-006-SP, pp. 15–41, https://doi.org/10.23730/CYRSP-2017-003.15 and
+L. Teofili, P. Arpaia, F. Giordano, I. Lamas, G. Rumolo, B. Salvant, C. Zannini, and M. Migliorati, "Wake-function, impedance, and energy loss determination for two countermoving particle beams," Phys. Rev. Accel. Beams 24, 041001 (2021), https://doi.org/10.1103/PhysRevAccelBeams.24.041001.
+
+On the symmetric Wakis grid, the longitudinal electric field and beam current are
+located at $(x_i,y_j,z_{k+1/2})$, where
+$z_{k+1/2}=(z_k+z_{k+1})/2$. Electric fields are stored at $t_n=n\Delta t$,
+while the beam deposits $J_z$ at $t_n+\Delta t/2$. Its transverse location
+snaps to the nearest primal x/y nodes. The current density is normalized by
+the transverse dual-cell area at those nodes.
+
+`wakesolve` saves physical $E_z$ edges only: HDF5 `z` contains their midpoints,
+and `dz` their lengths. Domain boundaries follow from the end midpoints:
+$z_\min=z_{1/2}-\Delta z_0/2$ and
+$z_\max=z_{N-3/2}+\Delta z_{N-2}/2$ for $N$ primal nodes.
+The zero-length high-side edge contributes no physical integral.
+For a bunch entering the low boundary $z_\min$ at time $t_i$, the discrete
+longitudinal integration samples the trajectory
+
+$$
+t_k(s)=t_i+\frac{z_{k+1/2}-z_\min+s}{v}, \qquad
+W_\parallel(s)=\frac{1}{q}\sum_k E_z(x_t,y_t,z_{k+1/2},t_k(s))\,\Delta z_k.
+$$
+
+The saved field timestep immediately preceding the requested trajectory time
+is used. `skip_cells` removes the same physical edges and lengths at both ends;
+it does not move the bunch's reference origin. The 1D integration and the
+central point of the transverse stencil follow the same trajectory.
 
 Wakis obtains the transverse wake potential from the 3D longitudinal wake
 potential using the Panofsky--Wenzel relation. With the $`s`$ and force signs
@@ -3002,9 +3155,13 @@ integration path.
 
 ### 🔁 From Wake to Impedance
 
-Given the bunch profile $`\lambda(s)`$ and wake potential $`W(s)`$, Wakis obtains
-the point-charge impedance by deconvolution. Define the spatial Fourier
-transform
+The beam-coupling impedance is the Fourier transform of the point-charge wake
+function. Because $W_{\parallel,\perp}=w_{\parallel,\perp}*\lambda$, the
+convolution theorem gives
+$\widetilde W_{\parallel,\perp}(f)=\widetilde w_{\parallel,\perp}(f)\,\widetilde\lambda(f)$,
+so Wakis recovers the point-charge impedance from the bunch wake potential
+$W(s)$ and normalized bunch profile $\lambda(s)$ by deconvolution. Define the
+spatial Fourier transform
 
 ```math
 \widetilde g(f)=\int_{-\infty}^{\infty}
@@ -3016,18 +3173,24 @@ With the Wakis sign convention, the impedances are
 
 - **Longitudinal impedance** in $`\Omega`$:
 
-```math
-Z_\parallel(f)=-\frac{\widetilde W_\parallel(f)}
+$$
+Z_\parallel(f)
+=-\frac{1}{v}\int_{-\infty}^{\infty}w_\parallel(s)e^{-i2\pi f s/v}\,ds
+=-\frac{\widetilde w_\parallel(f)}{v}
+=-\frac{\widetilde W_\parallel(f)}
 {v\,\widetilde\lambda(f)}
-```
+$$
 
 - **Transverse impedance of the simulated offset** in $`\Omega`$:
 
-```math
-Z_{\perp,\alpha}(f)=i\frac{\widetilde W_{\perp,\alpha}(f)}
+$$
+Z_{\perp,\alpha}(f)
+=\frac{i}{v}\int_{-\infty}^{\infty}w_{\perp,\alpha}(s)e^{-i2\pi f s/v}\,ds
+=i\frac{\widetilde w_{\perp,\alpha}(f)}{v}
+=i\frac{\widetilde W_{\perp,\alpha}(f)}
 {v\,\widetilde\lambda(f)},
 \qquad \alpha=x,y.
-```
+$$
 
 `WakeSolver.Zx` and `Zy` contain this offset-dependent transverse impedance.
 For a purely dipolar wake, division by the corresponding nonzero source
@@ -4525,7 +4688,7 @@ Using $\sin(\theta/2 + \pi m) = (-1)^m \sin(\theta/2)$ together with the partial
 
 `ParticleBoundaries` handles four particle termination mechanisms at the end of every particle step:
 
-1. **Domain boundaries** (`xmin..xmax`, `ymin..ymax`, `zmin..zmax`, accounting for `GridFIT3D.edge_ghosts` on non-periodic faces): Periodic axes wrap $\mathbf{x}_p^{n+1}$ modularly after depositing current across the periodic seam; non-periodic axes absorb particles at the exact boundary intersection $\boldsymbol{\xi}_{\text{stop}} = \boldsymbol{\xi}^n + \alpha(\boldsymbol{\xi}^{n+1} - \boldsymbol{\xi}^n)$ ($\alpha \in [0, 1]$) so that current is deposited only up to the wall, recording absorbed charge and kinetic energy under `"x_low"`, `"x_high"`, `"y_low"`, `"y_high"`, `"z_low"`, and `"z_high"`.
+1. **Domain boundaries** (`xmin..xmax`, `ymin..ymax`, `zmin..zmax`): Periodic axes wrap $\mathbf{x}_p^{n+1}$ modularly after depositing current across the periodic seam; non-periodic axes absorb particles at the exact boundary intersection $\boldsymbol{\xi}_{\text{stop}} = \boldsymbol{\xi}^n + \alpha(\boldsymbol{\xi}^{n+1} - \boldsymbol{\xi}^n)$ ($\alpha \in [0, 1]$) so that current is deposited only up to the wall, recording absorbed charge and kinetic energy under `"x_low"`, `"x_high"`, `"y_low"`, `"y_high"`, `"z_low"`, and `"z_high"`.
 2. **CPML inner faces**: When any boundary uses `bc="cpml"`, particles are absorbed upon crossing the inner interface between the physical vacuum region and the `n_pml`-cell CPML layer (`x_low`, `x_high`, `y_low`, `y_high`, `z_low`, `z_high`), preventing unphysical charge accumulation inside the auxiliary PML variables.
 3. **PEC / solid cell mask**: Any cell where all three primal edge permittivities vanish ($\mathrm{ieps}_x = \mathrm{ieps}_y = \mathrm{ieps}_z = 0$, e.g. from embedded CAD/STL conductors) or where an explicit `solid_mask` is True is flagged as solid. Particles entering a solid cell are truncated at the entry face and recorded under `"pec"`.
 4. **User `Collector` regions**: Axis-aligned bounding boxes (`bounds=(xmin, xmax, ymin, ymax, zmin, zmax)`), planes (`plane=(axis, pos, direction)`), or custom predicates (`mask(x, y, z)`) that absorb incident macroparticles and record time-integrated absorbed charge [C] and relativistic kinetic energy $E_k = w(\gamma - 1)m c^2$ [J] on each collector (`col.absorbed_charge`, `col.absorbed_energy`), in the boundary dictionary (`ps.boundaries.absorbed_charge[name]`, `ps.boundaries.absorbed_energy[name]`), and as total scalars via `ps.absorbed_charge()` and `ps.absorbed_energy()`. Because the particle trajectory stops at $\boldsymbol{\xi}_{\text{stop}}$ and its charge $+q$ is added to `solver._particles_q_bg` upon removal, a collector located inside the vacuum interior retains the collected charge as fixed immobile space charge at the collector surface.
@@ -4619,7 +4782,7 @@ When `GridFIT3D(..., use_mpi=True)` and `SolverFIT3D(..., use_mpi=True)` are ena
 
 1. **Global divisibility and owned slab**: A global grid of $N_x \times N_y \times N_z^{\text{global}}$ cells is partitioned uniformly across $S$ MPI ranks along $z$. Exact equivalence with a serial run requires $N_z^{\text{global}} \bmod S = 0$ and at least two owned $z$-cells per rank,
    $$n_z^{\text{own}} \;=\; \frac{N_z^{\text{global}}}{S} \;\ge\; 2.$$
-   On uniform grids, `GridFIT3D.mpi_initialize()` builds the global node array `Z_nodes = np.linspace(zmin, zmax, NZ + 1)` once and slices each rank's local node coordinates directly from `Z_nodes` so that shared slab-interface node coordinates are bit-identical across neighbouring ranks and identical to the serial grid. On graded grids (`_custom_xyz=True`), `GridFIT3D.mpi_gather_asGrid()` reconstructs the global grid on rank $0$ using the custom `x`, `y`, and `Z_nodes` arrays.
+   On uniform grids, `GridFIT3D._partition_mpi_grid()` stores the global node array `grid.Z = np.linspace(zmin, zmax, NZ)` once and slices each rank's local node coordinates directly from `grid.Z` so that shared slab-interface node coordinates are bit-identical across neighbouring ranks and identical to the serial grid. On graded grids, `GridFIT3D.mpi_gather_asGrid()` reconstructs the global grid on rank $0$ using the `x`, `y`, and `grid.Z` arrays.
 2. **Local cell indices and 1-cell MPI ghosts**: Rank $r \in \{0, \dots, S-1\}$ allocates a local grid of $N_z(r) = n_z^{\text{own}} + n_{\text{ghost,lo}}(r) + n_{\text{ghost,hi}}(r)$ cells along $z$, where
    $$n_{\text{ghost,lo}}(r) = \begin{cases} 1, & r > 0, \\ 0, & r = 0, \end{cases} \qquad n_{\text{ghost,hi}}(r) = \begin{cases} 1, & r < S - 1, \\ 0, & r = S - 1. \end{cases}$$
    The rank's owned cell indices are $k \in [k_{\text{own,start}}(r),\, k_{\text{own,end}}(r))$ with $k_{\text{own,start}}(r) = n_{\text{ghost,lo}}(r)$ and $k_{\text{own,end}}(r) = N_z(r) - n_{\text{ghost,hi}}(r)$.
@@ -5564,13 +5727,13 @@ Both `ParticleSolver._mid_step_hook()` (CPU) and `ParticleSolver._mid_step_hook_
 
 When `ParticleSolver.attach()` (or the first coupled step for a late injector appended after `attach()`) binds an injector to a `SolverFIT3D` instance via `BeamInjector._bind(solver)` (which is **collective under MPI** across `solver.comm` and wrapped in `ParticleSolver._collective_check()`):
 
-1. **Physical domain, boundary condition, and direction checks**: Let $[z_{\min}^{\text{phys}}, z_{\max}^{\text{phys}}]$ denote the global physical $z$-extent of the grid (excluding any outer ghost cells recorded in `grid.edge_ghosts`), and let $\zeta_0 \in [0, N_z^{\text{phys}}]$ be the logical $z$-coordinate of $z_0$ obtained via piecewise-linear interpolation on the primal node array. `_bind(solver)` validates that:
+1. **Physical domain, boundary condition, and direction checks**: Let $[z_{\min}^{\text{phys}}, z_{\max}^{\text{phys}}]$ denote the global physical $z$-extent of the grid, and let $\zeta_0 \in [0, N_z^{\text{phys}}]$ be the logical $z$-coordinate of $z_0$ obtained via piecewise-linear interpolation on the primal node array. `_bind(solver)` validates that:
    - $z_0 \in [z_{\min}^{\text{phys}}, z_{\max}^{\text{phys}}]$;
    - the global longitudinal boundary conditions are known on all ranks: under MPI (`use_mpi=True`), internal slab faces overwrite `solver.bc_low[2]` / `solver.bc_high[2]` with `"mpi"`, so `_bind(solver)` collectively broadcasts the global low-$z$ and high-$z$ boundary types from ranks `0` and `size - 1` via `solver.comm.bcast` (caching `solver._global_bc_z`, never inspecting `solver.logger`) before any rank-local check and raises `ValueError` if either global $z$ boundary type is unknown or unresolved;
    - neither longitudinal boundary is `"abc"` (first-order absorbing boundary conditions are rejected with `ValueError`);
    - $z_0$ does not lie within an active low-$z$ ($\zeta_0 \le n_{\text{pml}}$) or high-$z$ ($\zeta_0 \ge N_z^{\text{phys}} - n_{\text{pml}}$) convolutional perfectly matched layer (`bc="cpml"`);
    - when $z_0$ lies on a domain boundary face, `direction` points into the computational domain ($z_0 = z_{\min}^{\text{phys}}$ requires $\text{direction} = +1$; $z_0 = z_{\max}^{\text{phys}}$ requires $\text{direction} = -1$, so a `pec_wall` at $z_{\max}^{\text{phys}}$ must emit with $\text{direction} = -1$), raising `ValueError` otherwise;
-   - the transverse emitter footprint satisfies the boundary-dependent transverse extent rules on $[x_{\min}^{\text{phys}}, x_{\max}^{\text{phys}}] \times [y_{\min}^{\text{phys}}, y_{\max}^{\text{phys}}]$ (computed from the grid's physical node extents `grid.x[:nx_phys + 1]` and `grid.y[:ny_phys + 1]`, excluding any outer ghost cell recorded in `grid.edge_ghosts` on non-periodic axes): on a periodic $x$ or $y$ axis (`bc_low == "periodic"` and `bc_high == "periodic"`, period $L_x = x_{\max}^{\text{phys}} - x_{\min}^{\text{phys}}$ or $L_y = y_{\max}^{\text{phys}} - y_{\min}^{\text{phys}}$), there are no domain edges (particle coordinates wrap periodically across cell indices during field gather and charge/current deposition and are wrapped into $[\min, \max)$ at the end of each coupled step by `ParticleBoundaries.apply_periodic_wrap`), so `_bind(solver)` requires that the footprint fits within one period—$2R \le L_{\text{axis}}$ for `"uniform"` and `"lattice"`, and $2R \le L_x$ with unconstrained $y_0$ for `"sheet"` and `"sheet_lattice"`; on a non-periodic $x$ or $y$ axis, the footprint must lie within $[x_{\min}^{\text{phys}}, x_{\max}^{\text{phys}}]$ / $[y_{\min}^{\text{phys}}, y_{\max}^{\text{phys}}]$ and outside any transverse convolutional perfectly matched layer (`bc="cpml"`, excluding the $n_{\text{pml}}$ absorbing cells $[x_{\min}^{\text{phys}}, x_{n_{\text{pml}}}]$ and $[x_{N_x^{\text{phys}} - n_{\text{pml}}}, x_{\max}^{\text{phys}}]$ and analogously on $y$, using the same `solver.n_pml` source as the longitudinal check). On non-periodic, non-CPML faces (such as PEC walls), disk/lattice and sheet-$x$ endpoints may touch the boundary (measure-zero boundary set under continuous uniform/stratified sampling, and strict interior midpoint nodes for `"lattice"` and `"sheet_lattice"`), whereas for `"sheet"` and `"sheet_lattice"` on a non-periodic $y$ axis, $y_{\min}^{\text{phys}} < y_0 < y_{\max}^{\text{phys}}$ is required strictly because every particle has $y_k = y_0$ (measure 1) and the wall crossing check in `ParticleBoundaries.prepare_step_paths` is strict ($c_1 < c_{\min}$ / $c_1 > c_{\max}$); for `"gaussian"`, no transverse bound is enforced because the 2D Gaussian has unbounded support, though Gaussian tails beyond $[x_{\min}^{\text{phys}}, x_{\max}^{\text{phys}}] \times [y_{\min}^{\text{phys}}, y_{\max}^{\text{phys}}]$ can leave a non-periodic domain;
+   - the transverse emitter footprint satisfies the boundary-dependent transverse extent rules on $[x_{\min}^{\text{phys}}, x_{\max}^{\text{phys}}] \times [y_{\min}^{\text{phys}}, y_{\max}^{\text{phys}}]$ (computed from the grid's physical node extents `grid.x` and `grid.y`): on a periodic $x$ or $y$ axis (`bc_low == "periodic"` and `bc_high == "periodic"`, period $L_x = x_{\max}^{\text{phys}} - x_{\min}^{\text{phys}}$ or $L_y = y_{\max}^{\text{phys}} - y_{\min}^{\text{phys}}$), there are no domain edges (particle coordinates wrap periodically across cell indices during field gather and charge/current deposition and are wrapped into $[\min, \max)$ at the end of each coupled step by `ParticleBoundaries.apply_periodic_wrap`), so `_bind(solver)` requires that the footprint fits within one period—$2R \le L_{\text{axis}}$ for `"uniform"` and `"lattice"`, and $2R \le L_x$ with unconstrained $y_0$ for `"sheet"` and `"sheet_lattice"`; on a non-periodic $x$ or $y$ axis, the footprint must lie within $[x_{\min}^{\text{phys}}, x_{\max}^{\text{phys}}]$ / $[y_{\min}^{\text{phys}}, y_{\max}^{\text{phys}}]$ and outside any transverse convolutional perfectly matched layer (`bc="cpml"`, excluding the $n_{\text{pml}}$ absorbing cells $[x_{\min}^{\text{phys}}, x_{n_{\text{pml}}}]$ and $[x_{N_x^{\text{phys}} - n_{\text{pml}}}, x_{\max}^{\text{phys}}]$ and analogously on $y$, using the same `solver.n_pml` source as the longitudinal check). On non-periodic, non-CPML faces (such as PEC walls), disk/lattice and sheet-$x$ endpoints may touch the boundary (measure-zero boundary set under continuous uniform/stratified sampling, and strict interior midpoint nodes for `"lattice"` and `"sheet_lattice"`), whereas for `"sheet"` and `"sheet_lattice"` on a non-periodic $y$ axis, $y_{\min}^{\text{phys}} < y_0 < y_{\max}^{\text{phys}}$ is required strictly because every particle has $y_k = y_0$ (measure 1) and the wall crossing check in `ParticleBoundaries.prepare_step_paths` is strict ($c_1 < c_{\min}$ / $c_1 > c_{\max}$); for `"gaussian"`, no transverse bound is enforced because the 2D Gaussian has unbounded support, though Gaussian tails beyond $[x_{\min}^{\text{phys}}, x_{\max}^{\text{phys}}] \times [y_{\min}^{\text{phys}}, y_{\max}^{\text{phys}}]$ can leave a non-periodic domain;
    - no grid cell under the emitter footprint at $z_0$—the disk of radius $R = \text{radius}$ for `"uniform"` and `"lattice"`, the Gaussian $3\sigma$ disk $R = 3\,\text{radius}$ for `"gaussian"`, or the 1D strip $[x_0 - R, x_0 + R] \times \{y_0\}$ ($|dx_{\text{close}}| \le R$ and $|dy_{\text{close}}| \le 0$) for `"sheet"` and `"sheet_lattice"`—overlaps an embedded PEC solid cell (`use_stl`, `use_conductors`, or `solid_mask`): embedded solid cathodes are unsupported and rejected with `ValueError`.
 2. **Emitter classification (`self.emitter_kind`)**: To preserve discrete Gauss's law $\tilde{\mathbf{S}}\tilde{\mathbf{d}}^n = \mathbf{q}_{\text{nodes}}^n + \mathbf{q}_{\text{bg}}^n$ when a charge $\Delta q_{\text{inj}}$ is introduced at $z_0$, `ParticleSolver` subtracts the equal-and-opposite charge $-\Delta q_{\text{inj}}$ from the immobile background array `solver._particles_q_bg` at the injection stencil nodes. `_bind(solver)` classifies the physical meaning of this opposite charge into two cases:
    - `"pec_wall"`: $z_0$ coincides with the lower ($z_0 = z_{\min}^{\text{phys}}$, $\zeta_0 = 0$, $\text{direction} = +1$) or upper ($z_0 = z_{\max}^{\text{phys}}$, $\zeta_0 = N_z^{\text{phys}}$, $\text{direction} = -1$) domain boundary and the corresponding longitudinal boundary condition is PEC (`"pec"` or `"electric"`). Tangential electric fields vanish on the conducting wall, so $-\Delta q_{\text{inj}}$ represents the physical wall image / surface charge drawn from the metallic cathode.
@@ -6172,8 +6335,7 @@ python examples/023_particles_child_langmuir_diode.py
 #### 🧪 Open-Source Compatibility
 
 The wake and impedance analysis is performed within the `WakeSolver` class in `Wakesolver.py`. Even if this module is tailored for Wakis, it is completely modular and can be used with other EM solvers besides Wakis' `SolverFIT3D` output:
-- It has been tested with **WarpX** EM fields. WarpX is a powerful open-source particle-in-cell solver for full 3D EM fields
-- It has been benchmarked with **CST** Wakefield solver, using both EM field ouput (time-domain field monitors) and calculated wake potential and impedance. > See the full wake analysis benchmark in [IPAC'23 proceedings, E. de la Fuente](https://doi.org/10.18429/JACoW-IPAC2023-WEPL170).
+- It has been tested with **WarpX** EM fields. WarpX is a powerful open-source PIC solver for full 3D EM fields
 - **Interoperability**: Wakis can read field maps in HDF5, CSV, or NumPy format
 - **Subvolume extraction** and interpolation are supported for field-based post-processing
 ```

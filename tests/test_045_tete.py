@@ -21,7 +21,9 @@ from wakis.inverse import AdjointStepper
 
 def _box(nx, ny, nz, dx, dy, dz, bc_low, bc_high, scheme="tete", use_gpu=False,
          **kw):  # fmt: skip
-    grid = wakis.GridFIT3D(0, nx * dx, 0, ny * dy, 0, nz * dz, nx, ny, nz, verbose=0)
+    grid = wakis.GridFIT3D(
+        0, nx * dx, 0, ny * dy, 0, nz * dz, nx + 1, ny + 1, nz + 1, verbose=0
+    )
     return wakis.SolverFIT3D(
         grid, bc_low=bc_low, bc_high=bc_high, scheme=scheme, use_gpu=use_gpu,
         verbose=0, **kw,
@@ -223,6 +225,12 @@ def test_transposed_step(bc, bg, dtype, use_gpu):
             r = rng.standard_normal(v.shape)
             if np.iscomplexobj(v):
                 r = r + 1j * rng.standard_normal(v.shape)
+            if k in ("E", "H") and bc in ("periodic", "bloch"):
+                r3 = r.reshape((s.Nx, s.Ny, s.Nz, 3), order="F")
+                r3[-1, :, :, :] = 0
+                r3[:, -1, :, :] = 0
+                r3[:, :, -1, :] = 0
+                r = r3.ravel(order="F")
             out[k] = xp.asarray(r * (k in support))
         return out
 
@@ -267,7 +275,7 @@ def _pipe_wake(scheme, tmp_path, length=0.1, mutate=None, use_gpu=False):
     """
     npml, dz, a = 10, 1e-3, 0.02
     nz = int(round(length / dz)) + 2 * npml
-    grid = wakis.GridFIT3D(-a / 2, a / 2, -a / 2, a / 2, 0, nz * dz, 10, 10, nz,
+    grid = wakis.GridFIT3D(-a / 2, a / 2, -a / 2, a / 2, 0, nz * dz, 11, 11, nz + 1,
                            verbose=0)  # fmt: skip
     wake = wakis.WakeSolver(
         q=1e-9, sigmaz=5e-3, beta=1.0, xsource=0, ysource=0, xtest=0, ytest=0,
@@ -318,7 +326,7 @@ def _round_pipe_wake(scheme, tmp_path, template=None):
     zmax = nz * dz
     cyl = pv.Cylinder(center=(0, 0, zmax / 2), direction=(0, 0, 1), radius=0.006,
                       height=2 * zmax, resolution=360).triangulate()  # fmt: skip
-    grid = wakis.GridFIT3D(-a / 2, a / 2, -a / 2, a / 2, 0, zmax, 10, 10, nz,
+    grid = wakis.GridFIT3D(-a / 2, a / 2, -a / 2, a / 2, 0, zmax, 11, 11, nz + 1,
                            stl_solids={"pipe": cyl},
                            stl_materials={"pipe": "vacuum"}, conformal=True,
                            verbose=0)  # fmt: skip
@@ -369,7 +377,7 @@ def test_operator_template_staircase_stl(tmp_path):
 
     a, dz, nz = 0.02, 1e-3, 30
     grid = wakis.GridFIT3D(
-        -a / 2, a / 2, -a / 2, a / 2, 0, nz * dz, 10, 10, nz,
+        -a / 2, a / 2, -a / 2, a / 2, 0, nz * dz, 11, 11, nz + 1,
         stl_solids={"pipe": pv.Box(bounds=(-a / 4, a / 4, -a / 4, a / 4, -1, 1))},
         stl_materials={"pipe": "vacuum"}, verbose=0,
     )  # fmt: skip
@@ -379,8 +387,8 @@ def test_operator_template_staircase_stl(tmp_path):
     b = wakis.sources.Beam(q=1e-9, sigmaz=5e-3, beta=1.0)
     b.ixs, b.iys = np.abs(s.grid.x).argmin(), np.abs(s.grid.y).argmin()
     b.tfsf_template = "staircase"
-    b._calculate_injected_fields(s, 7, "low")
-    ref = [b.E2D_x_low, b.E2D_y_low, b.H2D_x_low, b.H2D_y_low]
+    b._calculate_tfsf_injected_fields(s, 7, "low")
+    ref = b._tfsf_field_templates["low"]
     op = b._operator_template(s, 7)
     for r, o in zip(ref, op):
         assert np.abs(r).max() > 0

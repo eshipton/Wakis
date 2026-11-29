@@ -1045,8 +1045,8 @@ def run_single_fit_gaussian_beam(
     x_node = np.asarray(grid.x[:nx], dtype=float)
     y_node = np.asarray(grid.y[:ny], dtype=float)
     z_node = np.asarray(grid.z[:nz], dtype=float)
-    x_edge = np.asarray(solver.x, dtype=float)
-    z_edge = np.asarray(solver.z, dtype=float)
+    x_edge = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    z_edge = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
 
     # Pre-compensate the entrance sheet at z = z_src for the difference between
     # the 3D discrete FIT axial wavenumber k_{z,FIT}(kx, ky) and the paraxial

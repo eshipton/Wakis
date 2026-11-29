@@ -11,7 +11,7 @@ from scipy.constants import epsilon_0 as eps_0
 from scipy.constants import mu_0
 from scipy.sparse import coo_matrix, csr_matrix, dia_matrix
 from scipy.sparse import csc_matrix as sparse_mat
-from scipy.sparse import diags, hstack, vstack
+from scipy.sparse import diags, eye, hstack, kron, vstack
 
 
 def _dia_view(vec, dtype):
@@ -32,16 +32,14 @@ class BCsMixin:
 
     def _apply_bc_to_C(self):
         """
-        Apply boundary conditions by modifying curl and metric matrices.
+        Build the curl and apply boundary conditions.
 
-        Adjusts rows/columns of the curl operator ``C`` and the metric-diagonal
-        matrices (``tDs``, ``itDa``) according to the low/high boundary
-        condition lists ``bc_low`` and ``bc_high``. Handles periodic, PEC/PMC,
-        ABC and PML/CPML options and also configures MPI-internal faces when the
-        grid is subdivided.
+        Adjusts periodic derivative rows and dual grid metrics before assembling
+        ``C``. Masks inactive field samples according to ``bc_low`` and
+        ``bc_high``, and configures MPI-internal faces when the grid is subdivided.
         """
-        xlo, ylo, zlo = 1.0, 1.0, 1.0
-        xhi, yhi, zhi = 1.0, 1.0, 1.0
+        xlo, ylo, zlo = 1, 1, 1
+        xhi, yhi, zhi = 1, 1, 1
 
         # Bloch axes become periodic axes whose wrap-around couplings carry
         # the phase factors self.bloch_phase.
@@ -72,106 +70,96 @@ class BCsMixin:
             ):
                 raise ValueError(f"Periodic {direction} boundaries must be paired.")
 
-        if any(True for x in self.bc_low if x.lower() == "periodic"):
-            # Flat field indices: i + j*Nx + k*Nx*Ny.
+        periodic_x = self.bc_low[0].lower() == "periodic"
+        periodic_y = self.bc_low[1].lower() == "periodic"
+        periodic_z = self.bc_low[2].lower() == "periodic"
+        has_periodic = periodic_x or periodic_y or periodic_z
+        if has_periodic:
+            node_mask = np.ones((self.Nx, self.Ny, self.Nz), dtype=np.int8)
             idx_dtype = np.int32 if 3 * self.N < 2**31 else np.int64
             indices = np.arange(self.N, dtype=idx_dtype).reshape(
                 (self.Nx, self.Ny, self.Nz), order="F"
             )
 
-            if (
-                self.bc_low[0].lower() == "periodic"
-                and self.bc_high[0].lower() == "periodic"
-            ):
-                # Replace high-x rows: remove connections into the next y line.
-                high = indices[-1, :, :].ravel()
+            # Each 1D difference uses the physical cells, wraps the last physical
+            # cell (N_a - 2) to node zero, and leaves the duplicate high endpoint
+            # (N_a - 1) inactive.
+            if periodic_x:
+                high = indices[-2, :, :].ravel()
                 low = indices[0, :, :].ravel()
                 phase = self.bloch_phase[0]
                 if phase != 1:
                     self.Px = self.Px.astype(self.dtype)
-                self.Px = _wrap_rows(self.Px, high, low, phase, self.Nx)
+                self.Px = _wrap_rows(self.Px, high, low, phase, self.Nx - 1)
 
-                if self.grid.boundary_at_domain_edge:  # node 0 is on the seam
-                    self.tL[0, :, :, "x"] = 0.5 * (
-                        self.L[-1, :, :, "x"] + self.L[0, :, :, "x"]
-                    )
-                else:  # legacy: tL[i] is centred on node i+1
-                    self.tL[-1, :, :, "x"] = 0.5 * (
-                        self.L[-1, :, :, "x"] + self.L[0, :, :, "x"]
-                    )
+                # Merge dual half-cells at low x; high x has no independent length.
+                lengths = self.tL.to_matrix("x")
+                lengths[0, :, :] += lengths[-1, :, :]
+                lengths[-1, :, :] = 0
+                node_mask[-1, :, :] = 0
 
-            if (
-                self.bc_low[1].lower() == "periodic"
-                and self.bc_high[1].lower() == "periodic"
-            ):
-                # Replace high-y rows: remove connections into the next z plane.
-                high = indices[:, -1, :].ravel()
+            if periodic_y:
+                high = indices[:, -2, :].ravel()
                 low = indices[:, 0, :].ravel()
                 phase = self.bloch_phase[1]
                 if phase != 1:
                     self.Py = self.Py.astype(self.dtype)
-                self.Py = _wrap_rows(self.Py, high, low, phase, self.Ny)
+                self.Py = _wrap_rows(self.Py, high, low, phase, self.Ny - 1)
 
-                if self.grid.boundary_at_domain_edge:  # node 0 is on the seam
-                    self.tL[:, 0, :, "y"] = 0.5 * (
-                        self.L[:, -1, :, "y"] + self.L[:, 0, :, "y"]
-                    )
-                else:  # legacy: tL[i] is centred on node i+1
-                    self.tL[:, -1, :, "y"] = 0.5 * (
-                        self.L[:, -1, :, "y"] + self.L[:, 0, :, "y"]
-                    )
+                # Merge dual half-cells at low y; high y has no independent length.
+                lengths = self.tL.to_matrix("y")
+                lengths[:, 0, :] += lengths[:, -1, :]
+                lengths[:, -1, :] = 0
+                node_mask[:, -1, :] = 0
 
-            if (
-                self.bc_low[2].lower() == "periodic"
-                and self.bc_high[2].lower() == "periodic"
-            ):
-                # Replace high-z rows with last-to-first plane differences.
-                high = indices[:, :, -1].ravel()
+            if periodic_z:
+                high = indices[:, :, -2].ravel()
                 low = indices[:, :, 0].ravel()
                 phase = self.bloch_phase[2]
                 if phase != 1:
                     self.Pz = self.Pz.astype(self.dtype)
-                self.Pz = _wrap_rows(self.Pz, high, low, phase, self.Nz)
+                self.Pz = _wrap_rows(self.Pz, high, low, phase, self.Nz - 1)
 
-                if self.grid.boundary_at_domain_edge:  # node 0 is on the seam
-                    self.tL[:, :, 0, "z"] = 0.5 * (
-                        self.L[:, :, -1, "z"] + self.L[:, :, 0, "z"]
-                    )
-                else:  # legacy: tL[i] is centred on node i+1
-                    self.tL[:, :, -1, "z"] = 0.5 * (
-                        self.L[:, :, -1, "z"] + self.L[:, :, 0, "z"]
-                    )
+                # Merge dual half-cells at low z; high z has no independent length.
+                lengths = self.tL.to_matrix("z")
+                lengths[:, :, 0] += lengths[:, :, -1]
+                lengths[:, :, -1] = 0
+                node_mask[:, :, -1] = 0
 
             del indices
-            # Recompute dual areas after all periodic lengths, including corners.
-            aux = self.tL.field_y * self.tL.field_z
+            # Recompute dual face areas after all seam widths, including corners.
+            area_x = self.tL.field_y * self.tL.field_z
+            area_y = self.tL.field_x * self.tL.field_z
+            area_z = self.tL.field_x * self.tL.field_y
             self.itA.field_x = np.divide(
-                1.0, aux, out=np.zeros_like(aux), where=aux != 0
+                1.0, area_x, out=np.zeros_like(area_x), where=area_x != 0
             )
-            aux = self.tL.field_x * self.tL.field_z
             self.itA.field_y = np.divide(
-                1.0, aux, out=np.zeros_like(aux), where=aux != 0
+                1.0, area_y, out=np.zeros_like(area_y), where=area_y != 0
             )
-            aux = self.tL.field_x * self.tL.field_y
             self.itA.field_z = np.divide(
-                1.0, aux, out=np.zeros_like(aux), where=aux != 0
+                1.0, area_z, out=np.zeros_like(area_z), where=area_z != 0
             )
-            del aux
 
-            self.tDs = _dia_view(self.tL.toarray(), self.dtype)
-            self.itDa = _dia_view(self.itA.toarray(), self.dtype)
+            # High-side periodic samples are copies or inactive ghosts.
+            periodic_mask = np.tile(node_mask.ravel(order="F"), 3)
 
-            # Rebuild before PEC/PMC masks; CPML also uses the updated P matrices.
-            self.C = None
-            self.C = _assemble_curl(self.Px, self.Py, self.Pz)
+        # Build the curl once, after any periodic P rows have been adjusted.
+        self.C = _assemble_curl(self.Px, self.Py, self.Pz)
 
         # Dirichlet PEC: tangential E field = 0 at boundary
-        if any(
-            True for x in self.bc_low if x.lower() in ("electric", "pec", "pml", "cpml")
-        ) or any(
-            True
-            for x in self.bc_high
-            if x.lower() in ("electric", "pec", "pml", "cpml")
+        if (
+            has_periodic
+            or any(
+                True
+                for x in self.bc_low
+                if x.lower() in ("electric", "pec", "pml", "cpml")
+            )
+            or any(
+                True
+                for x in self.bc_high
+                if x.lower() in ("electric", "pec", "pml", "cpml")
+            )
         ):
             if self.bc_low[0].lower() in ("electric", "pec", "pml", "cpml"):
                 xlo = 0
@@ -189,59 +177,9 @@ class BCsMixin:
             # Assemble matrix
             self.BC = Field(self.Nx, self.Ny, self.Nz, dtype=np.int8, use_ones=True)
 
-            # Multiply, so that a non-PEC face does not unmask the edge lines
-            # it shares with a PEC face
-            for d in ["x", "y", "z"]:  # tangential to zero
-                if d != "x":
-                    self.BC[0, :, :, d] *= int(xlo)
-                    self.BC[-1, :, :, d] *= int(xhi)
-                if d != "y":
-                    self.BC[:, 0, :, d] *= int(ylo)
-                    self.BC[:, -1, :, d] *= int(yhi)
-                if d != "z":
-                    self.BC[:, :, 0, d] *= int(zlo)
-                    self.BC[:, :, -1, d] *= int(zhi)
-
-            self.Dbc = diags(
-                self.BC.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=np.int8,
-            )
-            self.Dbc_x = diags(
-                self.BC.field_x,
-                shape=(self.N, self.N),
-                dtype=np.int8,
-            )
-            self.Dbc_y = diags(
-                self.BC.field_y,
-                shape=(self.N, self.N),
-                dtype=np.int8,
-            )
-            self.Dbc_z = diags(
-                self.BC.field_z,
-                shape=(self.N, self.N),
-                dtype=np.int8,
-            )
-
-            # Update C (columns)
-            self.C = self.C * self.Dbc
-
-        # PMC: tangential H = 0 at the boundary. With domain-edge ghosts this
-        # is the natural boundary of FIT and needs no masking: the tangential
-        # E on the boundary node integrates H over a half dual cell, and the H
-        # just outside (index -1 below the domain, the inert ghost above it)
-        # is zero. Legacy grids zero the tangential H at the first and last
-        # index instead (walls half a cell inside the low face).
-        is_pmc_lo = [bc.lower() in ("magnetic", "pmc") for bc in self.bc_low]
-        is_pmc_hi = [bc.lower() in ("magnetic", "pmc") for bc in self.bc_high]
-        if not self.grid.boundary_at_domain_edge and any(is_pmc_lo + is_pmc_hi):
-            # Fresh factors: the PEC block above has zeroed those of PEC faces
-            xlo, ylo, zlo = (int(not pmc) for pmc in is_pmc_lo)
-            xhi, yhi, zhi = (int(not pmc) for pmc in is_pmc_hi)
-
-            # Assemble matrix
-            self.BC = Field(self.Nx, self.Ny, self.Nz, dtype=np.int8, use_ones=True)
-
+            # Multiply the face factors: assigning them would let a non-masked
+            # face (e.g. periodic) unmask the edge lines it shares with a
+            # masked face.
             for d in ["x", "y", "z"]:  # tangential to zero
                 if d != "x":
                     self.BC[0, :, :, d] *= xlo
@@ -253,6 +191,9 @@ class BCsMixin:
                     self.BC[:, :, 0, d] *= zlo
                     self.BC[:, :, -1, d] *= zhi
 
+            if has_periodic:
+                self.BC.array *= periodic_mask
+
             self.Dbc = diags(
                 self.BC.toarray(),
                 shape=(3 * self.N, 3 * self.N),
@@ -274,8 +215,13 @@ class BCsMixin:
                 dtype=np.int8,
             )
 
-            # Update C (rows)
-            self.C = self.Dbc * self.C
+            # Masking high periodic columns also zeros their curl rows because
+            # terminal P rows have no edge into the physical domain.
+            self.C = self.C * self.Dbc
+
+        # PMC is the natural boundary of the staggered FIT grid. Tangential H
+        # samples lie in the first and last physical half-cells, not on the wall.
+        # The high-side ghost samples have zero primal area and cannot evolve.
 
         # First-order Mur absorbing boundary conditions (ABC)
         if any(True for x in self.bc_low if x.lower() == "abc") or any(
@@ -298,27 +244,6 @@ class BCsMixin:
             True for x in self.bc_high if x.lower() == "cpml"
         ):
             self.activate_cpml = True
-
-    def _isolate_edge_ghosts(self):
-        """
-        Decouple the domain-edge ghost samples by zeroing their material.
-
-        With ``GridFIT3D(boundary_at_domain_edge=True)`` the last index along
-        each axis is the boundary node at max; the samples at the edge
-        midpoints of the ghost cell beyond it (E_a, H_b, H_c along axis a)
-        lie outside the domain. Setting 1/eps and 1/mu to zero there keeps
-        these samples at zero for any current or curl, so they neither store
-        energy nor couple to the domain. (Periodic axes have no ghost cell.)
-        """
-        for axis, ghost in enumerate(self.grid.edge_ghosts):
-            if not ghost:
-                continue
-            last = [slice(None)] * 3
-            last[axis] = -1
-            last = tuple(last)
-            self.ieps[(*last, "xyz"[axis])] = 0.0
-            for d in "xyz".replace("xyz"[axis], ""):
-                self.imu[(*last, d)] = 0.0
 
     def _setup_bloch(self):
         """
@@ -385,7 +310,7 @@ class BCsMixin:
 
         # Fill
         if self.bc_low[0].lower() == "pml":
-            # sx[0:self.n_pml] = eps_0/(2*self.dt)*((self.x[self.n_pml] - self.x[:self.n_pml])/(self.n_pml*self.dx))**pml_exp
+            # sx[0:self.n_pml] = eps_0/(2*self.dt)*((self.grid.x[self.n_pml] - self.grid.x[:self.n_pml])/(self.n_pml*self.dx))**pml_exp
             sx[0 : self.n_pml] = self.pml_func(self.pml_hi, self.pml_lo, self.n_pml)
             for d in ["x", "y", "z"]:
                 # Get the properties from the layer before the PML
@@ -405,7 +330,7 @@ class BCsMixin:
                     # if sx[i] > 0 : self.ieps[i, :, :, d] = 1/(eps_0+sx[i]*(2*self.dt))
 
         if self.bc_low[1].lower() == "pml":
-            # sy[0:self.n_pml] = 1/(2*self.dt)*((self.y[self.n_pml] - self.y[:self.n_pml])/(self.n_pml*self.dy))**pml_exp
+            # sy[0:self.n_pml] = 1/(2*self.dt)*((self.grid.y[self.n_pml] - self.grid.y[:self.n_pml])/(self.n_pml*self.dy))**pml_exp
             sy[0 : self.n_pml] = self.pml_func(self.pml_hi, self.pml_lo, self.n_pml)
             for d in ["x", "y", "z"]:
                 # Get the properties from the layer before the PML
@@ -425,7 +350,7 @@ class BCsMixin:
                     # if sy[j] > 0 : self.ieps[:, j, :, d] = 1/(eps_0+sy[j]*(2*self.dt))
 
         if self.bc_low[2].lower() == "pml":
-            # sz[0:self.n_pml] = eps_0/(2*self.dt)*((self.z[self.n_pml] - self.z[:self.n_pml])/(self.n_pml*self.dz))**pml_exp
+            # sz[0:self.n_pml] = eps_0/(2*self.dt)*((self.grid.z[self.n_pml] - self.grid.z[:self.n_pml])/(self.n_pml*self.dz))**pml_exp
             sz[0 : self.n_pml] = self.pml_func(self.pml_hi, self.pml_lo, self.n_pml)
             for d in ["x", "y", "z"]:
                 # Get the properties from the layer before the PML
@@ -445,7 +370,7 @@ class BCsMixin:
                     # if sz[k] > 0. : self.ieps[:, :, k, d] = 1/(np.mean(sz[:self.n_pml])*eps_0)
 
         if self.bc_high[0].lower() == "pml":
-            # sx[-self.n_pml:] = 1/(2*self.dt)*((self.x[-self.n_pml:] - self.x[-self.n_pml])/(self.n_pml*self.dx))**pml_exp
+            # sx[-self.n_pml:] = 1/(2*self.dt)*((self.grid.x[-self.n_pml:] - self.grid.x[-self.n_pml])/(self.n_pml*self.dx))**pml_exp
             sx[-self.n_pml :] = self.pml_func(self.pml_lo, self.pml_hi, self.n_pml)
             for d in ["x", "y", "z"]:
                 # Get the properties from the layer before the PML
@@ -466,7 +391,7 @@ class BCsMixin:
                     # if sx[-i] > 0 : self.ieps[-i, :, :, d] = 1/(eps_0+sx[-i]*(2*self.dt))
 
         if self.bc_high[1].lower() == "pml":
-            # sy[-self.n_pml:] = 1/(2*self.dt)*((self.y[-self.n_pml:] - self.y[-self.n_pml])/(self.n_pml*self.dy))**pml_exp
+            # sy[-self.n_pml:] = 1/(2*self.dt)*((self.grid.y[-self.n_pml:] - self.grid.y[-self.n_pml])/(self.n_pml*self.dy))**pml_exp
             sy[-self.n_pml :] = self.pml_func(self.pml_lo, self.pml_hi, self.n_pml)
             for d in ["x", "y", "z"]:
                 # Get the properties from the layer before the PML
@@ -487,7 +412,7 @@ class BCsMixin:
                     # if sy[-j] > 0 : self.ieps[:, -j, :, d] = 1/(eps_0+sy[-j]*(2*self.dt))
 
         if self.bc_high[2].lower() == "pml":
-            # sz[-self.n_pml:] = eps_0/(2*self.dt)*((self.z[-self.n_pml:] - self.z[-self.n_pml])/(self.n_pml*self.dz))**pml_exp
+            # sz[-self.n_pml:] = eps_0/(2*self.dt)*((self.grid.z[-self.n_pml:] - self.grid.z[-self.n_pml])/(self.n_pml*self.dz))**pml_exp
             sz[-self.n_pml :] = self.pml_func(self.pml_lo, self.pml_hi, self.n_pml)
             for d in ["x", "y", "z"]:
                 # Get the properties from the layer before the PML
@@ -508,10 +433,11 @@ class BCsMixin:
                     # self.ieps[:, :, -k, d] = 1/(np.mean(sz[-self.n_pml:])*eps_0)
 
     def _initialize_CPML(self):
-        """
-        Compute the CPML parameters for the low and high boundaries in each
-        direction. The CPML parameters are stored in the ``sigmaPml``, ``kappa``, and ``alpha`` fields, which are used to calculate the b and c parameters of the CPML for
-        the electric and magnetic fields. The CPML parameters are computed based on the distance into the CPML region and the specified CPML profile functions. The target reflection coefficient is set to 1e-8
+        """Compute CPML profiles from distance into each physical layer.
+
+        Electric profiles use primal nodes; magnetic profiles use physical
+        edge midpoints, excluding terminal storage. The profiles determine
+        the b/c recursion coefficients with a target reflection of 1e-8.
         """
 
         # Initialize
@@ -579,17 +505,24 @@ class BCsMixin:
                 self.tkappa[:, i, :, "y"] = 1 + (self.kappa_max - 1) * tsy[i]
                 self.talpha[:, i, :, "y"] = self.alpha_max * (1 - tay[i])
 
+        z_nodes = (
+            self.grid.Z
+            if (self.use_mpi and getattr(self.grid, "use_mpi", False))
+            else self.grid.z
+        )
+        dz_nodes = np.diff(z_nodes)
+
         if self.bc_low[2].lower() == "cpml":
-            interface = self.grid.z[self.n_pml]
-            L = interface - self.grid.z[0]
+            interface = z_nodes[self.n_pml]
+            L = interface - z_nodes[0]
             sigma_max = (
                 -self.sigma_factor * (self.pml_exp + 1) * np.log(R0) / (2 * L * eta_0)
             )
             for i in range(self.n_pml):
                 # Compute distance into PML for primal and dual grid points, then scale to [0,1] for profile functions
-                dist = interface - self.grid.z[i]  # distance into PML
+                dist = interface - z_nodes[i]  # distance into PML
                 tdist = interface - (
-                    self.grid.z[i] + self.dz[i] / 2
+                    z_nodes[i] + dz_nodes[i] / 2
                 )  # distance into PML for half-grid points
                 tdist = max(0.0, min(tdist, L))
                 sz[i] = (dist / L) ** self.pml_exp
@@ -613,9 +546,8 @@ class BCsMixin:
             for i in range(-self.n_pml, 0):
                 # Compute distance into PML for primal and dual grid points, then scale to [0,1] for profile functions
                 dist = self.grid.x[i] - interface  # distance into PML
-                tdist = (
-                    self.grid.x[i] + self.dx[i] / 2
-                ) - interface  # distance into PML for half-grid points
+                # Edge i-1 ends at node i; the terminal node has no forward edge.
+                tdist = (self.grid.x[i - 1] + self.grid.x[i]) / 2 - interface
                 tdist = max(0.0, min(tdist, L))
                 sx[i] = (dist / L) ** self.pml_exp
                 tsx[i] = (tdist / L) ** self.pml_exp
@@ -625,9 +557,9 @@ class BCsMixin:
                 self.sigmaPml[i, :, :, "x"] = sigma_max * sx[i]
                 self.kappa[i, :, :, "x"] = 1 + (self.kappa_max - 1) * sx[i]
                 self.alpha[i, :, :, "x"] = self.alpha_max * (1 - ax[i])
-                self.tsigmaPml[i, :, :, "x"] = sigma_max * tsx[i]
-                self.tkappa[i, :, :, "x"] = 1 + (self.kappa_max - 1) * tsx[i]
-                self.talpha[i, :, :, "x"] = self.alpha_max * (1 - tax[i])
+                self.tsigmaPml[i - 1, :, :, "x"] = sigma_max * tsx[i]
+                self.tkappa[i - 1, :, :, "x"] = 1 + (self.kappa_max - 1) * tsx[i]
+                self.talpha[i - 1, :, :, "x"] = self.alpha_max * (1 - tax[i])
 
         if self.bc_high[1].lower() == "cpml":
             interface = self.grid.y[-1 - self.n_pml]
@@ -638,9 +570,8 @@ class BCsMixin:
             for i in range(-self.n_pml, 0):
                 # Compute distance into PML for primal and dual grid points, then scale to [0,1] for profile functions
                 dist = self.grid.y[i] - interface  # distance into PML
-                tdist = (
-                    self.grid.y[i] + self.dy[i] / 2
-                ) - interface  # distance into PML for half-grid points
+                # Edge i-1 ends at node i; the terminal node has no forward edge.
+                tdist = (self.grid.y[i - 1] + self.grid.y[i]) / 2 - interface
                 tdist = max(0.0, min(tdist, L))
                 sy[i] = (dist / L) ** self.pml_exp
                 tsy[i] = (tdist / L) ** self.pml_exp
@@ -650,22 +581,21 @@ class BCsMixin:
                 self.sigmaPml[:, i, :, "y"] = sigma_max * sy[i]
                 self.kappa[:, i, :, "y"] = 1 + (self.kappa_max - 1) * sy[i]
                 self.alpha[:, i, :, "y"] = self.alpha_max * (1 - ay[i])
-                self.tsigmaPml[:, i, :, "y"] = sigma_max * tsy[i]
-                self.tkappa[:, i, :, "y"] = 1 + (self.kappa_max - 1) * tsy[i]
-                self.talpha[:, i, :, "y"] = self.alpha_max * (1 - tay[i])
+                self.tsigmaPml[:, i - 1, :, "y"] = sigma_max * tsy[i]
+                self.tkappa[:, i - 1, :, "y"] = 1 + (self.kappa_max - 1) * tsy[i]
+                self.talpha[:, i - 1, :, "y"] = self.alpha_max * (1 - tay[i])
 
         if self.bc_high[2].lower() == "cpml":
-            interface = self.grid.z[-1 - self.n_pml]
-            L = self.grid.z[-1] - interface
+            interface = z_nodes[-1 - self.n_pml]
+            L = z_nodes[-1] - interface
             sigma_max = (
                 -self.sigma_factor * (self.pml_exp + 1) * np.log(R0) / (2 * L * eta_0)
             )
             for i in range(-self.n_pml, 0):
                 # Compute distance into PML for primal and dual grid points, then scale to [0,1] for profile functions
-                dist = self.grid.z[i] - interface  # distance into PML
-                tdist = (
-                    self.grid.z[i] + self.dz[i] / 2 - interface
-                )  # distance into PML for half-grid points
+                dist = z_nodes[i] - interface  # distance into PML
+                # Edge i-1 ends at node i; the terminal node has no forward edge.
+                tdist = (z_nodes[i - 1] + z_nodes[i]) / 2 - interface
                 tdist = max(0.0, min(tdist, L))
                 sz[i] = (dist / L) ** self.pml_exp
                 tsz[i] = (tdist / L) ** self.pml_exp
@@ -675,9 +605,9 @@ class BCsMixin:
                 self.sigmaPml[:, :, i, "z"] = sigma_max * sz[i]
                 self.kappa[:, :, i, "z"] = 1 + (self.kappa_max - 1) * sz[i]
                 self.alpha[:, :, i, "z"] = self.alpha_max * (1 - az[i])
-                self.tsigmaPml[:, :, i, "z"] = sigma_max * tsz[i]
-                self.tkappa[:, :, i, "z"] = 1 + (self.kappa_max - 1) * tsz[i]
-                self.talpha[:, :, i, "z"] = self.alpha_max * (1 - taz[i])
+                self.tsigmaPml[:, :, i - 1, "z"] = sigma_max * tsz[i]
+                self.tkappa[:, :, i - 1, "z"] = 1 + (self.kappa_max - 1) * tsz[i]
+                self.talpha[:, :, i - 1, "z"] = self.alpha_max * (1 - taz[i])
 
     def _initialize_CPML_matrices(self):
         N = self.N
@@ -702,34 +632,56 @@ class BCsMixin:
         self.itkapx = diags(1.0 / self.tkappa.field_x, shape=(N, N), dtype=self.dtype)
         self.itkapy = diags(1.0 / self.tkappa.field_y, shape=(N, N), dtype=self.dtype)
         self.itkapz = diags(1.0 / self.tkappa.field_z, shape=(N, N), dtype=self.dtype)
+        # 2D simulation compatibility: 1-cell periodic axes have empty incidence matrices.
+        # Use CSR only there to avoid SciPy's DIA-by-empty-DIA multiplication path.
+        px = self.Px.tocsr() if self.Px.nnz == 0 else self.Px
+        py = self.Py.tocsr() if self.Py.nnz == 0 else self.Py
+        pz = self.Pz.tocsr() if self.Pz.nnz == 0 else self.Pz
         # Compute combined derivative operators for CPML update equations
-        self.dxy = self.iAx * self.itkapy * self.Py * self.Dbc_z * self.Lz
-        self.dxz = self.iAx * self.itkapz * self.Pz * self.Dbc_y * self.Ly
-        self.dyz = self.iAy * self.itkapz * self.Pz * self.Dbc_x * self.Lx
-        self.dyx = self.iAy * self.itkapx * self.Px * self.Dbc_z * self.Lz
-        self.dzx = self.iAz * self.itkapx * self.Px * self.Dbc_y * self.Ly
-        self.dzy = self.iAz * self.itkapy * self.Py * self.Dbc_x * self.Lx
+        use_dia = getattr(self, "conformal_face_ops", None) is None
+        self.dxy = self.iAx * self.itkapy * py * self.Dbc_z * self.Lz
+        self.dxz = self.iAx * self.itkapz * pz * self.Dbc_y * self.Ly
+        self.dyz = self.iAy * self.itkapz * pz * self.Dbc_x * self.Lx
+        self.dyx = self.iAy * self.itkapx * px * self.Dbc_z * self.Lz
+        self.dzx = self.iAz * self.itkapx * px * self.Dbc_y * self.Ly
+        self.dzy = self.iAz * self.itkapy * py * self.Dbc_x * self.Lx
 
         # The dual curl is the Hermitian transpose of the primal curl: equal to
         # the transpose for real operators, and it conjugates Bloch phases.
         self.dtxy = (
-            self.itAx * self.ikapy * self.Dbc_x * -self.Py.conj().transpose() * self.tLz
+            self.itAx * self.ikapy * self.Dbc_x * -py.conj().transpose() * self.tLz
         )
         self.dtxz = (
-            self.itAx * self.ikapz * self.Dbc_x * -self.Pz.conj().transpose() * self.tLy
+            self.itAx * self.ikapz * self.Dbc_x * -pz.conj().transpose() * self.tLy
         )
         self.dtyz = (
-            self.itAy * self.ikapz * self.Dbc_y * -self.Pz.conj().transpose() * self.tLx
+            self.itAy * self.ikapz * self.Dbc_y * -pz.conj().transpose() * self.tLx
         )
         self.dtyx = (
-            self.itAy * self.ikapx * self.Dbc_y * -self.Px.conj().transpose() * self.tLz
+            self.itAy * self.ikapx * self.Dbc_y * -px.conj().transpose() * self.tLz
         )
         self.dtzx = (
-            self.itAz * self.ikapx * self.Dbc_z * -self.Px.conj().transpose() * self.tLy
+            self.itAz * self.ikapx * self.Dbc_z * -px.conj().transpose() * self.tLy
         )
         self.dtzy = (
-            self.itAz * self.ikapy * self.Dbc_z * -self.Py.conj().transpose() * self.tLx
+            self.itAz * self.ikapy * self.Dbc_z * -py.conj().transpose() * self.tLx
         )
+        if use_dia:
+            for name in (
+                "dxy",
+                "dxz",
+                "dyz",
+                "dyx",
+                "dzx",
+                "dzy",
+                "dtxy",
+                "dtxz",
+                "dtyz",
+                "dtyx",
+                "dtzx",
+                "dtzy",
+            ):
+                setattr(self, name, getattr(self, name).todia())
 
         del (
             self.iAx,
@@ -929,13 +881,13 @@ class BCsMixin:
                 self.pml_c_E[-self.n_pml :, :, :, "x"].copy()
             ).flatten(order="F")
             self.pml_c_H_x_high = (
-                self.pml_c_H[-self.n_pml :, :, :, "x"].copy()
+                self.pml_c_H[-self.n_pml - 1 : -1, :, :, "x"].copy()
             ).flatten(order="F")
             self.pml_b_E_x_high = (
                 self.pml_b_E[-self.n_pml :, :, :, "x"].copy()
             ).flatten(order="F")
             self.pml_b_H_x_high = (
-                self.pml_b_H[-self.n_pml :, :, :, "x"].copy()
+                self.pml_b_H[-self.n_pml - 1 : -1, :, :, "x"].copy()
             ).flatten(order="F")
             self.idx_x_high = _get_f_order_indices(
                 np.arange(self.Nx - self.n_pml, self.Nx),
@@ -945,6 +897,8 @@ class BCsMixin:
                 self.Ny,
                 self.Nz,
             )
+            # H uses the physical edge ending at each high-side E node.
+            self.idx_H_x_high = self.idx_x_high - 1
         if self.bc_high[1].lower() == "cpml":
             self.psiHa_x_high = np.zeros(
                 (self.Nx * self.n_pml * self.Nz), dtype=self.dtype
@@ -962,13 +916,13 @@ class BCsMixin:
                 self.pml_c_E[:, -self.n_pml :, :, "y"].copy()
             ).flatten(order="F")
             self.pml_c_H_y_high = (
-                self.pml_c_H[:, -self.n_pml :, :, "y"].copy()
+                self.pml_c_H[:, -self.n_pml - 1 : -1, :, "y"].copy()
             ).flatten(order="F")
             self.pml_b_E_y_high = (
                 self.pml_b_E[:, -self.n_pml :, :, "y"].copy()
             ).flatten(order="F")
             self.pml_b_H_y_high = (
-                self.pml_b_H[:, -self.n_pml :, :, "y"].copy()
+                self.pml_b_H[:, -self.n_pml - 1 : -1, :, "y"].copy()
             ).flatten(order="F")
             self.idx_y_high = _get_f_order_indices(
                 np.arange(self.Nx),
@@ -978,6 +932,7 @@ class BCsMixin:
                 self.Ny,
                 self.Nz,
             )
+            self.idx_H_y_high = self.idx_y_high - self.Nx
         if self.bc_high[2].lower() == "cpml":
             self.psiHa_y_high = np.zeros(
                 (self.Nx * self.Ny * self.n_pml), dtype=self.dtype
@@ -995,13 +950,13 @@ class BCsMixin:
                 self.pml_c_E[:, :, -self.n_pml :, "z"].copy()
             ).flatten(order="F")
             self.pml_c_H_z_high = (
-                self.pml_c_H[:, :, -self.n_pml :, "z"].copy()
+                self.pml_c_H[:, :, -self.n_pml - 1 : -1, "z"].copy()
             ).flatten(order="F")
             self.pml_b_E_z_high = (
                 self.pml_b_E[:, :, -self.n_pml :, "z"].copy()
             ).flatten(order="F")
             self.pml_b_H_z_high = (
-                self.pml_b_H[:, :, -self.n_pml :, "z"].copy()
+                self.pml_b_H[:, :, -self.n_pml - 1 : -1, "z"].copy()
             ).flatten(order="F")
             self.idx_z_high = _get_f_order_indices(
                 np.arange(self.Nx),
@@ -1011,8 +966,36 @@ class BCsMixin:
                 self.Ny,
                 self.Nz,
             )
+            self.idx_H_z_high = self.idx_z_high - self.Nx * self.Ny
 
         del self.pml_b_E, self.pml_c_E, self.pml_b_H, self.pml_c_H
+
+    def _complete_tfsf_pec_edges(self):
+        """Complete longitudinal PEC edges using local sampled-edge paths.
+
+        A candidate needs a three-edge PEC path around an adjacent xz or yz
+        face: two transverse edges and the opposite longitudinal edge. Thus
+        completion cannot join separate sampled conductors. Only original
+        sampled paths are used, without propagating newly completed edges.
+        Transverse coefficients, geometric masks, and terminal storage remain
+        unchanged. Call before material matrices and timestep limits are built.
+        """
+        for k in range(self.Nz - 1):
+            pec_z = self.ieps[:, :, k, "z"] == 0
+            pec_x = (self.ieps[:-1, :, k, "x"] == 0) & (
+                self.ieps[:-1, :, k + 1, "x"] == 0
+            )
+            pec_y = (self.ieps[:, :-1, k, "y"] == 0) & (
+                self.ieps[:, :-1, k + 1, "y"] == 0
+            )
+            # Use the sampled z mask for all four detours. Newly completed
+            # edges must not authorize further completion in the same slab.
+            join = pec_z.copy()
+            join[:-1, :] |= pec_x & pec_z[1:, :]
+            join[1:, :] |= pec_x & pec_z[:-1, :]
+            join[:, :-1] |= pec_y & pec_z[:, 1:]
+            join[:, 1:] |= pec_y & pec_z[:, :-1]
+            self.ieps[:, :, k, "z"][join] = 0
 
     def _initialize_tfsf(self):
         """
@@ -1023,6 +1006,9 @@ class BCsMixin:
         the simulation to handle incident fields and scattered fields
         appropriately.
         """
+
+        if self.use_stl:
+            self._complete_tfsf_pec_edges()
 
         N = self.N
         tLx = diags(self.tL.field_x, shape=(N, N), dtype=self.dtype)

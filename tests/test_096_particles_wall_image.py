@@ -33,12 +33,27 @@ from scipy.constants import m_e
 
 from wakis.gridFIT3D import GridFIT3D
 from wakis.particles import BeamInjector, ParticleSolver, Species, gauss_residual
-from wakis.particles.shapes import _gather_component_3d, bspline_weights_1d, gather_fields
+from wakis.particles.shapes import (
+    _gather_component_3d,
+    bspline_weights_1d,
+    gather_fields,
+)
 from wakis.solverFIT3D import SolverFIT3D
 
 
 def _box(nx=6, ny=1, nz=40, bc_x="pec", bc_y="periodic", lx=0.06, lz=0.04, ly=0.01):
-    grid = GridFIT3D(-0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(
+        -0.5 * lx,
+        0.5 * lx,
+        -0.5 * ly,
+        0.5 * ly,
+        0.0,
+        lz,
+        nx + 1,
+        ny + 1,
+        nz + 1,
+        verbose=0,
+    )
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -50,7 +65,9 @@ def _box(nx=6, ny=1, nz=40, bc_x="pec", bc_y="periodic", lx=0.06, lz=0.04, ly=0.
     return grid, solver
 
 
-def _transit(order, n_macro, wall_stencil, x0=0.0, radius=0.008, nx=6, track_energy=False):
+def _transit(
+    order, n_macro, wall_stencil, x0=0.0, radius=0.008, nx=6, track_energy=False
+):
     grid, solver = _box(nx=nx)
     sp = Species(name="electron", charge=-e_charge, mass=m_e)
     gamma0 = 2.5
@@ -61,18 +78,34 @@ def _transit(order, n_macro, wall_stencil, x0=0.0, radius=0.008, nx=6, track_ene
         return 0.2 if t <= 2.75 * dt else 0.0
 
     inj = BeamInjector(
-        species=sp, z0=0.0, current=_pulse, gamma=gamma0, profile="sheet_lattice",
-        radius=radius, x0=x0, n_macro_per_step=n_macro, seed=1234,
+        species=sp,
+        z0=0.0,
+        current=_pulse,
+        gamma=gamma0,
+        profile="sheet_lattice",
+        radius=radius,
+        x0=x0,
+        n_macro_per_step=n_macro,
+        seed=1234,
     )
     ps = ParticleSolver(
-        solver, species=[sp], injectors=[inj], pusher="boris", shape=order, gather="galerkin",
-        B_ext=(0.0, 0.0, 0.2), wall_stencil=wall_stencil, track_energy=track_energy,
+        solver,
+        species=[sp],
+        injectors=[inj],
+        pusher="boris",
+        shape=order,
+        gather="galerkin",
+        B_ext=(0.0, 0.0, 0.2),
+        wall_stencil=wall_stencil,
+        track_energy=track_energy,
     ).attach()
     n_steps = int(np.ceil(0.04 / (vz0 * dt))) + 14
     res = []
     for _ in range(n_steps):
         solver.one_step()
-        res.append(float(gauss_residual(solver, sp, order=order, include_wall_planes=True)))
+        res.append(
+            float(gauss_residual(solver, sp, order=order, include_wall_planes=True))
+        )
     return solver, ps, sp, inj, res
 
 
@@ -91,7 +124,9 @@ def test_image_gauss_mutation_fails(monkeypatch):
     """Dropping the image current deposit (keeping the image charge in the Gauss check) breaks Gauss."""
     from wakis.particles import wall_images
 
-    monkeypatch.setattr(wall_images.WallImages, "deposit_current", lambda self, *a, **k: None)
+    monkeypatch.setattr(
+        wall_images.WallImages, "deposit_current", lambda self, *a, **k: None
+    )
     _, _, _, _, res = _transit(2, 16, "image")
     print(f"[mutated] max gauss = {max(res):.3e}")
     assert max(res) > 1e-3
@@ -101,7 +136,9 @@ def test_image_gauss_at_corner_double_images():
     """Particles born half a cell from the x-low PEC wall on the z-low PEC wall (x-z corner)."""
     nx = 8
     dx = 0.06 / nx
-    _, ps, sp, _, res = _transit(2, 4, "image", x0=-0.03 + 1.2 * dx, radius=0.9 * dx, nx=nx)
+    _, ps, sp, _, res = _transit(
+        2, 4, "image", x0=-0.03 + 1.2 * dx, radius=0.9 * dx, nx=nx
+    )
     print(f"[corner] max gauss = {max(res):.3e}")
     assert max(res) <= 1e-12
 
@@ -111,12 +148,22 @@ def test_image_birth_has_no_visible_charge_kick_or_closure(order):
     grid, solver = _box()
     sp = Species(name="electron", charge=-e_charge, mass=m_e)
     inj = BeamInjector(
-        species=sp, z0=0.0, current=0.2, gamma=2.5, profile="sheet_lattice", radius=0.008,
+        species=sp,
+        z0=0.0,
+        current=0.2,
+        gamma=2.5,
+        profile="sheet_lattice",
+        radius=0.008,
         n_macro_per_step=16,
     )
     ps = ParticleSolver(
-        solver, species=[sp], injectors=[inj], shape=order, B_ext=(0.0, 0.0, 0.2),
-        wall_stencil="image", track_energy=True,
+        solver,
+        species=[sp],
+        injectors=[inj],
+        shape=order,
+        B_ext=(0.0, 0.0, 0.2),
+        wall_stencil="image",
+        track_energy=True,
     ).attach()
     # Visible birth charge of real + image at zeta = 0 is exactly zero.
     xi, eta, zeta = ps.grid_map.to_logical(
@@ -125,8 +172,18 @@ def test_image_birth_has_no_visible_charge_kick_or_closure(order):
     from wakis.particles import deposit_charge
 
     q = np.zeros((solver.Nx, solver.Ny, solver.Nz), order="F")
-    deposit_charge(xi, eta, zeta, -np.ones(16), solver.Nx, solver.Ny, solver.Nz, order=order,
-                   periodic=ps.boundaries.periodic, q_nodes=q)
+    deposit_charge(
+        xi,
+        eta,
+        zeta,
+        -np.ones(16),
+        solver.Nx,
+        solver.Ny,
+        solver.Nz,
+        order=order,
+        periodic=ps.boundaries.periodic,
+        q_nodes=q,
+    )
     assert np.max(np.abs(q)) > 0.0
     ps._image_charge(xi, eta, zeta, -np.ones(16), q)
     assert np.max(np.abs(q)) == 0.0
@@ -139,11 +196,20 @@ def test_image_birth_has_no_visible_charge_kick_or_closure(order):
     grid2, solver2 = _box()
     sp2 = Species(name="electron", charge=-e_charge, mass=m_e)
     inj2 = BeamInjector(
-        species=sp2, z0=0.0, current=0.2, gamma=2.5, profile="sheet_lattice", radius=0.008,
+        species=sp2,
+        z0=0.0,
+        current=0.2,
+        gamma=2.5,
+        profile="sheet_lattice",
+        radius=0.008,
         n_macro_per_step=16,
     )
     ps2 = ParticleSolver(
-        solver2, species=[sp2], injectors=[inj2], shape=order, B_ext=(0.0, 0.0, 0.2),
+        solver2,
+        species=[sp2],
+        injectors=[inj2],
+        shape=order,
+        B_ext=(0.0, 0.0, 0.2),
         track_energy=True,
     ).attach()
     for _ in range(5):
@@ -179,7 +245,9 @@ def _phi_gather(ps, phi, xi, eta, zeta, image_sign=-1.0):
         ix, wx = bspline_weights_1d(a, p, staggered=False)
         iy, wy = bspline_weights_1d(b, p, staggered=False)
         iz, wz = bspline_weights_1d(c, p, staggered=False)
-        return _gather_component_3d(phi.ravel(order="F"), s.Nx, s.Ny, s.Nz, ix, wx, iy, wy, iz, wz, per, np)
+        return _gather_component_3d(
+            phi.ravel(order="F"), s.Nx, s.Ny, s.Nz, ix, wx, iy, wy, iz, wz, per, np
+        )
 
     out = g(xi, eta, zeta)
     wi = ps._wall_images
@@ -195,7 +263,9 @@ def test_image_gather_is_gradient_of_image_potential(order):
     rng = np.random.default_rng(7)
     grid, solver = _box(nx=8, ny=1, nz=12)
     sp = Species(name="electron", charge=-e_charge, mass=m_e)
-    ps = ParticleSolver(solver, species=[sp], shape=order, gather="galerkin", wall_stencil="image").attach()
+    ps = ParticleSolver(
+        solver, species=[sp], shape=order, gather="galerkin", wall_stencil="image"
+    ).attach()
     phi, E = _random_gradient_field(solver, rng)
     B0 = tuple(np.zeros(phi.size) for _ in range(3))
     n = 200
@@ -203,16 +273,33 @@ def test_image_gather_is_gradient_of_image_potential(order):
     xi = np.concatenate([rng.uniform(0.0, 8.0, n), rng.uniform(0.0, 2.5, n)])
     eta = np.full(2 * n, 0.5)
     dxl, dzl = float(solver.grid.dx[0]), float(solver.grid.dz[0])
-    g = gather_fields(xi, eta, zeta, E, B0, solver.Nx, solver.Ny, solver.Nz, order=order,
-                      gather="galerkin", periodic=ps.boundaries.periodic)
+    g = gather_fields(
+        xi,
+        eta,
+        zeta,
+        E,
+        B0,
+        solver.Nx,
+        solver.Ny,
+        solver.Nz,
+        order=order,
+        gather="galerkin",
+        periodic=ps.boundaries.periodic,
+    )
     corr = ps._image_field(xi, eta, zeta, E, B0)
     ez_img = g[2] + corr[2]
     ex_img = g[0] + corr[0]
     h = 1e-6
     # stay away from the wall itself for the central difference
     inside = (zeta > h) & (zeta < 12.0 - h) & (xi > h) & (xi < 8.0 - h)
-    dphi_dz = (_phi_gather(ps, phi, xi, eta, zeta + h) - _phi_gather(ps, phi, xi, eta, zeta - h)) / (2 * h * dzl)
-    dphi_dx = (_phi_gather(ps, phi, xi + h, eta, zeta) - _phi_gather(ps, phi, xi - h, eta, zeta)) / (2 * h * dxl)
+    dphi_dz = (
+        _phi_gather(ps, phi, xi, eta, zeta + h)
+        - _phi_gather(ps, phi, xi, eta, zeta - h)
+    ) / (2 * h * dzl)
+    dphi_dx = (
+        _phi_gather(ps, phi, xi + h, eta, zeta)
+        - _phi_gather(ps, phi, xi - h, eta, zeta)
+    ) / (2 * h * dxl)
     scale = np.max(np.abs(ez_img))
     err_z = np.max(np.abs(ez_img + dphi_dz)[inside]) / scale
     err_x = np.max(np.abs(ex_img + dphi_dx)[inside]) / scale
@@ -239,11 +326,30 @@ def test_image_first_half_cell_gather_is_constant():
     xi = np.full(50, 3.0)  # on a node: transverse weights 3/4, 1/8, 1/8 around node 3
     eta = np.full(50, 0.5)
     for ws in ("masked", "image"):
-        s2 = SolverFIT3D(grid, cfln=0.5, bc_low=["pec", "periodic", "pec"],
-                         bc_high=["pec", "periodic", "pec"], use_stl=False, verbose=0)
-        ps = ParticleSolver(s2, species=[sp], shape=2, gather="galerkin", wall_stencil=ws)
-        g = gather_fields(xi, eta, zeta, E, B0, s2.Nx, s2.Ny, s2.Nz, order=2, gather="galerkin",
-                          periodic=ps.boundaries.periodic)
+        s2 = SolverFIT3D(
+            grid,
+            cfln=0.5,
+            bc_low=["pec", "periodic", "pec"],
+            bc_high=["pec", "periodic", "pec"],
+            use_stl=False,
+            verbose=0,
+        )
+        ps = ParticleSolver(
+            s2, species=[sp], shape=2, gather="galerkin", wall_stencil=ws
+        )
+        g = gather_fields(
+            xi,
+            eta,
+            zeta,
+            E,
+            B0,
+            s2.Nx,
+            s2.Ny,
+            s2.Nz,
+            order=2,
+            gather="galerkin",
+            periodic=ps.boundaries.periodic,
+        )
         ez = g[2] if ws == "masked" else g[2] + ps._image_field(xi, eta, zeta, E, B0)[2]
         ez0 = g[2][0] / 0.5  # masked: E_g(0) = E0 / 2
         if ws == "masked":
@@ -256,9 +362,15 @@ def _frozen_wall_birth(wall_stencil, dt_scale=1.0):
     """One electron born at z = 0 in a frozen gradient field; return excess history and fields."""
     nx, nz = 6, 60
     a, lz = 0.03, 0.06
-    grid = GridFIT3D(-a, a, -0.005, 0.005, 0.0, lz, nx, 1, nz, verbose=0)
-    solver = SolverFIT3D(grid, cfln=0.5, bc_low=["pec", "periodic", "pec"],
-                         bc_high=["pec", "periodic", "pec"], use_stl=False, verbose=0)
+    grid = GridFIT3D(-a, a, -0.005, 0.005, 0.0, lz, nx + 1, 2, nz + 1, verbose=0)
+    solver = SolverFIT3D(
+        grid,
+        cfln=0.5,
+        bc_low=["pec", "periodic", "pec"],
+        bc_high=["pec", "periodic", "pec"],
+        use_stl=False,
+        verbose=0,
+    )
     solver.dt = float(solver.dt) * dt_scale
     dt = float(solver.dt)
     Nx, Ny, Nz = solver.Nx, solver.Ny, solver.Nz
@@ -268,7 +380,9 @@ def _frozen_wall_birth(wall_stencil, dt_scale=1.0):
     phi = np.zeros((Nx, Ny, Nz), order="F")
     prof_z = 1.0 - np.exp(-z_n / L)
     prof_z[-1] = 0.0
-    phi[: nx + 1, 0, : nz + 1] = -2.0e3 * (1.0 - (x_n / a) ** 2)[:, None] * prof_z[None, :]
+    phi[: nx + 1, :, : nz + 1] = (
+        -2.0e3 * (1.0 - (x_n / a) ** 2)[:, None, None] * prof_z[None, None, :]
+    )
     dz = lz / nz
     dxx = 2 * a / nx
     ex = np.zeros_like(phi)
@@ -284,10 +398,26 @@ def _frozen_wall_birth(wall_stencil, dt_scale=1.0):
     solver._update_E = lambda: None
     gamma0 = 1.05
     sp = Species(name="e", charge=-e_charge, mass=m_e, capacity=4)
-    inj = BeamInjector(species=sp, x0=0.0, y0=0.0, z0=0.0, radius=0.0, current=e_charge / dt,
-                       gamma=gamma0, n_macro_per_step=1, profile="lattice")
-    ps = ParticleSolver(solver, [sp], injectors=[inj], shape=2, gather="galerkin",
-                        B_ext=(0.0, 0.0, 5.0), wall_stencil=wall_stencil).attach()
+    inj = BeamInjector(
+        species=sp,
+        x0=0.0,
+        y0=0.0,
+        z0=0.0,
+        radius=0.0,
+        current=e_charge / dt,
+        gamma=gamma0,
+        n_macro_per_step=1,
+        profile="lattice",
+    )
+    ps = ParticleSolver(
+        solver,
+        [sp],
+        injectors=[inj],
+        shape=2,
+        gather="galerkin",
+        B_ext=(0.0, 0.0, 5.0),
+        wall_stencil=wall_stencil,
+    ).attach()
     q_mc2 = -e_charge / (m_e * c_light**2)
     B0 = tuple(np.zeros(phi.size) for _ in range(3))
     E = (ex.ravel(order="F"), np.zeros(phi.size), ez.ravel(order="F"))
@@ -297,8 +427,19 @@ def _frozen_wall_birth(wall_stencil, dt_scale=1.0):
         if k == 0:
             ps.injectors.clear()
         xi, eta, zeta = ps.grid_map.to_logical(sp.x[:1], sp.y[:1], sp.z[:1])
-        g = gather_fields(xi, eta, zeta, E, B0, Nx, Ny, Nz, order=2, gather="galerkin",
-                          periodic=ps.boundaries.periodic)
+        g = gather_fields(
+            xi,
+            eta,
+            zeta,
+            E,
+            B0,
+            Nx,
+            Ny,
+            Nz,
+            order=2,
+            gather="galerkin",
+            periodic=ps.boundaries.periodic,
+        )
         corr = ps._image_field(xi, eta, zeta, E, B0)
         ez_g = g[2] + (corr[2] if corr is not None else 0.0)
         uz = sp.uz[0] + (-e_charge / m_e) * ez_g[0] * 0.5 * dt  # synchronise to t_n
@@ -322,8 +463,20 @@ def _phi_gather_masked(ps, phi, xi, eta, zeta):
     ix, wx = bspline_weights_1d(xi, 2, staggered=False)
     iy, wy = bspline_weights_1d(eta, 2, staggered=False)
     iz, wz = bspline_weights_1d(zeta, 2, staggered=False)
-    return _gather_component_3d(phi.ravel(order="F"), s.Nx, s.Ny, s.Nz, ix, wx, iy, wy, iz, wz,
-                                ps.boundaries.periodic, np)
+    return _gather_component_3d(
+        phi.ravel(order="F"),
+        s.Nx,
+        s.Ny,
+        s.Nz,
+        ix,
+        wx,
+        iy,
+        wy,
+        iz,
+        wz,
+        ps.boundaries.periodic,
+        np,
+    )
 
 
 def _knot_jump(hist):
@@ -344,8 +497,10 @@ def test_first_cell_knot_error_masked_vs_image():
         J = (e1 - 2 * e0) if ws == "masked" else (e1 - e0)
         pred = q_abs * dz * 0.5 * theta * (1 - theta) * dzeta**2 * abs(J)
         out[ws] = (jump, pred, ex)
-        print(f"[{ws}] knot jump {jump:+.4e} pred {pred:.4e} theta {theta:.3f} dzeta {dzeta:.4f} "
-              f"pre-knot |excess| max {np.max(np.abs(ex[: int(np.argmax(np.array([h[0] for h in hist]) >= 0.5))])):.2e}")
+        print(
+            f"[{ws}] knot jump {jump:+.4e} pred {pred:.4e} theta {theta:.3f} dzeta {dzeta:.4f} "
+            f"pre-knot |excess| max {np.max(np.abs(ex[: int(np.argmax(np.array([h[0] for h in hist]) >= 0.5))])):.2e}"
+        )
         assert abs(abs(jump) - pred) <= 0.02 * pred
     ratio_meas = abs(out["masked"][0]) / abs(out["image"][0])
     hist, e0, e1, _ = _frozen_wall_birth("masked")
@@ -361,13 +516,33 @@ def test_image_cpu_gpu_agreement():
     res = {}
     for use_gpu in (False, True):
         grid, _ = _box()
-        solver = SolverFIT3D(grid, cfln=0.5, bc_low=["pec", "periodic", "pec"],
-                             bc_high=["pec", "periodic", "pec"], use_stl=False, use_gpu=use_gpu, verbose=0)
+        solver = SolverFIT3D(
+            grid,
+            cfln=0.5,
+            bc_low=["pec", "periodic", "pec"],
+            bc_high=["pec", "periodic", "pec"],
+            use_stl=False,
+            use_gpu=use_gpu,
+            verbose=0,
+        )
         sp = Species(name="electron", charge=-e_charge, mass=m_e)
-        inj = BeamInjector(species=sp, z0=0.0, current=0.2, gamma=2.5, profile="sheet_lattice",
-                           radius=0.008, n_macro_per_step=16)
-        ps = ParticleSolver(solver, species=[sp], injectors=[inj], shape=2, B_ext=(0.0, 0.0, 0.2),
-                            wall_stencil="image").attach()
+        inj = BeamInjector(
+            species=sp,
+            z0=0.0,
+            current=0.2,
+            gamma=2.5,
+            profile="sheet_lattice",
+            radius=0.008,
+            n_macro_per_step=16,
+        )
+        ps = ParticleSolver(
+            solver,
+            species=[sp],
+            injectors=[inj],
+            shape=2,
+            B_ext=(0.0, 0.0, 0.2),
+            wall_stencil="image",
+        ).attach()
         for _ in range(40):
             solver.one_step()
         to_h = (lambda a: a.get()) if use_gpu else (lambda a: np.asarray(a))
@@ -379,8 +554,12 @@ def test_image_cpu_gpu_agreement():
         )
     jc, jg = res[False][0], res[True][0]
     assert np.max(np.abs(jc - jg)) <= 1e-12 * np.max(np.abs(jc))
-    assert np.max(np.abs(res[False][1] - res[True][1])) <= 1e-12 * np.max(np.abs(res[False][1]))
-    assert np.max(np.abs(res[False][2] - res[True][2])) <= 1e-12 * np.max(np.abs(res[False][2]))
+    assert np.max(np.abs(res[False][1] - res[True][1])) <= 1e-12 * np.max(
+        np.abs(res[False][1])
+    )
+    assert np.max(np.abs(res[False][2] - res[True][2])) <= 1e-12 * np.max(
+        np.abs(res[False][2])
+    )
     assert res[True][3] <= 1e-12
 
 
@@ -390,6 +569,8 @@ def test_wall_stencil_validation():
     with pytest.raises(ValueError):
         ParticleSolver(solver, species=[sp], wall_stencil="mirror")
     with pytest.raises(ValueError):
-        ParticleSolver(solver, species=[sp], wall_stencil="image", deposit_scheme="naive")
+        ParticleSolver(
+            solver, species=[sp], wall_stencil="image", deposit_scheme="naive"
+        )
     ps = ParticleSolver(solver, species=[sp], shape=2)
     assert ps.wall_stencil == "masked" and ps._wall_images is None

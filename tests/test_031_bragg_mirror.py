@@ -30,7 +30,7 @@ def _transfer_matrix_transmission(f, layers):
 def _stack_fluxes(f, layers=None, dz=2.5e-3, use_gpu=False):
     """Flux spectra below and above a quasi-1D stack starting at z = 0."""
     grid = wakis.GridFIT3D(
-        -0.01, 0.01, -0.01, 0.01, -0.6, 0.9, 2, 2, round(1.5 / dz), verbose=0
+        -0.01, 0.01, -0.01, 0.01, -0.6, 0.9, 3, 3, round(1.5 / dz) + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,

@@ -678,7 +678,9 @@ def _lb_top_hat_weights(nx: int) -> tuple[np.ndarray, np.ndarray]:
     b = BEAM_HALF_THICKNESS_M
     ly = PERIODIC_LY_M
     lz = TUNNEL_LENGTH_M
-    grid = GridFIT3D(-a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx), 1, 8, verbose=0)
+    grid = GridFIT3D(
+        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx) + 1, 2, 8 + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         cfln=CFL_NUMBER,
@@ -2962,7 +2964,7 @@ def _cached_integer_period_dt(
     ly = PERIODIC_LY_M
     lz = TUNNEL_LENGTH_M
     grid = GridFIT3D(
-        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx), 1, int(nz), verbose=0
+        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx) + 1, 2, int(nz) + 1, verbose=0
     )
     return _integer_period_dt(grid, cfln=cfln)
 
@@ -3015,7 +3017,9 @@ def run_linearized_beam_drift(
 
     dz = lz / nz
     n_ramp = round(outflow_ramp_m / dz)
-    grid = GridFIT3D(-a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, 1, nz, verbose=0)
+    grid = GridFIT3D(
+        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx) + 1, 2, int(nz) + 1, verbose=0
+    )
     dt, n_spp = _integer_period_dt(grid)
     solver = SolverFIT3D(
         grid,
@@ -3134,15 +3138,23 @@ def _particle_current_lines(
             f"Unknown meas_lines mode={mode!r}; expected 'all' or 'lb_keep'."
         )
 
-    grid = solver.grid
     c_ax = "xyz".index(beam_ref.axis)
     dims = (solver.Nx, solver.Ny, solver.Nz)
     k_indices = np.asarray(beam_ref.k_indices, dtype=int)
     M = k_indices.size
-    sl: list[Any] = [slice(None), slice(None), slice(None)]
+    periodic_axes = [
+        str(solver.bc_low[d]).lower() in ("periodic", "bloch")
+        or str(solver.bc_high[d]).lower() in ("periodic", "bloch")
+        for d in range(3)
+    ]
+    sl: list[Any] = [
+        slice(0, dims[d] - 1) if periodic_axes[d] else slice(0, dims[d])
+        for d in range(3)
+    ]
     sl[c_ax] = k_indices
 
-    tA_all = np.where(grid.itA.toarray() != 0, 1.0 / grid.itA.toarray(), 0.0)
+    itA_arr = solver.itA.toarray()
+    tA_all = np.divide(1.0, itA_arr, out=np.zeros_like(itA_arr), where=itA_arr != 0)
     ieps_host = np.asarray(
         solver.ieps.array.get() if solver.use_gpu else solver.ieps.array
     )
@@ -3268,7 +3280,9 @@ def run_particle_beam_drift(
     lz = TUNNEL_LENGTH_M
     t_rise = RISE_PERIODS / DRIVE_FREQ_HZ
 
-    grid = GridFIT3D(-a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, 1, nz, verbose=0)
+    grid = GridFIT3D(
+        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx) + 1, 2, int(nz) + 1, verbose=0
+    )
     dt, n_spp = _integer_period_dt(grid, cfln=cfln)
     solver = SolverFIT3D(
         grid,
@@ -3734,7 +3748,7 @@ def _build_reference_linearized_beam(
     dz = lz / int(nz)
     n_ramp = round(float(outflow_ramp_m) / dz)
     grid = GridFIT3D(
-        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx), 1, int(nz), verbose=0
+        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, int(nx) + 1, 2, int(nz) + 1, verbose=0
     )
     dt, _ = _integer_period_dt(grid)
     solver = SolverFIT3D(
@@ -3789,10 +3803,14 @@ def _serialize_scw_result(
             if isinstance(v, LinearizedBeam):
                 solver_ref = getattr(v, "_solver", None)
                 grid_nx = (
-                    int(solver_ref.Nx) if solver_ref is not None else int(norm_args[0])
+                    int(solver_ref.Nx) - 1
+                    if solver_ref is not None
+                    else int(norm_args[0])
                 )
                 grid_nz = (
-                    int(solver_ref.Nz) if solver_ref is not None else int(norm_args[1])
+                    int(solver_ref.Nz) - 1
+                    if solver_ref is not None
+                    else int(norm_args[1])
                 )
                 rho0_scale = float(norm_args[2]) if len(norm_args) > 2 else 1.0
                 m_mod = float(norm_args[3]) if len(norm_args) > 3 else MODULATION_INDEX

@@ -62,6 +62,46 @@ Note that the number of cells will heavily affect the simulation time (in partic
 ```
 
 ### `STL` geometry importing
+
+```{note}
+**Added in v0.9.0:** component-wise material masks at the staggered E and H locations.
+```
+
+Choose a **meshing method**:
+
+- `"legacy"` (default): supports uniform and nonuniform grids; uses PyVista's `select_interior_points`.
+- `"voxelize_rectilinear"`: requires a uniform grid.
+- `"implicit_distance"` and `"interior_points"` have been removed and raise
+  `NotImplementedError` with a migration message.
+
+Both methods produce two boolean `Field` objects per solid:
+
+| Mask | Material coefficients | Coordinates |
+| --- | --- | --- |
+| `grid.primal_masks[key]` | Inverse permittivity and conductivity | `grid.primal_coords` (E/J locations) |
+| `grid.dual_masks[key]` | Inverse permeability | `grid.dual_coords` (H locations) |
+
+Each Field stores `3 * Nx * Ny * Nz` values, one block per component. Both masks come from a **shared 2× sampling lattice**, reused for all solids. Masks include vacuum solids and are preserved by grid HDF5 save/load.
+
+**Material assignment:** later solids take precedence in overlaps; other samples retain the background material. Piecewise constant scalar permeability is supported.
+
+**TF/SF only:** only longitudinal (z-directed) PEC edges are completed, using an existing three-edge PEC path around an adjacent grid face. This cannot join separate sampled conductors; transverse coefficients and stored masks remain unchanged. The longitudinal staircase wall can still extend locally, including across a slot in a connected conductor. Direct-source simulations retain the sampled coefficients. Check curved walls and narrow gaps under mesh refinement.
+
+**Thin material features:** grid construction prints one `[!]` diagnostic per solid, reporting the
+number of edges whose midpoint is inside a solid while both endpoint nodes are
+outside. These under-resolved features can misrepresent the material response;
+PEC sheets may leave tangential electric fields unconstrained and appear
+transparent to direct sources. Refine the mesh to resolve their thickness. The diagnostic uses the existing sampling lattice;
+it does not alter the masks and is printed when `verbose > 0`. Features
+missed by all samples cannot be detected by this check.
+
+**Current limits:**
+
+- Subpixel smoothing and its `GridFIT3D` configuration options have been removed. Use binary staggered masks; interface averaging is not supported.
+- `use_sibc=True` raises `NotImplementedError`. The old SIBC implementation has been removed.
+- Scalar `grid.grid[key]` labels are no longer generated. Plot masks with `grid.plot_stl_mask()` / `grid.plot_stl_mask_slice()`, or inspect their Fields directly.
+- Recreate grids saved without staggered masks before using STL material allocation.
+
 In beam-coupling impedance simulations one is usually interested in the geometric impedance, together with the impedance coming from material properties. In `wakis`, the geometry to simulate (sometimes referred as Embedded boundaries) can be imported from a `.stl` file containing a CAD model, and the units should be meters [m].
 
 ```python
@@ -131,6 +171,13 @@ grid = GridFIT3D(xmin, xmax, ymin, ymax, zmin, zmax,
                 )
 ```
 
+`Nx`, `Ny`, and `Nz` count stored primal nodes, including the high boundary
+node. There are `Nx - 1`, `Ny - 1`, and `Nz - 1` physical intervals.
+The same convention applies to refined grids and grids restored with
+`GridFIT3D(load_from_h5=...)`.
+
+`grid.save_to_h5("grid.h5")` saves the primal nodes and any STL cell masks in the current stencil layout. Loading rebuilds the dual coordinates and FIT metrics from those nodes; the file does not store separate metric arrays.
+
 Optionally, the `grid` of the simulation can be inspected interactively in 3D (thanks to PyVista):
 
 ```python
@@ -142,8 +189,6 @@ grid.inspect(
 ```
 
  ![Gif showing how the grid.inspect() method works](img/grid_inspect.gif)
-
-Non-periodic boundaries (PEC, PMC, ABC, CPML) sit on the domain bounds: a PEC box from `xmin` to `xmax` meshed with `Nx` cells is exactly `xmax - xmin` wide. For this, `GridFIT3D` appends one ghost cell beyond each max bound, so the field arrays hold `Nx + 1` samples per axis (`grid.Nx` is the number of samples) and index `-1` is the boundary node at `xmax`. Pass `boundary_at_domain_edge=False` to recover the legacy convention of earlier Wakis versions (high-side walls one cell inside the domain), e.g. to reproduce published wake results; see *Grid conventions* in the physics guide.
 
 The grid coordinates and cell sizes are available as attributes. For example, `grid.dx` contains the cell widths in $x$, while `grid.Nx * grid.Ny * grid.Nz` gives the total cell count.
 
@@ -193,6 +238,10 @@ bc_low = ['pec', 'pec', 'cpml']
 bc_high = ['pec', 'pec', 'cpml']
 # Pass these lists when constructing SolverFIT3D.
 ```
+For CPML, `n_pml` counts physical cells. Electric and magnetic absorption
+profiles follow their staggered node and edge-midpoint positions, including
+on nonuniform grids; terminal storage is excluded from magnetic corrections.
+
 ### Accessing `solver`'s fields, matrices and simulation parameters
 Similarly to `grid`, the solver exposes its fields and parameters as attributes. Inspect the calculated timestep with:
 
@@ -216,8 +265,10 @@ ix, iy = Nx//2, Ny//2
 solver.J[ix, iy, :,'y']
 
 # get the absolute value of the electric field
-E_abs = solver.E.get_abs() #size [Nx, Ny, Nz]
+E_abs = solver.E.get_abs() #size [Nx-1, Ny-1, Nz-1], at the cell centres
 ```
+
+The three components stored at index `(i, j, k)` of the staggered FIT grid sit at different points. Fields that carry coordinates (the solver attaches them to `E`, `H`, `J` and the material fields) are therefore averaged to the physical cell centres `(grid.tx[1:-1], grid.ty[1:-1], grid.tz[1:-1])` before the norm is taken; terminal ghost storage is excluded. A `Field` created without coordinates keeps the index-wise norm, of size `[Nx, Ny, Nz]`. Indexing with `'abs'` (e.g. `solver.E[ix, iy, :, 'abs']`) still uses the storage layout.
 
 The `inspect()` and `inspect3D()` methods allow quick visualization of field values:
 ``` python
@@ -254,6 +305,49 @@ Since `wakis` supports anisotropy, each material tensor stores $x$, $y$, and $z$
 ```{tip}
 Material tensors and electromagnetic fields are `Field` objects. Use their `inspect()` method to check a 2D slice before running the simulation.
 ```
+
+### Field coordinates and inspection
+
+```{note}
+**Added in v0.9.0:** physical sample coordinates and coordinate-aware Field inspection.
+```
+
+The **primal grid** uses `grid.x`, `grid.y`, `grid.z`; the **dual (tilde) grid** uses `grid.tx`, `grid.ty`, `grid.tz`. Dual arrays include the domain endpoints, so field coordinates use their interior entries (`[1:-1]`).
+
+The grid provides component-specific axes in metres:
+
+- **`grid.primal_coords`:** E, J, inverse permittivity, conductivity, and primal masks.
+- **`grid.dual_coords`:** H, inverse permeability, and dual masks.
+
+Each dictionary maps `"x"`, `"y"`, or `"z"` to an `(x, y, z)` tuple of one-dimensional arrays. Axes are shared by reference and rebuilt on HDF5 load. Interior dual axes omit inactive terminal storage planes. Solver fields, including TF/SF fields, receive the matching coordinates automatically; arithmetic preserves the left operand's metadata.
+
+For a standalone Field, pass `coordinates=grid.primal_coords` or `coordinates=grid.dual_coords`.
+
+**`inspect()` and `inspect3D()`** use physical coordinates when available and hide inactive terminal storage. Without coordinates, they use indices or the supplied grid geometry.
+
+- **2D orientation:** the first letter of `plane` is horizontal and the second is vertical. For example, `"XY"` and `"YX"` give different orientations. Physical `position` selects the nearest sample in Matplotlib.
+- **3D components:** use an individual component or `field="all"` for separate panels. PyVista clipping uses physical positions when coordinates or grid geometry are available.
+- **STL overlays:** pass `grid` to PyVista. `inspect()` draws slice outlines; `inspect3D()` draws surfaces in `grid.stl_colors` with silhouettes. Set `stl_opacity` (default `0.2`) for surface transparency.
+- **Matplotlib:** supports nonuniform 2D coordinates and 3D voxels, without STL overlays. Use PyVista for large 3D meshes.
+
+**STL mask plots** select one component and either grid:
+
+```python
+# Occupied voxels with the matching STL overlay and a clipping box.
+grid.plot_stl_mask("pipe", component="x", grid_type="primal", add_stl=True)
+
+# A flat 2D mask plane with a physical-position slider and STL outline.
+grid.plot_stl_mask_slice("pipe", component="z", grid_type="dual", plane="XZ")
+```
+
+Both default to `component="x"` and `grid_type="primal"`. The 3D plot starts with all occupied voxels visible; resize or move its axis-aligned box to retain voxels whose centres are inside. Display voxels surround the component samples and end at the domain boundaries. **Use the slice plot for large grids:** it builds only one 2D plane; the 3D plot extracts all occupied voxels. Neither changes the stored masks or `grid.grid` data.
+
+The old `plot_stl_mask(clip_plane=...)` option raises `NotImplementedError`.
+Remove that argument to use interactive box clipping, or use
+`plot_stl_mask_slice()` for a 2D view.
+
+**Magnitude plots remain approximate:** `field="abs"` uses the existing index-wise norm on the x-component display axes. Interpolation to common locations is tracked in [issue #116](https://github.com/ImpedanCEI/Wakis/issues/116).
+
 ### Running a simulation
 
 With an initial field or a source, advance the simulation one timestep at a time with `solver.one_step()`:
@@ -288,10 +382,15 @@ Sources in `wakis` can be:
 
 The sources can modify components of the $E$ and $H$ fields or the current $J$. Each source updates the solver once per timestep.
 
+All waveform sources use hard injection by default, assigning their evaluated values to the selected components. Pass `injection="soft"` to add the values to the existing fields instead. The `Beam` source uses its own moving-current and TF/SF injection path:
+
+- **Injection planes:** use straight vacuum pipe cross-sections at both ends when using CPML.
+- **Injection cutoff:** incident fields remain active until the bunch centre passes the exit plane by **8σ**, reducing offsets from truncating the Gaussian tail.
+
 To add a time-dependent source, one can simply setup a time-loop and run the routine `solver.one_step()` after the source has been applied (see [Running a simulation](#running-a-simulation) section). However, a more optimized way is to pass a `source` to the EM solver. The `source` objects available inside `sources.py` are:
 * `Beam`: a line source for $J_z$ that adds a Gaussian current traversing the domain from z- to z+. Its longitudinal size $\sigma_z$, total charge $q$, and transverse position are constructor arguments.
-* `PlaneWave`: a port source that excites a sinusoidal plane wave in the +$z$ direction by modifying $E_x$ and $H_y$ in an $xy$ plane.
-* `WavePacket`: a port source for a Gaussian wave packet travelling in +$z$, with configurable frequency or wavelength, longitudinal size, transverse size, and speed.
+* `PlaneWave`: a port source that excites a sinusoidal TM plane wave at angle `theta` from +$z$ towards +$x$ by modifying $E_x$, $E_z$, and $H_y$ in an $xy$ plane. The default `theta=0` gives propagation along +$z$.
+* `WavePacket`: a port source for a TM Gaussian wave packet travelling in the $x$-$z$ plane, with configurable angle from +$z$, frequency or wavelength, longitudinal size, transverse size, and speed.
 * `Dipole`: Updates the user-defined field and component every timestep to introduce a dipole-like sinusoidal excitation
 * `Pulse`: Injects an electromagnetic pulse at the given source point (xs, ys, zs), with the selected shape {"Harris", "Gaussian", "Rectangular"}, length, and amplitude
 * `CurrentSource`: a *soft* point, line, sheet or volume source of impressed current $J$, placed in physical coordinates and driven by a `GaussianSource`, `ContinuousSource` or `CustomSource` time profile (see below).
@@ -1126,6 +1225,19 @@ As can be deduced from the instantiation, the `wake` object contains the informa
 The `skip_cells` parameter excludes the specified number of cells at each end of the wake integration path. For example, `skip_cells=10` can avoid perturbations near the beam injection or reflections from the domain boundaries. The older `add_space` argument to `wakesolve` remains available for compatibility.
 ```
 
+The beam and test positions snap to the nearest primal x/y nodes. Longitudinal
+`Jz` and `Ez` samples lie at the midpoints of the physical z-edges. In the saved
+HDF5 file, `z` holds these midpoints and `dz` their integration lengths.
+The domain boundaries are recovered from the end midpoints and half-lengths.
+When reading this file, `WakeSolver.zf` holds the saved field positions;
+`WakeSolver.z` optionally supplies full-domain coordinates to define the beam's
+flight-time reference. Supply `z` explicitly for a field monitor covering only
+part of the longitudinal domain. `skip_cells` trims the integration path without
+changing that reference.
+`Ez` snapshots use
+`t=n*dt`; optional `Jz` snapshots use `t=(n+1/2)*dt`. Transverse wakes require
+neighboring x/y nodes around the selected test position.
+
 ### Running a wakefield simulation
 A wakefield simulation can be run using `solver.wakesolve()`. It advances the electromagnetic fields until the requested `wakelength` is reached, saves the longitudinal electric field to the wake solver's `Ez_file`, and computes wake potentials and impedances. Reset the fields if reusing the solver from the preceding examples:
 
@@ -1450,9 +1562,6 @@ ax[1].set_xlim((0, 2.0))
 To compute the power loss, we need to fill the `Impedance` class with the impedance data of the accelerator device under study:
 ```python
 Z = bihc.Impedance(f=wake30.f, Z=wake30.Z)
-
-# To load a CST file instead, use:
-# Z = bihc.Impedance(CST_file='impedance.txt')
 ```
 
 ### Power loss calculation, 1 beam case

@@ -389,9 +389,10 @@ def test_task_table_resolution_rules_quick_and_full():
                 st = dnm._build_rcled_stack(d_opt=1.00, n_bot_pairs=4, n_top_pairs=2)
                 dz_arr = np.diff(grid.z)
                 tL_z = np.zeros(grid.Nz)
-                tL_z[1:] = 0.5 * (dz_arr[:-1] + dz_arr[1:])
+                tL_z[1:-1] = 0.5 * (dz_arr[:-1] + dz_arr[1:])
                 tL_z[0] = 0.5 * dz_arr[0]
-                Z = np.broadcast_to(grid.z[:-1].reshape(1, 1, -1), (grid.Nx, grid.Ny, grid.Nz))
+                tL_z[-1] = 0.5 * dz_arr[-1]
+                Z = np.broadcast_to(grid.z.reshape(1, 1, -1), (grid.Nx, grid.Ny, grid.Nz))
                 Hz = np.broadcast_to(tL_z.reshape(1, 1, -1), (grid.Nx, grid.Ny, grid.Nz))
                 X = np.zeros_like(Z)
                 Hx = np.ones_like(Z) * 15e-9

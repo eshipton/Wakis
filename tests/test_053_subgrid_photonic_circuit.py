@@ -504,7 +504,7 @@ def test_monitors_dft_and_flux_consistency():
 
     in_port = circuit.port_map["in"]
     in_c, in_s, in_inward = circuit._port_plane_args(in_port)
-    k_mon = int(np.argmin(np.abs(circuit.grid.x[:-1] - in_c[0])))
+    k_mon = int(np.argmin(np.abs(circuit.grid.x - in_c[0])))
     src_c = in_c.copy()
     src_c[0] = circuit.grid.x[k_mon - 2 * in_inward]
 

@@ -17,14 +17,16 @@ def _box_weights(grid, solver, field, half):
     for comp in range(3):
         per_axis = []
         for d, nodes in enumerate((grid.x, grid.y, grid.z)):
-            n = [solver.Nx, solver.Ny, solver.Nz][d]
             if (field == "E") == (d == comp):  # midpoint sample
-                lo, hi = nodes[:n], nodes[1 : n + 1]
+                lo, hi = nodes[:-1], nodes[1:]
+                inside = np.clip(np.minimum(hi, half) - np.maximum(lo, -half), 0, None)
+                per_axis.append(np.append(inside / (hi - lo), 0.0))
             else:  # node sample
                 mid = (nodes[:-1] + nodes[1:]) / 2
-                lo, hi = np.concatenate([[nodes[0]], mid[: n - 1]]), mid[:n]
-            inside = np.clip(np.minimum(hi, half) - np.maximum(lo, -half), 0, None)
-            per_axis.append(inside / (hi - lo))
+                lo = np.concatenate([[nodes[0]], mid])
+                hi = np.concatenate([mid, [nodes[-1]]])
+                inside = np.clip(np.minimum(hi, half) - np.maximum(lo, -half), 0, None)
+                per_axis.append(inside / (hi - lo))
         weights.append(np.einsum("i,j,k->ijk", *per_axis).ravel(order="F"))
     return np.concatenate(weights)
 
@@ -86,7 +88,7 @@ def test_poynting_theorem_time_domain():
     N, L, sigma = 20, 0.2, 3e-4
     dx, half = L / N, 0.04
     grid = wakis.GridFIT3D(
-        -L / 2, L / 2, -L / 2, L / 2, -L / 2, L / 2, N, N, N, verbose=0
+        -L / 2, L / 2, -L / 2, L / 2, -L / 2, L / 2, N + 1, N + 1, N + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid, bc_low=["pec"] * 3, bc_high=["pec"] * 3, bg=[1.0, 1.0, sigma], verbose=0
@@ -141,7 +143,7 @@ def test_lossy_medium_attenuation(use_gpu):
     """
     dz, sigma = 5e-3, 0.0278
     grid = wakis.GridFIT3D(
-        -0.01, 0.01, -0.01, 0.01, -0.3, 0.9, 2, 2, int(1.2 / dz), verbose=0
+        -0.01, 0.01, -0.01, 0.01, -0.3, 0.9, 3, 3, int(1.2 / dz) + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,

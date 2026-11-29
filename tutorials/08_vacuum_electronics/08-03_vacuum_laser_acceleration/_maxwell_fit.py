@@ -391,7 +391,7 @@ def _run_focus_and_planewave_pair(
         src_sheet = np.zeros_like(x_s2, dtype=float)
         for w_k, om_k, env_k in zip(weights_om, omegas, env_tones):
             src_sheet += w_k * np.real(env_k * np.exp(-1j * om_k * t_h))
-        solver.J[:, :, iz_src, "x"] = j_scale * ramp * src_sheet
+        solver.J[:-1, :-1, iz_src, "x"] = j_scale * ramp * src_sheet
         solver.one_step()
 
         t_e = (n + 1) * dt
@@ -913,7 +913,7 @@ def run_task_part_b_weak_dipole(quick: bool = False) -> dict:
         ramp = 0.5 * (1.0 - np.cos(np.pi * min(t_h / tau_turn, 1.0)))
         # Drive with -sin(omega_0 t_h) so waist E_x(0, t) ~ E_0 sin(omega_0 t), matching Dipole sin(omega_0 t + phase)
         e_src_t = ramp * np.imag(env_src * np.exp(1j * omega0 * t_h))
-        solver.J[:, :, iz_src, "x"] = j_scale * e_src_t
+        solver.J[:-1, :-1, iz_src, "x"] = j_scale * e_src_t
         solver.one_step()
         t_e = (n + 1) * dt
         if n >= n_steps - n_cycle:
@@ -2000,10 +2000,10 @@ def _run_3d_fit_radial_cavity_point(
     mask_ey_pec = (xx_ey**2 + yy_ey**2) >= (float(a_m) ** 2)
 
     for iz_scr in (iz_minus, iz_plus):
-        ex_slice = solver.ieps[:, :, iz_scr, "x"]
-        ey_slice = solver.ieps[:, :, iz_scr, "y"]
-        solver.ieps[:, :, iz_scr, "x"] = np.where(mask_ex_pec, 0.0, ex_slice)
-        solver.ieps[:, :, iz_scr, "y"] = np.where(mask_ey_pec, 0.0, ey_slice)
+        ex_slice = solver.ieps[:-1, :-1, iz_scr, "x"]
+        ey_slice = solver.ieps[:-1, :-1, iz_scr, "y"]
+        solver.ieps[:-1, :-1, iz_scr, "x"] = np.where(mask_ex_pec, 0.0, ex_slice)
+        solver.ieps[:-1, :-1, iz_scr, "y"] = np.where(mask_ey_pec, 0.0, ey_slice)
     solver.update_tensors()
 
     t_transit = float(z_plus_act - z_minus_act) / c_light
@@ -2064,8 +2064,8 @@ def _run_3d_fit_radial_cavity_point(
         t_h = (n + 0.5) * dt
         ramp = 0.5 * (1.0 - np.cos(np.pi * min(t_h / tau_turn, 1.0)))
         ph_t = np.exp(-1j * omega0 * t_h)
-        solver.J[:, :, iz_src, "x"] = j_scale * ramp * np.real(env_ex * ph_t)
-        solver.J[:, :, iz_src, "y"] = j_scale * ramp * np.real(env_ey * ph_t)
+        solver.J[:-1, :-1, iz_src, "x"] = j_scale * ramp * np.real(env_ex * ph_t)
+        solver.J[:-1, :-1, iz_src, "y"] = j_scale * ramp * np.real(env_ey * ph_t)
         solver.one_step()
         t_e = (n + 1) * dt
         if n >= n_steps - n_cycle:
@@ -2222,8 +2222,8 @@ def run_task_part_c_cavity_aperture(quick: bool = False) -> dict:
         t_h = (n + 0.5) * dt_s
         ramp = 0.5 * (1.0 - np.cos(np.pi * min(t_h / tau_turn, 1.0)))
         ph_t = np.exp(-1j * omega0 * t_h)
-        solver_s.J[:, :, iz0_s, "x"] = j_scale * ramp * np.real(env_ex_s * ph_t)
-        solver_s.J[:, :, iz0_s, "y"] = j_scale * ramp * np.real(env_ey_s * ph_t)
+        solver_s.J[:-1, :-1, iz0_s, "x"] = j_scale * ramp * np.real(env_ex_s * ph_t)
+        solver_s.J[:-1, :-1, iz0_s, "y"] = j_scale * ramp * np.real(env_ey_s * ph_t)
         solver_s.one_step()
         t_e = (n + 1) * dt_s
         if n >= n_steps_s - n_cycle_s:

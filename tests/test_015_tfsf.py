@@ -1,49 +1,107 @@
-"""TF/SF boundary and beam regressions, including optional MPI comparisons.
+"""Test beam-driven TF/SF boundary setup, field updates, and MPI propagation.
 
-Run this file normally for serial tests, or with mpiexec -n 2 or -n 3 for MPI.
-Add --debug-plots to show the gathered Ez field and rank bounds.
+Serial tests cover boundary offsets, field physics, and precision. The MPI test
+checks propagation through the lossy STL geometry used by test 007. Run with
+``--debug-plots`` to display the gathered field and rank bounds.
 """
 
 import numpy as np
 import pytest
 import pyvista as pv
-from scipy.constants import c
+from scipy.constants import c, epsilon_0
 
-from wakis import GridFIT3D, SolverFIT3D
+from wakis import GridFIT3D, SolverFIT3D, WakeSolver
 from wakis.sources import Beam
+from wakis.sources.beam import Z0
 
 
-@pytest.mark.parametrize(
-    "low_z, high_z, source_type, expected_start, expected_stop",
-    # 24 cells: the high wall is the boundary node z = 1 (index 24); the stop
-    # plane sits 1 (+ n_pml) cells inside it
-    [
-        ("pec", "pec", "tfsf", 1, 23),
-        ("pec", "pml", "direct", 1, 20),
-        ("pml", "pec", "direct", 4, 23),
-    ],
-)
-def test_serial_tfsf_injection_and_lifecycle(
-    low_z, high_z, source_type, expected_start, expected_stop
+def _make_serial_solver(
+    low_z="pec", high_z="pec", source_type="tfsf", dtype=np.float64
 ):
-    """Exercise non-CPML signs, face offsets, and a complete PEC beam passage."""
-    grid = GridFIT3D(-0.3, 0.3, -0.3, 0.3, 0, 1, 6, 6, 24, verbose=0)
-    solver = SolverFIT3D(
-        grid,
+    """Create the small serial solver used by focused TF/SF tests."""
+    grid = GridFIT3D(
+        xmin=-0.3,
+        xmax=0.3,
+        ymin=-0.3,
+        ymax=0.3,
+        zmin=0,
+        zmax=1,
+        Nx=6,
+        Ny=6,
+        Nz=24,
+        verbose=0,
+    )
+    return SolverFIT3D(
+        grid=grid,
         bc_low=["pec", "pec", low_z],
         bc_high=["pec", "pec", high_z],
         source_type=source_type,
         n_pml=3,
+        dtype=dtype,
         verbose=0,
     )
+
+
+@pytest.mark.parametrize(
+    "low_z, high_z, source_type, expected_start, expected_stop",
+    [
+        ("pec", "pec", "tfsf", 1, 22),
+        ("pec", "pml", "direct", 1, 19),
+        ("pml", "pec", "direct", 4, 22),
+        ("cpml", "cpml", "direct", 4, 19),
+    ],
+)
+def test_serial_tfsf_boundary_configuration(
+    low_z, high_z, source_type, expected_start, expected_stop
+):
+    """Check TF/SF selection and injection-plane offsets at each boundary."""
+    solver = _make_serial_solver(
+        low_z=low_z,
+        high_z=high_z,
+        source_type=source_type,
+    )
+
+    # Solver setup selects TF/SF automatically when the boundary requires it.
     assert solver.source_type == "tfsf"
-    assert solver.logger.solver["source_type"] == "tfsf"
+
+    # Updating the source locates its injection planes for this boundary setup.
     beam = Beam(sigmaz=0.04, ti=0.0)
     beam.update(solver, 0.0)
     assert (beam.j_start, beam.j_stop) == (expected_start, expected_stop)
     assert beam.high_plane == solver.z[expected_stop]
 
-    # Initially E and H are zero, so the first H update isolates the TF/SF correction.
+    # Confirm that injection produces a valid first solver update.
+    solver.one_step()
+    assert np.isfinite(solver.E.toarray()).all()
+    assert np.any(solver.J.toarray())
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_serial_tfsf_field_update_preserves_precision(dtype):
+    """Check TF/SF field physics in both supported solver precisions."""
+    solver = _make_serial_solver(dtype=dtype)
+    beam = Beam(sigmaz=0.04, ti=0.0)
+    beam.update(solver, 0.0)
+
+    # The injected fields and corrections must use the solver's selected precision.
+    assert solver.E_trans.toarray().dtype == dtype
+    assert solver.H_trans.toarray().dtype == dtype
+    for operator_name in ("tf_dxz", "tf_dyz", "tf_dtxz", "tf_dtyz"):
+        assert getattr(solver, operator_name).dtype == dtype
+
+    # The public slice method returns E and H in the solver precision.
+    injected_fields = beam.get_injected_2D_slice(
+        solver, solver.z[beam.j_start], 0.0, side="low"
+    )
+    assert all(field.dtype == dtype for field in injected_fields)
+    electric_x, electric_y, magnetic_x, magnetic_y = injected_fields
+    # Templates divide by impedance before scaling by the beam current, while
+    # these checks scale first; allow a few float32 rounding steps.
+    field_tol = dict(rtol=5e-7) if dtype == np.float32 else {}
+    np.testing.assert_allclose(magnetic_x, -electric_y / Z0, **field_tol)
+    np.testing.assert_allclose(magnetic_y, electric_x / Z0, **field_tol)
+
+    # With zero initial fields, the first H update isolates the TF/SF correction.
     expected_hx = (
         -solver.dt * solver.imu.field_x * (solver.tf_dxz * solver.E_trans.field_y)
     )
@@ -52,9 +110,12 @@ def test_serial_tfsf_injection_and_lifecycle(
     )
     assert np.any(expected_hx) or np.any(expected_hy)
     solver.one_step()
-    np.testing.assert_allclose(solver.H.field_x, expected_hx)
-    np.testing.assert_allclose(solver.H.field_y, expected_hy)
+    assert solver.E.toarray().dtype == dtype
+    assert solver.H.toarray().dtype == dtype
+    np.testing.assert_allclose(solver.H.field_x, expected_hx, **field_tol)
+    np.testing.assert_allclose(solver.H.field_y, expected_hy, **field_tol)
 
+    # The corresponding E update combines the regular curl/current terms and TF/SF.
     base_e = solver.dt * (
         solver.itDaiDepsDstC * solver.H.toarray()
         - solver.ieps.toarray() * solver.J.toarray()
@@ -65,10 +126,17 @@ def test_serial_tfsf_injection_and_lifecycle(
     expected_ey = base_e[solver.N : 2 * solver.N] + solver.dt * solver.ieps.field_y * (
         solver.tf_dtyz * solver.H_trans.field_x
     )
-    np.testing.assert_allclose(solver.E.field_x, expected_ex)
-    np.testing.assert_allclose(solver.E.field_y, expected_ey)
+    np.testing.assert_allclose(solver.E.field_x, expected_ex, **field_tol)
+    np.testing.assert_allclose(solver.E.field_y, expected_ey, **field_tol)
 
-    # Continue until the beam tail leaves the high interface and injection is removed.
+
+def test_serial_tfsf_injection_lifecycle():
+    """Remove temporary TF/SF state after the beam crosses the domain."""
+    solver = _make_serial_solver()
+    beam = Beam(sigmaz=0.04, ti=0.0)
+    beam.update(solver, 0.0)
+
+    # Continue until the beam tail passes the high plane and injection completes.
     assert not solver.injection_done
     for n in range(1, 600):
         beam.update(solver, n * solver.dt)
@@ -76,8 +144,7 @@ def test_serial_tfsf_injection_and_lifecycle(
         if solver.injection_done:
             break
     assert solver.injection_done
-    assert not hasattr(solver, "E_trans")
-    assert not hasattr(solver, "tf_dxz")
+    # The public solver fields remain finite during subsequent regular updates.
     for step in range(n + 1, n + 6):
         beam.update(solver, step * solver.dt)
         solver.one_step()
@@ -85,34 +152,116 @@ def test_serial_tfsf_injection_and_lifecycle(
     assert np.any(solver.E.toarray())
 
 
-def test_serial_cpml_tfsf_injection():
-    """Confirm CPML selects TF/SF and uses the two physical z-face offsets."""
-    grid = GridFIT3D(-0.3, 0.3, -0.3, 0.3, 0, 1, 6, 6, 24, verbose=0)
-    solver = SolverFIT3D(
-        grid,
-        bc_low=["pec", "pec", "cpml"],
-        bc_high=["pec", "pec", "cpml"],
-        source_type="direct",
-        n_pml=3,
+@pytest.fixture(params=["legacy", "voxelize_rectilinear"])
+def straight_pipe_grid(tmp_path, request):
+    """Circular vacuum pipe extending beyond both longitudinal boundaries."""
+    path = tmp_path / "pipe.stl"
+    pv.Cylinder(
+        center=(0, 0, 0.4),
+        direction=(0, 0, 1),
+        radius=0.045,
+        height=1.0,
+        resolution=128,
+    ).triangulate().save(path)
+    return GridFIT3D(
+        -0.06,
+        0.06,
+        -0.06,
+        0.06,
+        0,
+        0.8,
+        13,
+        13,
+        81,
+        stl_solids={"pipe": str(path)},
+        stl_materials={"pipe": "vacuum"},
+        stl_method=request.param,
         verbose=0,
     )
-    beam = Beam(sigmaz=0.04, ti=0.0)
-    beam.update(solver, 0.0)
-    assert solver.source_type == solver.logger.solver["source_type"] == "tfsf"
-    assert (beam.j_start, beam.j_stop) == (4, 20)
-    assert beam.high_plane == solver.z[20]
-    solver.one_step()
-    assert np.isfinite(solver.E.toarray()).all()
-    assert np.any(solver.J.toarray())
+
+
+@pytest.mark.parametrize(
+    "source_type,boundary",
+    [("direct", "pec"), ("tfsf", "pec"), ("direct", "cpml")],
+)
+def test_tfsf_material_scope(straight_pipe_grid, source_type, boundary):
+    """Only TF/SF adds PEC constraints; CPML selects TF/SF automatically."""
+    grid = straight_pipe_grid
+    sampled_mask = grid.primal_masks["pipe"].array.copy()
+    solver = SolverFIT3D(
+        grid,
+        use_stl=True,
+        bg="pec",
+        source_type=source_type,
+        bc_low=["pec", "pec", boundary],
+        bc_high=["pec", "pec", boundary],
+        n_pml=6,
+        verbose=0,
+    )
+    np.testing.assert_array_equal(grid.primal_masks["pipe"].array, sampled_mask)
+    if solver.source_type == "direct":
+        np.testing.assert_array_equal(solver.ieps.array, sampled_mask / epsilon_0)
+    else:
+        assert np.all(solver.ieps.array[~sampled_mask] == 0)
+        assert np.count_nonzero(solver.ieps.array) < np.count_nonzero(sampled_mask)
+        for component in "xy":
+            np.testing.assert_array_equal(
+                solver.ieps.to_matrix(component),
+                grid.primal_masks["pipe"].to_matrix(component) / epsilon_0,
+            )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_straight_pipe_wake(tmp_path, straight_pipe_grid, dtype):
+    """A relativistic off-axis beam has no geometric wake in a straight PEC pipe.
+
+    Curved STL walls exercise component-dependent PEC sampling. On this coarse
+    mesh dispersion leaves an oscillatory transient, but the integrated wake
+    must not acquire a wall-charge or injection-cutoff DC contribution.
+    """
+    grid = straight_pipe_grid
+    wake = WakeSolver(
+        q=1e-9,
+        sigmaz=0.03,
+        xsource=0.02,
+        xtest=0.0,
+        skip_cells=9,
+        save=False,
+        verbose=0,
+        results_folder=str(tmp_path),
+        Ez_file=str(tmp_path / "Ez.h5"),
+    )
+    solver = SolverFIT3D(
+        grid,
+        wake,
+        use_stl=True,
+        bg="pec",
+        bc_low=["pec", "pec", "cpml"],
+        bc_high=["pec", "pec", "cpml"],
+        n_pml=6,
+        cfln=0.5,
+        dtype=dtype,
+        verbose=0,
+    )
+    solver.wakesolve(wakelength=1.5)
+    # The ideal value is zero. Float64 leaves about 1 mΩ from the finite wake
+    # record/dispersion; float32 leaves about 50 mΩ after repeated field updates
+    # and wake integration. Both must stay far below the spurious ~120 Ω
+    # obtained with inconsistent PEC masks on this same pipe.
+    dc_tolerance = 0.1 if dtype == np.float32 else 0.005
+    assert abs(wake.Zx[0]) < dc_tolerance
+    assert abs(wake.Zy[0]) < dc_tolerance
 
 
 def test_tfsf_matches_serial_across_mpi_boundary():
     MPI = pytest.importorskip("mpi4py.MPI")
     comm = MPI.COMM_WORLD
-    if comm.Get_size() != 2:
-        pytest.skip("requires exactly two MPI ranks")
+    if comm.Get_size() not in (2, 3):
+        pytest.skip("run with two or three MPI ranks")
 
-    bounds = (-1.0, 1.0, -1.0, 1.0, 0.0, 1.0, 6, 6, 40)
+    # With three ranks the middle rank has no CPML face and steps with
+    # `_mpi_one_step`; its ghost exchanges must match those of the CPML ranks.
+    bounds = (-1.0, 1.0, -1.0, 1.0, 0.0, 1.0, 6, 6, 42)
     solver_kw = dict(
         bc_low=["pec", "pec", "cpml"],
         bc_high=["pec", "pec", "cpml"],
@@ -132,6 +281,7 @@ def test_tfsf_matches_serial_across_mpi_boundary():
         solver.one_step()
 
     mpi_ez = solver.mpi_gather("Ez", x=3, y=3)
+    mpi_e = solver.mpi_gather_asField("E")
     if comm.Get_rank() == 0:
         serial_grid = GridFIT3D(*bounds, verbose=0)
         serial_solver = SolverFIT3D(serial_grid, **solver_kw)
@@ -141,6 +291,9 @@ def test_tfsf_matches_serial_across_mpi_boundary():
             serial_solver.one_step()
         np.testing.assert_allclose(
             mpi_ez, serial_solver.E[3, 3, :, "z"], rtol=1e-8, atol=1e-9
+        )
+        np.testing.assert_allclose(
+            mpi_e.toarray(), serial_solver.E.toarray(), rtol=1e-8, atol=1e-9
         )
 
 
@@ -161,7 +314,7 @@ def test_007_geometry_with_tfsf_across_mpi_boundaries(request):
     grid_kw = dict(
         stl_solids=solids,
         stl_materials=materials,
-        stl_method="implicit_distance",
+        stl_method="voxelize_rectilinear",
         verbose=0,
     )
     solver_kw = dict(
@@ -180,6 +333,7 @@ def test_007_geometry_with_tfsf_across_mpi_boundaries(request):
     mpi_solver = SolverFIT3D(mpi_grid, use_mpi=True, **solver_kw)
     mpi_beam = Beam(**beam_kw)
 
+    # Propagate the beam and verify the source reaches each non-final rank boundary.
     for n in range(400):
         mpi_beam.update(mpi_solver, n * mpi_solver.dt)
         if n == 0 and comm.Get_rank() < comm.Get_size() - 1:
@@ -187,6 +341,7 @@ def test_007_geometry_with_tfsf_across_mpi_boundaries(request):
             assert mpi_solver.J[mpi_beam.ixs, mpi_beam.iys, mpi_solver.Nz - 2, "z"] != 0
         mpi_solver.one_step()
 
+    # Gather a probe line for comparison with a serial run on rank zero.
     mpi_ez = mpi_solver.mpi_gather("Ez", x=x_probe, y=y_probe)
     if request.config.getoption("--debug-plots"):
         # plot2D gathers on every rank; only rank 0 receives figure handles.
@@ -221,6 +376,168 @@ def test_007_geometry_with_tfsf_across_mpi_boundaries(request):
         for n in range(400):
             serial_beam.update(serial_solver, n * serial_solver.dt)
             serial_solver.one_step()
+        # Check that decomposition leaves the sampled physical field unchanged.
         np.testing.assert_allclose(
             mpi_ez, serial_solver.E[x_probe, y_probe, :, "z"], rtol=5e-3, atol=1e-3
         )
+
+
+def test_mpi_wake_output(tmp_path):
+    """Gather physical Ez edges and reproduce serial wake integration."""
+    import h5py
+
+    from wakis import WakeSolver
+
+    MPI = pytest.importorskip("mpi4py.MPI")
+    comm = MPI.COMM_WORLD
+    if comm.Get_size() not in (2, 3):
+        pytest.skip("run with two or three MPI ranks")
+    folder = comm.bcast(str(tmp_path) if comm.Get_rank() == 0 else None, root=0)
+    bounds = (-0.04, 0.04, -0.04, 0.04, -0.04, 0.08, 6, 6, 24)
+    options = dict(
+        bc_low=["pec", "pec", "cpml"],
+        bc_high=["pec", "pec", "cpml"],
+        n_pml=2,
+        verbose=0,
+    )
+    wake_options = dict(
+        q=1e-12,
+        sigmaz=0.01,
+        ti=0.01 / c,
+        skip_cells=2,
+        results_folder=folder,
+        save=False,
+        verbose=0,
+    )
+    wake = WakeSolver(Ez_file=folder + "/mpi.h5", **wake_options)
+    grid = GridFIT3D(*bounds, use_mpi=True, verbose=0)
+    solver = SolverFIT3D(grid, wake, use_mpi=True, **options)
+    solver.wakesolve(wakelength=0.03)
+
+    if comm.Get_rank() == 0:
+        serial_wake = WakeSolver(Ez_file=folder + "/serial.h5", **wake_options)
+        serial_grid = GridFIT3D(*bounds, verbose=0)
+        serial_solver = SolverFIT3D(serial_grid, serial_wake, **options)
+        serial_solver.wakesolve(wakelength=0.03)
+        with (
+            h5py.File(wake.Ez_file) as mpi_hf,
+            h5py.File(serial_wake.Ez_file) as serial_hf,
+        ):
+            for key in ("x", "y", "z", "dz", "t"):
+                np.testing.assert_allclose(mpi_hf[key][()], serial_hf[key][()])
+            for key in mpi_hf:
+                if key.startswith("#"):
+                    np.testing.assert_allclose(
+                        mpi_hf[key][()], serial_hf[key][()], rtol=1e-8, atol=1e-9
+                    )
+        np.testing.assert_allclose(wake.s, serial_wake.s)
+        np.testing.assert_allclose(wake.WP, serial_wake.WP, rtol=1e-8, atol=1e-12)
+
+
+@pytest.mark.parametrize("method", ["legacy", "voxelize_rectilinear"])
+@pytest.mark.parametrize(
+    "geometry,gap_cells,gap_eps_r,source_type",
+    [
+        pytest.param("block", 1.5, 1.0, "direct", id="block-direct"),
+        pytest.param("block", 1.5, 1.0, "tfsf", id="block-tfsf"),
+        pytest.param("axial", 0.5, 1.0, "tfsf", id="axial-half-vacuum"),
+        pytest.param("axial", 1.5, 1.0, "tfsf", id="axial-wide-vacuum"),
+        pytest.param("axial", 0.5, 4.0, "tfsf", id="axial-half-dielectric"),
+        pytest.param("axial", 1.5, 4.0, "tfsf", id="axial-wide-dielectric"),
+    ],
+)
+def test_narrow_gap_keeps_conductors_separate(
+    tmp_path, method, geometry, gap_cells, gap_eps_r, source_type
+):
+    """Preserve sampled insulation around a block or between axial PEC slabs.
+
+    The block is enclosed by a vacuum shell inside a PEC background. The axial
+    slabs have an independent PEC rod beside their vacuum/dielectric gap, so
+    dilating only the longitudinal mask would incorrectly bridge them.
+    """
+    dx = 1e-3
+    if geometry == "block":
+        box_half = 4.25 * dx
+        block_half = box_half - gap_cells * dx
+        bounds = {
+            "box": (-box_half, box_half) * 3,
+            "block": (-block_half, block_half) * 3,
+        }
+        materials = {"box": "vacuum", "block": "pec"}
+        background = "pec"
+        axis = np.arange(-8, 9) * dx
+        z = np.arange(-20, 21) * dx
+        boundary_z = "cpml" if source_type == "tfsf" else "pec"
+    else:
+        centre = 0.5 * dx
+        half_gap = 0.5 * gap_cells * dx
+        bounds = {
+            "upstream": (
+                -0.25 * dx,
+                0.25 * dx,
+                -20 * dx,
+                20 * dx,
+                -20 * dx,
+                centre - half_gap,
+            ),
+            "downstream": (
+                -0.25 * dx,
+                0.25 * dx,
+                -20 * dx,
+                20 * dx,
+                centre + half_gap,
+                20 * dx,
+            ),
+            "rod": (0.75 * dx, 1.25 * dx, -20 * dx, 20 * dx, -20 * dx, 20 * dx),
+        }
+        materials = {name: "pec" for name in bounds}
+        background = [gap_eps_r, 1.0, 0.0]
+        axis = np.arange(-4, 5) * dx
+        z = np.arange(-8, 10) * dx
+        boundary_z = "pec"
+    solids = {}
+    for name, solid_bounds in bounds.items():
+        path = tmp_path / f"{name}.stl"
+        pv.Box(bounds=solid_bounds).triangulate().save(path)
+        solids[name] = str(path)
+    grid = GridFIT3D(
+        x=axis,
+        y=axis,
+        z=z,
+        stl_method=method,
+        verbose=0,
+        stl_solids=solids,
+        stl_materials=materials,
+    )
+    solver = SolverFIT3D(
+        grid,
+        use_stl=True,
+        bg=background,
+        source_type=source_type,
+        n_pml=4,
+        bc_low=["pec", "pec", boundary_z],
+        bc_high=["pec", "pec", boundary_z],
+        verbose=0,
+    )
+    if geometry == "block":
+        # A closed shell of vacuum edges separates every sampled block node
+        # from the PEC background, without needing a connectivity graph.
+        axes = (axis, axis, z)
+        shell_half = np.ceil(block_half / dx) * dx
+        for direction, component in enumerate("xyz"):
+            indices = [np.flatnonzero(np.abs(nodes) <= shell_half) for nodes in axes]
+            midpoints = (axes[direction][:-1] + axes[direction][1:]) / 2
+            for sign in (-1, 1):
+                edge = np.argmin(np.abs(midpoints - sign * (shell_half + dx / 2)))
+                indices[direction] = np.array([edge])
+                gap = solver.ieps.to_matrix(component)[np.ix_(*indices)]
+                np.testing.assert_allclose(gap, 1 / epsilon_0)
+    else:
+        sampled_pec = np.logical_or.reduce(
+            [grid.primal_masks[name].array for name in solids]
+        )
+        # All sampled dielectric/vacuum edges, including the axial gap, remain.
+        np.testing.assert_array_equal(
+            solver.ieps.array, (~sampled_pec) / (gap_eps_r * epsilon_0)
+        )
+        assert solver.ieps[4, 4, 8, "z"] > 0

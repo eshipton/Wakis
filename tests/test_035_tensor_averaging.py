@@ -102,7 +102,7 @@ def _rod_solver(n, conformal, use_gpu=False):
         height=20 * h, resolution=2880,
     ).triangulate()  # fmt: skip
     grid = wakis.GridFIT3D(
-        -ROD_R, ROD_R, -ROD_R, ROD_R, -h / 2, h / 2, n, n, 1,
+        -ROD_R, ROD_R, -ROD_R, ROD_R, -h / 2, h / 2, n + 1, n + 1, 2,
         stl_solids={"rod": rod},
         stl_materials={"rod": [ROD_EPS, 1.0, 0.0]},
         conformal=conformal,
@@ -172,6 +172,11 @@ def test_rod_tm_unchanged(use_gpu):
         out.append((f[0], np.array(probe.values)))
     assert np.array_equal(out[0][1], out[1][1])
     assert abs(out[1][0] / f0 - 1) < 1e-4
+    # Periodic z axis (Nz=2 nodes, 1 cell) wraps node Nz-1 to active node 0
+    op = solver.tensor_operator
+    idx_wrapped, wrapped = op._wrap(np.array([solver.Nz - 1]), 2)
+    assert idx_wrapped[0] == 0 and bool(wrapped[0])
+    assert (solver.Nz - 1) % solver.Nz != 0
 
 
 # ------------------------------------- 3D dielectric sphere in a PEC sphere
@@ -222,7 +227,7 @@ def _sphere_error(n, conformal, use_gpu):
         )
 
     grid = wakis.GridFIT3D(
-        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], n + 4, n + 4, n + 4,
+        lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], n + 5, n + 5, n + 5,
         stl_solids={"cavity": sphere(SPH_B), "core": sphere(SPH_A)},
         stl_materials={"cavity": "vacuum", "core": [SPH_EPS, 1.0, 0.0]},
         conformal=conformal,
@@ -268,7 +273,7 @@ def test_sphere_tm_mode(use_gpu):
 def _mixed_solver(bc, use_gpu=False):
     """Dielectric ball and oblique rod (tensor), a PEC ball and a sheet."""
     grid = wakis.GridFIT3D(
-        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 14, 12, 12,
+        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 15, 13, 13,
         stl_solids={
             "ball": pv.Sphere(radius=0.043, center=(0.021, -0.013, 0.008)),
             "rod": pv.Cylinder(
@@ -353,7 +358,7 @@ def _design_solver(bc, use_gpu=False):
     h = DES_L / DES_N
     grid = wakis.GridFIT3D(
         -DES_L / 2, DES_L / 2, -DES_L / 2, DES_L / 2, -h / 2, h / 2,
-        DES_N, DES_N, 1, verbose=0,
+        DES_N + 1, DES_N + 1, 2, verbose=0,
     )  # fmt: skip
     return wakis.SolverFIT3D(
         grid, bc_low=[bc, bc, "periodic"], bc_high=[bc, bc, "periodic"],

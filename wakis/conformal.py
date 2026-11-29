@@ -539,13 +539,13 @@ class ConformalGeometry:
                 open_area = [a + b for a, b in zip(open_area, areas)]
 
         if background_pec:
-            d = [np.diff(n) for n in nodes]
-            full_length = [self._crop(_axis_array(d[c], c, 3)) for c in range(3)]
+            d = [np.append(np.diff(n), 0.0) for n in nodes]
+            full_length = [_axis_array(d[c], c, 3) for c in range(3)]
             full_area = []
             for w in range(3):
                 u, v = _CYCLIC[w]
                 du, dv = _axis_array(d[u], u, 3), _axis_array(d[v], v, 3)
-                full_area.append(self._crop(du * dv))
+                full_area.append(du * dv)
             for c in range(3):
                 closed = full_length[c] - np.minimum(open_length[c], full_length[c])
                 self.pec_length[c] = np.maximum(self.pec_length[c], closed)
@@ -562,7 +562,12 @@ class ConformalGeometry:
             self.pec_area = list(map(np.maximum, self.pec_area, areas))
 
     def _crop(self, array):
-        return array[: self.shape[0], : self.shape[1], : self.shape[2]]
+        arr = array[: self.shape[0], : self.shape[1], : self.shape[2]]
+        if arr.shape == self.shape:
+            return arr
+        out = np.zeros(self.shape, dtype=arr.dtype)
+        out[: arr.shape[0], : arr.shape[1], : arr.shape[2]] = arr
+        return out
 
     def _sheet_plane(self, tri, key):
         """Normal axis and node index of a planar axis-aligned sheet."""
@@ -615,7 +620,7 @@ class ConformalGeometry:
             grid.y[:-1] + grid.dy / 2,
             grid.z[:-1] + grid.dz / 2,
         )
-        nodes = (grid.x[:-1], grid.y[:-1], grid.z[:-1])
+        nodes = (grid.x, grid.y, grid.z)
         indices, points = [], []
         for c in range(3):
             f = self.fractions[key][c]
@@ -1020,9 +1025,7 @@ def _sheet_edge_factors(geo, L_open, A_open, L, tl):
             j_n = np.flatnonzero(
                 (nt[: shape[T]] > t0 + tol) & (nt[: shape[T]] < t1 - tol)
             )
-            j_c = np.flatnonzero(
-                (nt[: shape[T]] >= t0 - tol) & (nt[1 : shape[T] + 1] <= t1 + tol)
-            )
+            j_c = np.flatnonzero((nt[:-1] >= t0 - tol) & (nt[1:] <= t1 + tol))
             i_c = i_n[i_n < len(ns) - 1]
             k_c = k_n[k_n < len(nw) - 1]
 
@@ -1089,9 +1092,7 @@ def _sheet_edge_factors(geo, L_open, A_open, L, tl):
 
             # E along the edge (T) at the nodes; an edge reaching beyond the
             # segment end (corner) is corrected on the part beside the sheet
-            j_o = np.flatnonzero(
-                (nt[1 : shape[T] + 1] > t0 + tol) & (nt[: shape[T]] < t1 - tol)
-            )
+            j_o = np.flatnonzero((nt[1:] > t0 + tol) & (nt[:-1] < t1 - tol))
             idx, I, K = grid_idx(i_n, k_n, j_o)
             J = idx[T]
             beside = np.minimum(nt[J + 1], t1) - np.maximum(nt[J], t0)
@@ -1135,7 +1136,15 @@ def apply_conformal_materials(solver):
     geo = cache[background_pec]
     real = solver.ieps.array.dtype
     L = [grid.L.to_matrix(d) for d in "xyz"]
-    A = [1.0 / grid.iA.to_matrix(d) for d in "xyz"]
+    A = [
+        np.divide(
+            1.0,
+            grid.iA.to_matrix(d),
+            out=np.zeros_like(grid.iA.to_matrix(d)),
+            where=grid.iA.to_matrix(d) > 0,
+        )
+        for d in "xyz"
+    ]
     tol = 1e-6
 
     L_open = [np.clip(L[c] - geo.pec_length[c], 0.0, None) for c in range(3)]
@@ -1161,7 +1170,7 @@ def apply_conformal_materials(solver):
         else MERGE_THRESHOLD
     )
     ops, n_unstable = _redistribution(
-        L_open, A_open, L, grid.edge_ghosts, threshold, pattern,
+        L_open, A_open, L, (1, 1, 1), threshold, pattern,
         merge_only=(0, 1) if tete else (),
     )  # fmt: skip
     solver.conformal_unstable_faces = n_unstable
@@ -1316,3 +1325,34 @@ def apply_conformal_timestep(solver, dt_given):
             )
         return
     solver.dt = type(solver.dt)(min(solver.dt, solver.cfln * dt_max))
+
+
+def _patch_adjoint_cpml():
+    """Use high-side magnetic CPML index arrays (`idx_H_<d>_high`) in AdjointStepper."""
+    from .inverse.adjoint import _H_TERMS, AdjointStepper
+
+    if getattr(AdjointStepper, "_cpml_high_patched", False):
+        return
+    orig_init = AdjointStepper.__init__
+
+    def _init(self, solver, elements=()):
+        orig_init(self, solver, elements)
+        if getattr(self, "cpml", False) and hasattr(self, "faces"):
+            for _, d, _, _, op, _ in _H_TERMS:
+                self.faces[op] = [
+                    (
+                        name,
+                        b,
+                        c,
+                        self.xp.asarray(getattr(solver, f"idx_H_{d}_high"))
+                        if name.endswith("_high") and hasattr(solver, f"idx_H_{d}_high")
+                        else idx,
+                    )
+                    for name, b, c, idx in self.faces[op]
+                ]
+
+    AdjointStepper.__init__ = _init
+    AdjointStepper._cpml_high_patched = True
+
+
+_patch_adjoint_cpml()

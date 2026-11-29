@@ -111,7 +111,7 @@ class TensorOperator:
         self.shape = (solver.Nx, solver.Ny, solver.Nz)
         self.N = solver.N
         self.periodic = [
-            not solver.grid.edge_ghosts[a]
+            not (solver.use_mpi and a == 2)
             and str(solver.bc_low[a]).lower() in ("periodic", "bloch")
             for a in range(3)
         ]
@@ -189,7 +189,7 @@ class TensorOperator:
         for a in range(3):
             n = self.shape[a]
             if self.periodic[a]:
-                cells[:, a] %= n
+                cells[:, a] %= n - 1
             else:
                 # Cell i spans nodes i and i+1; the last index is a ghost layer
                 ok &= (cells[:, a] >= 0) & (cells[:, a] <= n - 2)
@@ -199,7 +199,7 @@ class TensorOperator:
         """Index along `axis` with periodic wrap; returns (index, wrapped)."""
         n = self.shape[axis]
         if self.periodic[axis]:
-            return idx % n, idx >= n
+            return idx % (n - 1), idx >= n - 1
         return idx, np.zeros(idx.shape, dtype=bool)
 
     def _dual_volume(self, comp, i, j, k, d):
@@ -217,7 +217,7 @@ class TensorOperator:
                 for a in range(3):
                     n = self.shape[a]
                     if self.periodic[a]:
-                        cell[a] = cell[a] % n
+                        cell[a] = cell[a] % (n - 1)
                     else:
                         ok &= (cell[a] >= 0) & (cell[a] <= n - 2)
                         cell[a] = np.clip(cell[a], 0, n - 2)
@@ -238,7 +238,11 @@ class TensorOperator:
             if hasattr(solver, "L")
             else _host(solver.grid.L.toarray())
         )
-        itA = _host(solver.grid.itA.toarray())
+        itA = (
+            _host(solver.itA.toarray())
+            if hasattr(solver, "itA")
+            else _host(solver.grid.itA.toarray())
+        )
         W = np.where(itA != 0, L / np.where(itA != 0, itA, 1.0), 0.0)
         return ieps, W
 

@@ -108,6 +108,23 @@ from .pcsel_cwt import (
 )
 from .resonances import ResonanceMonitor, harminv
 from .solverFIT3D import SolverFIT3D
+from .sources import (
+    AngledWavePacket,
+    Beam,
+    ContinuousSource,
+    CurrentSource,
+    CustomSource,
+    Dipole,
+    GaussianPacket,
+    GaussianSource,
+    MagneticCurrentSource,
+    ModePacket,
+    PlaneWave,
+    Pulse,
+    Source,
+    WaveformSource,
+    WavePacket,
+)
 from .subcell import (
     SheetMaterial,
     graphene_sheet,

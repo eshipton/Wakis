@@ -197,7 +197,9 @@ class TFSFSource:
             n = n_samples[d]
             if self._idx[d] is None:
                 self._in_node.append(np.ones(n, bool))
-                self._in_mid.append(np.ones(n, bool))
+                im = np.ones(n, bool)
+                im[-1] = False
+                self._in_mid.append(im)
                 continue
             i_lo, i_hi = self._idx[d]
             idx = np.arange(n)
@@ -315,6 +317,8 @@ class TFSFSource:
             if r == p:
                 continue
             d = 3 - r - p
+            if self._idx[d] is None:
+                continue
             s = _levi_civita(r, d, p)
             for delta, csign in ((0, -s), (1, +s)):
                 n_d = N[d] - delta
@@ -358,6 +362,8 @@ class TFSFSource:
             if R == q:
                 continue
             d = 3 - R - q
+            if self._idx[d] is None:
+                continue
             s = _levi_civita(q, d, R)
             # E_R at m couples to H_q at m (coef -s) and at m - e_d (coef +s)
             for delta, csign in ((0, -s), (1, +s)):

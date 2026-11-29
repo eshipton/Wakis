@@ -623,7 +623,7 @@ class _SnapshotRecorder:
             and len(self.frames) < self.max_frames
         )
         if self.probe_idx is not None or need_frame:
-            mat = solver.E.to_matrix(self.component)
+            mat = solver.E[:, :, :, self.component]
             if hasattr(mat, "get"):
                 mat = mat.get()
             if self.probe_idx is not None:
@@ -631,10 +631,10 @@ class _SnapshotRecorder:
                 self.port_trace_t.append(float(t))
                 self.port_trace_val.append(float(mat[ix, iy, iz]))
             if need_frame:
-                iz = solver.Nz // 2
+                iz = (solver.Nz - 1) // 2
                 s = self.stride_xy
                 self.frames.append(
-                    np.asarray(mat[::s, ::s, iz], dtype=np.float32).copy()
+                    np.asarray(mat[:-1:s, :-1:s, iz], dtype=np.float32).copy()
                 )
                 self.times.append(float(t))
         self.step += 1
@@ -872,7 +872,7 @@ class PhotonicCircuit:
             in_center, in_size, in_inward = self._port_plane_args(in_port)
             a_in = in_port.axis
             nodes_a = self.grid.x if a_in == 0 else self.grid.y
-            k_mon = int(np.argmin(np.abs(nodes_a[:-1] - in_center[a_in])))
+            k_mon = int(np.argmin(np.abs(nodes_a - in_center[a_in])))
             k_src = int(np.clip(k_mon - 2 * in_inward, 2, len(nodes_a) - 3))
             src_center = in_center.copy()
             src_center[a_in] = nodes_a[k_src]
@@ -926,9 +926,10 @@ class PhotonicCircuit:
                 )
                 trace_port = self.ports[1] if len(self.ports) > 1 else in_port
                 tp_c, _, _ = self._port_plane_args(trace_port)
-                ix = int(np.argmin(np.abs(self.grid.x[:-1] - tp_c[0])))
-                iy = int(np.argmin(np.abs(self.grid.y[:-1] - tp_c[1])))
-                snap_mon.probe_idx = (ix, iy, self.solver.Nz // 2)
+                ym = 0.5 * (self.grid.y[:-1] + self.grid.y[1:])
+                ix = int(np.argmin(np.abs(self.grid.x - tp_c[0])))
+                iy = int(np.argmin(np.abs(ym - tp_c[1])))
+                snap_mon.probe_idx = (ix, iy, (self.solver.Nz - 1) // 2)
                 monitors_list.append(snap_mon)
 
                 if self.two_d:
@@ -976,15 +977,16 @@ class PhotonicCircuit:
                 s_matrix[(p.name, in_name)] = b_out / a_inc
 
             if dft_mon is not None:
-                nx, ny = self.grid.Nx, self.grid.Ny
                 xc = 0.5 * (self.grid.x[:-1] + self.grid.x[1:])
                 yc = 0.5 * (self.grid.y[:-1] + self.grid.y[1:])
                 ex_raw, _ = dft_mon.get_field("Ex")
                 ey_raw, _ = dft_mon.get_field("Ey")
-                ex_c = ex_raw[:, :nx, :ny, 0]
-                ey_c = ey_raw[:, :nx, :ny, 0]
-                x_dft = xc[::stride].astype(np.float32)
-                y_dft = yc[::stride].astype(np.float32)
+                nx_m = min(len(xc), ex_raw.shape[1], ey_raw.shape[1])
+                ny_m = min(len(yc), ex_raw.shape[2], ey_raw.shape[2])
+                ex_c = ex_raw[:, :nx_m, :ny_m, 0]
+                ey_c = ey_raw[:, :nx_m, :ny_m, 0]
+                x_dft = xc[:nx_m:stride].astype(np.float32)
+                y_dft = yc[:ny_m:stride].astype(np.float32)
                 for idx_w, w_val in enumerate(self.field_wavelengths):
                     ex = ex_c[idx_w, ::stride, ::stride].astype(np.complex64)
                     ey = ey_c[idx_w, ::stride, ::stride].astype(np.complex64)
@@ -1283,8 +1285,8 @@ def plot_cross_section_mesh(
     ]
     for ax, solver, ttl in zip(axes, (solver_staircase, solver_kottke), titles):
         g = solver.grid
-        iz = solver.Nz // 2
-        ieps = solver.ieps[:, :, iz, component]
+        iz = (solver.Nz - 1) // 2
+        ieps = solver.ieps[:-1, :-1, iz, component]
         if hasattr(ieps, "get"):
             ieps = ieps.get()
         eps_r = np.where(

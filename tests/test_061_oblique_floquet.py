@@ -41,7 +41,7 @@ def _make_slab_callback(thickness: float, eps_slab: float):
         z = solver.grid.z
         dz = float(solver.grid.dz[0])
         tol = 1e-6 * dz
-        zc = z[:-1]
+        zc = z
         for comp in ("x", "y"):
             inside = (zc > -0.5 * thickness + tol) & (zc < 0.5 * thickness - tol)
             on_face = (np.abs(zc + 0.5 * thickness) <= tol) | (
@@ -49,8 +49,11 @@ def _make_slab_callback(thickness: float, eps_slab: float):
             )
             solver.ieps[:, :, inside, comp] = 1.0 / (epsilon_0 * eps_slab)
             solver.ieps[:, :, on_face, comp] = 2.0 / (epsilon_0 * (1.0 + eps_slab))
-        inside_z = (solver.z > -0.5 * thickness) & (solver.z < 0.5 * thickness)
-        solver.ieps[:, :, inside_z, "z"] = 1.0 / (epsilon_0 * eps_slab)
+        zm = 0.5 * (z[:-1] + z[1:])
+        inside_z = (zm > -0.5 * thickness) & (zm < 0.5 * thickness)
+        solver.ieps[:, :, :-1, "z"] = np.where(
+            inside_z, 1.0 / (epsilon_0 * eps_slab), 1.0 / epsilon_0
+        )
 
     return _fill
 
@@ -140,15 +143,17 @@ def test_total_internal_reflection_from_denser_medium():
         z = solver.grid.z
         dz = float(solver.grid.dz[0])
         tol = 1e-6 * dz
-        zc = z[:-1]
+        zc = z
         for comp in ("x", "y"):
             solver.ieps[:, :, zc < -tol, comp] = 1.0 / (epsilon_0 * eps_below)
             solver.ieps[:, :, zc > tol, comp] = 1.0 / (epsilon_0 * eps_above)
             solver.ieps[:, :, np.abs(zc) <= tol, comp] = 2.0 / (
                 epsilon_0 * (eps_below + eps_above)
             )
-        solver.ieps[:, :, solver.z < 0.0, "z"] = 1.0 / (epsilon_0 * eps_below)
-        solver.ieps[:, :, solver.z >= 0.0, "z"] = 1.0 / (epsilon_0 * eps_above)
+        zm = 0.5 * (z[:-1] + z[1:])
+        solver.ieps[:, :, :-1, "z"] = np.where(
+            zm < 0.0, 1.0 / (epsilon_0 * eps_below), 1.0 / (epsilon_0 * eps_above)
+        )
 
     cell = FloquetCell(
         Lx=0.02,
@@ -180,7 +185,6 @@ def test_total_internal_reflection_from_denser_medium():
     assert np.all(np.isnan(out["T_00"][0]))
 
 
-
 def test_lossless_grating_angles_energy_and_rayleigh_perturbation():
     """Lossless shallow sinusoidal grating: sum(efficiencies)=1, grating angles, Rayleigh theory."""
     lam0 = 0.30
@@ -198,8 +202,8 @@ def test_lossless_grating_angles_energy_and_rayleigh_perturbation():
     theta_inc = np.deg2rad(15.0)
 
     def _fill_sinusoidal_grating(solver):
-        x_nodes = solver.grid.x[:-1]
-        z_nodes = solver.grid.z[:-1]
+        x_nodes = solver.grid.x
+        z_nodes = solver.grid.z
         iz0 = int(np.argmin(np.abs(z_nodes - 0.0)))
         profile_cos = np.cos(2.0 * np.pi * x_nodes / period)[:, None]
         # Subpixel-averaged permittivity on the interface plane z = 0
@@ -208,8 +212,10 @@ def test_lossless_grating_angles_energy_and_rayleigh_perturbation():
             solver.ieps[:, :, :iz0, comp] = 1.0 / (epsilon_0 * eps1)
             solver.ieps[:, :, iz0 + 1 :, comp] = 1.0 / (epsilon_0 * eps2)
             solver.ieps[:, :, iz0, comp] = 1.0 / (epsilon_0 * eps_interface)
-        solver.ieps[:, :, solver.z < 0.0, "z"] = 1.0 / (epsilon_0 * eps1)
-        solver.ieps[:, :, solver.z >= 0.0, "z"] = 1.0 / (epsilon_0 * eps2)
+        zm = 0.5 * (z_nodes[:-1] + z_nodes[1:])
+        solver.ieps[:, :, :-1, "z"] = np.where(
+            zm < 0.0, 1.0 / (epsilon_0 * eps1), 1.0 / (epsilon_0 * eps2)
+        )
 
     orders_x = (-1, 0, 1)
     cell = FloquetCell(
@@ -416,14 +422,10 @@ def _mock_slab_builder(k_par, f_arr, pol, phi):
     th = np.arcsin(np.clip(s, 0.0, 0.999))
     rt = slab_rt(f_arr, th, d_slab, eps_slab, pol=pol)
     r_diag = (
-        np.diag(rt["r"])[:, None, None]
-        if rt["r"].ndim == 2
-        else rt["r"][:, None, None]
+        np.diag(rt["r"])[:, None, None] if rt["r"].ndim == 2 else rt["r"][:, None, None]
     )
     t_diag = (
-        np.diag(rt["t"])[:, None, None]
-        if rt["t"].ndim == 2
-        else rt["t"][:, None, None]
+        np.diag(rt["t"])[:, None, None] if rt["t"].ndim == 2 else rt["t"][:, None, None]
     )
     z = np.zeros_like(r_diag)
     return {
@@ -454,16 +456,12 @@ def test_floquet_s_matrix_unitarity_and_reciprocity():
 
     # Smooth asymmetric lossless dielectric grating profile across the cell period
     def _fill_asymmetric_grating(solver, nx_cur=nx):
-        x = np.mod(solver.grid.x[:-1], period) / period
-        z = solver.grid.z[:-1]
-        eps_x = (
-            1.0
-            + 0.65 * np.cos(2.0 * np.pi * x)
-            + 0.35 * np.sin(4.0 * np.pi * x)
-        )
+        x = np.mod(solver.grid.x, period) / period
+        z = solver.grid.z
+        eps_x = 1.0 + 0.65 * np.cos(2.0 * np.pi * x) + 0.35 * np.sin(4.0 * np.pi * x)
         in_layer = (z >= -0.5 * thickness) & (z <= 0.5 * thickness)
         for comp in ("x", "y", "z"):
-            for ix in range(nx_cur):
+            for ix in range(solver.Nx):
                 solver.ieps[ix, :, in_layer, comp] = 1.0 / (epsilon_0 * eps_x[ix])
 
     kx0 = 2.0 * np.pi / lam0 * np.sin(np.deg2rad(5.0))
@@ -484,9 +482,9 @@ def test_floquet_s_matrix_unitarity_and_reciprocity():
             0.5 * dz_cur,
             zmin,
             zmax,
-            nx_cur,
-            1,
-            nz_cur,
+            nx_cur + 1,
+            2,
+            nz_cur + 1,
             verbose=0,
         )
         solver = wakis.SolverFIT3D(
@@ -527,9 +525,7 @@ def test_floquet_s_matrix_unitarity_and_reciprocity():
         )
         return [p1, p2]
 
-    modes_te = [
-        FloquetMode(port, m, 0, "TE") for port in (1, 2) for m in (-1, 0, 1)
-    ]
+    modes_te = [FloquetMode(port, m, 0, "TE") for port in (1, 2) for m in (-1, 0, 1)]
     exc_pos = {m: _run_port_excitation(+kx0, m) for m in modes_te}
     s_pos, _ = floquet_s_matrix(exc_pos, modes=modes_te)
 
@@ -548,17 +544,17 @@ def test_floquet_s_matrix_unitarity_and_reciprocity():
     s_mat = s_pos[0]
     col_powers = np.sum(np.abs(s_mat) ** 2, axis=0)
     np.testing.assert_allclose(col_powers, np.ones(len(modes_te)), atol=2e-3)
-    np.testing.assert_allclose(
-        s_mat.conj().T @ s_mat, np.eye(len(modes_te)), atol=2e-3
-    )
+    np.testing.assert_allclose(s_mat.conj().T @ s_mat, np.eye(len(modes_te)), atol=2e-3)
 
     # Verify that doubling the grid resolution (nx=48, nz=200, n_pml=20) reduces
     # the column-sum discretization error by more than 3x (from 1.29e-3 to 4.2e-4).
     m_col = FloquetMode(1, -1, 0, "TE")
     ports_fine = _run_port_excitation(+kx0, m_col, nx_cur=48, nz_cur=200, n_pml_cur=20)
-    s_col_fine = s_parameters_from_ports(ports_fine, incident_mode=m_col, modes=modes_te)
+    s_col_fine = s_parameters_from_ports(
+        ports_fine, incident_mode=m_col, modes=modes_te
+    )
     col_power_coarse = float(col_powers[modes_te.index(m_col)])
-    col_power_fine = float( sum(abs(s_col_fine[m_i][0]) ** 2 for m_i in modes_te) )
+    col_power_fine = float(sum(abs(s_col_fine[m_i][0]) ** 2 for m_i in modes_te))
     err_coarse = abs(col_power_coarse - 1.0)
     err_fine = abs(col_power_fine - 1.0)
     assert err_fine < 0.5 * err_coarse
@@ -630,16 +626,18 @@ def test_grating_oblique_rcwa_crosscheck():
     dz = (zmax - zmin) / nz
 
     def _lamellar_eps(x, z):
-        tooth = (np.mod(x, period_band) < 0.5 * period_band) & (z > 0.0) & (z < h_grating)
+        tooth = (
+            (np.mod(x, period_band) < 0.5 * period_band) & (z > 0.0) & (z < h_grating)
+        )
         return np.where(tooth, eps_ridge, 1.0)
 
     def _fill_lamellar(solver):
         grid, d = solver.grid, 1e-6 * lam0
-        nodes = (grid.x[:-1], grid.y[:-1], grid.z[:-1])
+        nodes = (grid.x, grid.y, grid.z)
         for ci, comp in enumerate("xyz"):
             pos = [
-                (n + np.diff(g) / 2) if k == ci else n
-                for k, (n, g) in enumerate(zip(nodes, (grid.x, grid.y, grid.z)))
+                np.append(0.5 * (g[:-1] + g[1:]), g[-1]) if k == ci else g
+                for k, g in enumerate(nodes)
             ]
             X, _, Z = np.meshgrid(*pos, indexing="ij")
             offsets = [
@@ -647,7 +645,9 @@ def test_grating_oblique_rcwa_crosscheck():
                 for ox in ((0.0,) if ci == 0 else (-d, d))
                 for oz in ((0.0,) if ci == 2 else (-d, d))
             ]
-            eps = sum(_lamellar_eps(X + ox, Z + oz) for ox, oz in offsets) / len(offsets)
+            eps = sum(_lamellar_eps(X + ox, Z + oz) for ox, oz in offsets) / len(
+                offsets
+            )
             solver.ieps[:, :, :, comp] = 1.0 / (epsilon_0 * eps)
 
     cell = FloquetCell(
@@ -697,9 +697,7 @@ def test_grating_oblique_rcwa_crosscheck():
     np.testing.assert_allclose(
         out["R_order"][0, :, :, 0], rcwa_band["R_orders"], atol=1e-2
     )
-    np.testing.assert_allclose(
-        out["R_total"][0] + out["T_total"][0], 1.0, atol=8e-3
-    )
+    np.testing.assert_allclose(out["R_total"][0] + out["T_total"][0], 1.0, atol=8e-3)
 
 
 @pytest.mark.skipif(
@@ -777,11 +775,7 @@ def test_grating_oblique_fmmax_live():
         )
         # TE (E along y for the xz plane of incidence) is the first amplitude block
         # in fmmax, as in benchmarks/diffraction_fmmax_reference.py
-        inc_fwd = (
-            jnp.zeros((2 * n_terms, 1), dtype=jnp.complex64)
-            .at[idx0, 0]
-            .set(1.0)
-        )
+        inc_fwd = jnp.zeros((2 * n_terms, 1), dtype=jnp.complex64).at[idx0, 0].set(1.0)
         inc_flux, _ = ffields.amplitude_poynting_flux(
             forward_amplitude=inc_fwd,
             backward_amplitude=jnp.zeros_like(inc_fwd),

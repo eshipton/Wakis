@@ -862,7 +862,6 @@ def inspect_task_mesh(task_cfg):
         )
         x, y, z = [sim._axis(a) for a in range(3)]
     grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
-    grid.remove_edge_ghost(2)
     metrics = measure_grid_resolution(
         grid,
         min_feature_m=min_feat_m,
@@ -1131,15 +1130,16 @@ def run_converter_simulation(
         modal_s21[int(m_idx)] = bm / a_inc
 
     if dft_mon is not None:
-        nx, ny = circuit.grid.Nx, circuit.grid.Ny
         xc = 0.5 * (circuit.grid.x[:-1] + circuit.grid.x[1:])
         yc = 0.5 * (circuit.grid.y[:-1] + circuit.grid.y[1:])
         ex_raw, _ = dft_mon.get_field("Ex")
         ey_raw, _ = dft_mon.get_field("Ey")
-        ex_c = ex_raw[:, :nx, :ny, 0]
-        ey_c = ey_raw[:, :nx, :ny, 0]
-        x_dft = xc[::stride].astype(np.float32)
-        y_dft = yc[::stride].astype(np.float32)
+        nx_m = min(len(xc), ex_raw.shape[1], ey_raw.shape[1])
+        ny_m = min(len(yc), ex_raw.shape[2], ey_raw.shape[2])
+        ex_c = ex_raw[:, :nx_m, :ny_m, 0]
+        ey_c = ey_raw[:, :nx_m, :ny_m, 0]
+        x_dft = xc[:nx_m:stride].astype(np.float32)
+        y_dft = yc[:ny_m:stride].astype(np.float32)
         for idx_w, w_val in enumerate(circuit.field_wavelengths):
             ex = ex_c[idx_w, ::stride, ::stride].astype(np.complex64)
             ey = ey_c[idx_w, ::stride, ::stride].astype(np.complex64)
@@ -1257,7 +1257,6 @@ def build_schematic_components_converter(
         )
     z_grid = np.array([0.0, float(dx_nom)], dtype=float)
     grid = GridFIT3D(x=x_grid, y=y_grid, z=z_grid, verbose=0)
-    grid.remove_edge_ghost(2)
     solver_s = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],

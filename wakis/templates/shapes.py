@@ -283,12 +283,15 @@ def assign_materials(solver, structures, frequency, averaging="kottke"):
     has_fill = any(hasattr(s, "fill") for s in structures)
     for comp in range(3):
         pos = [
-            (n[:-1] + n[1:]) / 2 if d == comp else n[:-1] for d, n in enumerate(nodes)
+            np.append((n[:-1] + n[1:]) / 2, n[-1]) if d == comp else n
+            for d, n in enumerate(nodes)
         ]
         X, Y, Z = np.meshgrid(*pos, indexing="ij")
         if has_fill:
             sizes_1d = [
-                (n[1:] - n[:-1]) if d == comp else _dual_step(n, len(shifts[d]) > 1)
+                np.append(n[1:] - n[:-1], n[-1] - n[-2])
+                if d == comp
+                else _dual_step(n, len(shifts[d]) > 1)
                 for d, n in enumerate(nodes)
             ]
             Hx, Hy, Hz = np.meshgrid(*sizes_1d, indexing="ij")
@@ -375,12 +378,13 @@ def _add_dispersive_interior(solver, box, shifts):
 
 
 def _dual_step(nodes, periodic):
-    """Dual cell widths at the primary nodes `nodes[:-1]`."""
+    """Dual cell widths at the primary nodes `nodes`."""
     dd = np.diff(nodes)
+    first = 0.5 * (dd[-1] + dd[0]) if periodic else 0.5 * dd[0]
+    last = 0.5 * (dd[-1] + dd[0]) if periodic else 0.5 * dd[-1]
     if dd.size == 1:
-        return dd.copy()
-    first = 0.5 * (dd[-1] + dd[0]) if periodic else dd[0]
-    return np.concatenate([[first], 0.5 * (dd[:-1] + dd[1:])])
+        return np.array([first, last], dtype=float)
+    return np.concatenate([[first], 0.5 * (dd[:-1] + dd[1:]), [last]])
 
 
 def _periodic_weight(shape, pos, shifts, tol):

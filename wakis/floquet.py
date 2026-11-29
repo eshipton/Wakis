@@ -295,7 +295,11 @@ def resample_constant_angle(
     valid_flat = valid.reshape(n_k, n_f, n_rest)
 
     out_dtype = complex if np.iscomplexobj(arr) else float
-    out = np.full((th.size, n_f, n_rest), np.nan + (0j if out_dtype is complex else 0.0), dtype=out_dtype)
+    out = np.full(
+        (th.size, n_f, n_rest),
+        np.nan + (0j if out_dtype is complex else 0.0),
+        dtype=out_dtype,
+    )
 
     for ia, theta in enumerate(th):
         if theta < 0 or theta >= 0.5 * np.pi:
@@ -304,7 +308,9 @@ def resample_constant_angle(
         for jf in range(n_f):
             kt = k_targets[jf]
             if n_k == 1:
-                if np.isclose(kt, k_par[0], rtol=0.0, atol=1e-12 * max(1.0, abs(k_par[0]))):
+                if np.isclose(
+                    kt, k_par[0], rtol=0.0, atol=1e-12 * max(1.0, abs(k_par[0]))
+                ):
                     idx0 = 0 + index_shift
                     if 0 <= idx0 < n_k:
                         for m_idx in range(n_rest):
@@ -352,11 +358,16 @@ def resample_constant_angle(
                     )
                     k_light = 2.0 * np.pi * f[jf] * n / c
                     near_branch_hi = (i_max < n_k - 1) or (
-                        k_par[i_max] > 0.94 * k_light and k_targets[jf] <= k_par[i_max - 1]
+                        k_par[i_max] > 0.94 * k_light
+                        and k_targets[jf] <= k_par[i_max - 1]
                     )
                     hi = (
                         i_max - 1
-                        if (near_branch_hi and cell_i + 1 < i_max and i_max - 1 - lo >= 3)
+                        if (
+                            near_branch_hi
+                            and cell_i + 1 < i_max
+                            and i_max - 1 - lo >= 3
+                        )
                         else i_max
                     )
                     j0 = min(max(cell_i - 1, lo), hi - 3)
@@ -376,7 +387,6 @@ def resample_constant_angle(
 
     out = out.reshape((th.size, n_f, *rest_shape))
     return out[0] if scalar_angle else out
-
 
 
 @dataclass(frozen=True)
@@ -410,7 +420,9 @@ class FloquetMode:
         return FloquetMode(self.port, -self.m, -self.n, self.pol)
 
 
-def _reciprocity_phase_factor(kt_b: np.ndarray, kt_c: np.ndarray, pol: str) -> np.ndarray:
+def _reciprocity_phase_factor(
+    kt_b: np.ndarray, kt_c: np.ndarray, pol: str
+) -> np.ndarray:
     """Unit-modulus canonical phase factor aligning basis sign under ``k_t -> -k_t``.
 
     In ``DiffractionMonitor``, the transverse wavevector direction is
@@ -536,7 +548,9 @@ class FloquetPort:
         prop = np.asarray(geom["propagating"], dtype=bool)
         if self.dn is not None and self.dn > 0.0:
             cos_half = np.clip(np.asarray(geom["cos_half"], dtype=float), 0.0, 1.0)
-            ka = (2.0 / self.dn) * np.arcsin(np.sqrt(np.maximum(0.0, 1.0 - cos_half**2)))
+            ka = (2.0 / self.dn) * np.arcsin(
+                np.sqrt(np.maximum(0.0, 1.0 - cos_half**2))
+            )
         else:
             kt_b, kt_c = geom["k_t"]
             k_med = geom["k_medium"][:, None, None]
@@ -656,7 +670,6 @@ class FloquetPort:
         waves = self.wave_amplitudes(reciprocity_convention=reciprocity_convention)
         prefix = "a_in" if direction == "in" else "b_out"
         return waves[f"{prefix}_{mode.pol}"][:, im, in_]
-
 
 
 def s_parameters_from_ports(
@@ -924,7 +937,6 @@ class FloquetCell:
         return float(np.sqrt(self.eps_below * self.mu_below))
 
 
-
 class AngleSweepResult:
     """Container for broadband fixed-``k_par`` Bloch sweep data and constant-angle resampling.
 
@@ -1032,10 +1044,18 @@ class AngleSweepResult:
             n=self.n_inc,
             index_shift=index_shift,
         )
-        s_r_te = resample_constant_angle(values=self.s_refl_te, propagating=self.prop_refl, **kw)
-        s_r_tm = resample_constant_angle(values=self.s_refl_tm, propagating=self.prop_refl, **kw)
-        s_t_te = resample_constant_angle(values=self.s_tran_te, propagating=self.prop_tran, **kw)
-        s_t_tm = resample_constant_angle(values=self.s_tran_tm, propagating=self.prop_tran, **kw)
+        s_r_te = resample_constant_angle(
+            values=self.s_refl_te, propagating=self.prop_refl, **kw
+        )
+        s_r_tm = resample_constant_angle(
+            values=self.s_refl_tm, propagating=self.prop_refl, **kw
+        )
+        s_t_te = resample_constant_angle(
+            values=self.s_tran_te, propagating=self.prop_tran, **kw
+        )
+        s_t_tm = resample_constant_angle(
+            values=self.s_tran_tm, propagating=self.prop_tran, **kw
+        )
 
         r_te_lin = resample_constant_angle(
             values=self.r_te, propagating=self.prop_refl, **kw
@@ -1250,24 +1270,35 @@ class AngleSweepResult:
                         idx_prop: list[int] = []
                         if v_s[cell_i, im, in_]:
                             r_idx = cell_i
-                            while r_idx >= 0 and v_s[r_idx, im, in_] and len(idx_prop) < 2:
+                            while (
+                                r_idx >= 0 and v_s[r_idx, im, in_] and len(idx_prop) < 2
+                            ):
                                 idx_prop.append(r_idx)
                                 r_idx -= 1
                         else:
                             r_idx = cell_i + 1
-                            while r_idx < n_k and v_s[r_idx, im, in_] and len(idx_prop) < 2:
+                            while (
+                                r_idx < n_k
+                                and v_s[r_idx, im, in_]
+                                and len(idx_prop) < 2
+                            ):
                                 idx_prop.append(r_idx)
                                 r_idx += 1
                         if not idx_prop:
                             continue
                         q_nodes = np.array(
-                            [0.0] + [float(np.sqrt(kz_grid_s[r, im, in_])) for r in idx_prop]
+                            [0.0]
+                            + [float(np.sqrt(kz_grid_s[r, im, in_])) for r in idx_prop]
                         )
                         q_eval = float(np.sqrt(kz_eval_s[im, in_]))
                         w_q = _lagrange_weights_nodes(q_eval, q_nodes)[1:]
 
-                        val_te = max(0.0, float(np.dot(w_q, eta_te_grid[idx_prop, im, in_])))
-                        val_tm = max(0.0, float(np.dot(w_q, eta_tm_grid[idx_prop, im, in_])))
+                        val_te = max(
+                            0.0, float(np.dot(w_q, eta_te_grid[idx_prop, im, in_]))
+                        )
+                        val_tm = max(
+                            0.0, float(np.dot(w_q, eta_tm_grid[idx_prop, im, in_]))
+                        )
                         eta_te_out[im, in_] = val_te
                         eta_tm_out[im, in_] = val_tm
                         p_cut += val_te + val_tm
@@ -1277,7 +1308,9 @@ class AngleSweepResult:
                             (val_tm, s_tm_grid, s_tm_out),
                         ):
                             s_raw = complex(np.dot(w_q, s_grid_p[idx_prop, im, in_]))
-                            phase = s_raw / abs(s_raw) if abs(s_raw) > 1e-30 else 1.0 + 0j
+                            phase = (
+                                s_raw / abs(s_raw) if abs(s_raw) > 1e-30 else 1.0 + 0j
+                            )
                             s_out_p[im, in_] = np.sqrt(val_p) * phase
 
                 # 2. When a Rayleigh cutoff is straddled or crossed by the local stencil,
@@ -1301,10 +1334,14 @@ class AngleSweepResult:
                     pt_k = self.prop_tran[k_idx, jf]
                     e_raw[r_loc] = float(
                         np.nansum(
-                            np.where(pr_k, self.r_te[k_idx, jf] + self.r_tm[k_idx, jf], 0.0)
+                            np.where(
+                                pr_k, self.r_te[k_idx, jf] + self.r_tm[k_idx, jf], 0.0
+                            )
                         )
                         + np.nansum(
-                            np.where(pt_k, self.t_te[k_idx, jf] + self.t_tm[k_idx, jf], 0.0)
+                            np.where(
+                                pt_k, self.t_te[k_idx, jf] + self.t_tm[k_idx, jf], 0.0
+                            )
                         )
                     )
                     e_int[r_loc] = float(
@@ -1419,7 +1456,6 @@ class AngleSweepResult:
             )
 
 
-
 def _build_plane_wave_source(
     cell: FloquetCell,
     k_par: float,
@@ -1486,9 +1522,9 @@ def _run_single_Solver(
         0.5 * cell.Ly,
         cell.zmin,
         cell.zmax,
-        cell.nx,
-        cell.ny,
-        cell.nz,
+        cell.nx + 1,
+        cell.ny + 1,
+        cell.nz + 1,
         verbose=0,
     )
 
@@ -1531,7 +1567,7 @@ def _run_single_Solver(
             solver.imu[:, :, :, comp] = 1.0 / (mu_0 * mu_bg)
     else:
         z_split = 0.5 * (cell.z_refl + cell.z_tran)
-        iz_split = int(np.searchsorted(grid.z[:-1], z_split))
+        iz_split = int(np.searchsorted(grid.z, z_split))
         for comp in ("x", "y", "z"):
             solver.ieps[:, :, :iz_split, comp] = 1.0 / (epsilon_0 * cell.eps_below)
             solver.imu[:, :, :iz_split, comp] = 1.0 / (mu_0 * cell.mu_below)
@@ -1700,14 +1736,15 @@ def _execute_k_task(args: tuple) -> dict[str, Any]:
     }
 
 
-
 class _CellRunner:
     """Picklable runner wrapping a :class:`FloquetCell` or builder callable."""
 
     def __init__(self, cell_or_builder: FloquetCell | Callable):
         self.cell_or_builder = cell_or_builder
 
-    def _resolve_cell(self, k_par: float, frequencies: np.ndarray, polarization: str, phi: float) -> FloquetCell | Any:
+    def _resolve_cell(
+        self, k_par: float, frequencies: np.ndarray, polarization: str, phi: float
+    ) -> FloquetCell | Any:
         if isinstance(self.cell_or_builder, FloquetCell):
             return self.cell_or_builder
         sig = inspect.signature(self.cell_or_builder)
@@ -1718,7 +1755,9 @@ class _CellRunner:
             return self.cell_or_builder(k_par)
         return self.cell_or_builder(k_par, frequencies, polarization, phi)
 
-    def __call__(self, k_par: float, frequencies: np.ndarray, polarization: str, phi: float):
+    def __call__(
+        self, k_par: float, frequencies: np.ndarray, polarization: str, phi: float
+    ):
         resolved = self._resolve_cell(k_par, frequencies, polarization, phi)
         if not isinstance(resolved, FloquetCell):
             # Builder already returned (port_below, port_above[, inc_port]) or dict
@@ -1800,8 +1839,12 @@ class AngleSweep:
                 if isinstance(maybe_cell, FloquetCell):
                     proto_cell = maybe_cell
 
-        self.n_inc = float(n_inc if n_inc is not None else (proto_cell.n_inc if proto_cell else 1.0))
-        self.n_trn = float(n_trn if n_trn is not None else (proto_cell.n_trn if proto_cell else 1.0))
+        self.n_inc = float(
+            n_inc if n_inc is not None else (proto_cell.n_inc if proto_cell else 1.0)
+        )
+        self.n_trn = float(
+            n_trn if n_trn is not None else (proto_cell.n_trn if proto_cell else 1.0)
+        )
         self.orders_x = tuple(
             int(m)
             for m in (
@@ -1818,8 +1861,12 @@ class AngleSweep:
                 else (proto_cell.orders_y if proto_cell else (0,))
             )
         )
-        self.Lx = float(Lx if Lx is not None else (proto_cell.Lx if proto_cell else 1.0))
-        self.Ly = float(Ly if Ly is not None else (proto_cell.Ly if proto_cell else 1.0))
+        self.Lx = float(
+            Lx if Lx is not None else (proto_cell.Lx if proto_cell else 1.0)
+        )
+        self.Ly = float(
+            Ly if Ly is not None else (proto_cell.Ly if proto_cell else 1.0)
+        )
 
         self.k_par = k_parallel_grid(
             self.frequencies,
@@ -1853,7 +1900,9 @@ class AngleSweep:
         """Execute a single ``k_par`` task by index (and optionally save to ``.npz``)."""
         idx = int(task_index)
         if idx < 0 or idx >= self.k_par.size:
-            raise IndexError(f"Task index {idx} out of range [0, {self.k_par.size - 1}].")
+            raise IndexError(
+                f"Task index {idx} out of range [0, {self.k_par.size - 1}]."
+            )
         args = (
             idx,
             float(self.k_par[idx]),
@@ -2037,7 +2086,6 @@ def oblique_sweep(
     return sweep.run(processes=processes)
 
 
-
 def fresnel_rt(
     theta_inc: float | np.ndarray,
     n1: float,
@@ -2088,7 +2136,11 @@ def fresnel_rt(
         t = (n1 / n2) * 2.0 * z2 / (z2 + z1)
 
     R = np.abs(r) ** 2
-    T = np.where(tir, np.nan, np.real(cos_th2 / cos_th1) * (n2 * mu1) / (n1 * mu2) * np.abs(t) ** 2)
+    T = np.where(
+        tir,
+        np.nan,
+        np.real(cos_th2 / cos_th1) * (n2 * mu1) / (n1 * mu2) * np.abs(t) ** 2,
+    )
     return {"r": r, "t": t, "R": R, "T": T, "tir": tir}
 
 
@@ -2150,7 +2202,9 @@ def slab_rt(
 
     def _kz(n_val):
         sq = (k0 * n_val) ** 2 - kx**2
-        return np.where(sq >= 0.0, np.sqrt(np.maximum(0.0, sq)), -1j * np.sqrt(np.maximum(0.0, -sq)))
+        return np.where(
+            sq >= 0.0, np.sqrt(np.maximum(0.0, sq)), -1j * np.sqrt(np.maximum(0.0, -sq))
+        )
 
     kz1 = _kz(n1)
     kz2 = _kz(n2)
@@ -2179,7 +2233,9 @@ def slab_rt(
     # Unit-power Floquet S-parameter transmission amplitude
     prop3 = np.real(kz3) > 0.0
     with np.errstate(divide="ignore", invalid="ignore"):
-        t_unit = np.where(prop3, t_field * np.sqrt(np.real(y3) / np.real(y1)), np.nan + 0j)
+        t_unit = np.where(
+            prop3, t_field * np.sqrt(np.real(y3) / np.real(y1)), np.nan + 0j
+        )
     R = np.abs(r) ** 2
     T = np.where(prop3, np.abs(t_unit) ** 2, np.nan)
     return {"r": r, "t": t_unit, "R": R, "T": T}
@@ -2263,7 +2319,9 @@ def rayleigh_sinusoidal_grating(
 
     def _kz(eps_val, kx_val):
         sq = k0**2 * eps_val - kx_val**2
-        return np.where(sq >= 0.0, np.sqrt(np.maximum(0.0, sq)), -1j * np.sqrt(np.maximum(0.0, -sq)))
+        return np.where(
+            sq >= 0.0, np.sqrt(np.maximum(0.0, sq)), -1j * np.sqrt(np.maximum(0.0, -sq))
+        )
 
     kz1_0 = _kz(eps1, kx0)
     kz2_0 = _kz(eps2, kx0)
@@ -2302,17 +2360,33 @@ def rayleigh_sinusoidal_grating(
             q2_m = kz2_m / eps2
             # First-order TM Rayleigh amplitudes (Toigo et al., Phys. Rev. B 15, 5618 (1977))
             delta_inv_eps = (1.0 / eps1) - (1.0 / eps2)
-            num_r = 0.5j * a * t0 * (
-                delta_inv_eps * kz2_0 * kz2_m - (eps2 - eps1) * (kx0 * kxm) / (eps1 * eps2)
+            num_r = (
+                0.5j
+                * a
+                * t0
+                * (
+                    delta_inv_eps * kz2_0 * kz2_m
+                    - (eps2 - eps1) * (kx0 * kxm) / (eps1 * eps2)
+                )
             )
-            num_t = 0.5j * a * t0 * (
-                delta_inv_eps * kz2_0 * (-kz1_m) - (eps2 - eps1) * (kx0 * kxm) / (eps1 * eps2)
+            num_t = (
+                0.5j
+                * a
+                * t0
+                * (
+                    delta_inv_eps * kz2_0 * (-kz1_m)
+                    - (eps2 - eps1) * (kx0 * kxm) / (eps1 * eps2)
+                )
             )
             denom = q1_m + q2_m
             rm = num_r / denom
             tm = num_t / denom
-            Rm = np.where(prop1, np.real(q1_m / (kz1_0 / eps1)) * np.abs(rm) ** 2, np.nan)
-            Tm = np.where(prop2, np.real(q2_m / (kz1_0 / eps1)) * np.abs(tm) ** 2, np.nan)
+            Rm = np.where(
+                prop1, np.real(q1_m / (kz1_0 / eps1)) * np.abs(rm) ** 2, np.nan
+            )
+            Tm = np.where(
+                prop2, np.real(q2_m / (kz1_0 / eps1)) * np.abs(tm) ** 2, np.nan
+            )
 
         out[f"R_{label}"] = Rm
         out[f"T_{label}"] = Tm
@@ -2447,11 +2521,23 @@ def rcwa_1d_grating(
         kz1_0 = np.real(kz1[M])
 
         if pol_norm == "TE":
-            r_eff = np.where(prop1, (np.real(kz1) / kz1_0) * (np.abs(r_vec) ** 2), np.nan)
-            t_eff = np.where(prop2, (np.real(kz2) / kz1_0) * (np.abs(t_vec) ** 2), np.nan)
+            r_eff = np.where(
+                prop1, (np.real(kz1) / kz1_0) * (np.abs(r_vec) ** 2), np.nan
+            )
+            t_eff = np.where(
+                prop2, (np.real(kz2) / kz1_0) * (np.abs(t_vec) ** 2), np.nan
+            )
         else:
-            r_eff = np.where(prop1, (np.real(kz1 / eps_below) / (kz1_0 / eps_below)) * (np.abs(r_vec) ** 2), np.nan)
-            t_eff = np.where(prop2, (np.real(kz2 / eps_above) / (kz1_0 / eps_below)) * (np.abs(t_vec) ** 2), np.nan)
+            r_eff = np.where(
+                prop1,
+                (np.real(kz1 / eps_below) / (kz1_0 / eps_below)) * (np.abs(r_vec) ** 2),
+                np.nan,
+            )
+            t_eff = np.where(
+                prop2,
+                (np.real(kz2 / eps_above) / (kz1_0 / eps_below)) * (np.abs(t_vec) ** 2),
+                np.nan,
+            )
 
         R_tot[jf] = float(np.nansum(r_eff))
         T_tot[jf] = float(np.nansum(t_eff))

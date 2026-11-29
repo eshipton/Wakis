@@ -22,7 +22,7 @@ NT_MAX = 4000
 
 def _line_solver(use_gpu=False):
     grid = wakis.GridFIT3D(
-        0, GAP, -WIDTH / 2, WIDTH / 2, -0.06, 0.06, 5, 2, 60, verbose=0
+        0, GAP, -WIDTH / 2, WIDTH / 2, -0.06, 0.06, 6, 3, 61, verbose=0
     )
     return wakis.SolverFIT3D(
         grid,

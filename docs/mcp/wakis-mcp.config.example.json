@@ -1,0 +1,11 @@
+{
+  "local_memory_bytes": 2000000000,
+  "local_max_steps": 200000,
+  "local_max_wall_s": 900,
+  "max_concurrent_jobs": 1,
+  "threads": 1,
+  "allow_gpu": false,
+  "remote_machine": null,
+  "allow_remote_submit": false,
+  "remote_submit_argv": null
+}

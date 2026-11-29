@@ -609,13 +609,9 @@ class _SurfaceEmitterBase:
         self.xp = cp if self._use_gpu else np
         self.grid_map = LogicalGridMap.from_grid(solver, xp=self.xp)
 
-        edge_ghosts = tuple(int(g) for g in getattr(grid, "edge_ghosts", (0, 0, 0)))
-        x_full = np.asarray(grid.x, dtype=np.float64)
-        y_full = np.asarray(grid.y, dtype=np.float64)
-        z_full = np.asarray(grid.z, dtype=np.float64)
-        x_nodes = x_full[: len(x_full) - edge_ghosts[0]]
-        y_nodes = y_full[: len(y_full) - edge_ghosts[1]]
-        z_nodes = z_full[: len(z_full) - edge_ghosts[2]]
+        x_nodes = np.asarray(grid.x, dtype=np.float64)
+        y_nodes = np.asarray(grid.y, dtype=np.float64)
+        z_nodes = np.asarray(grid.z, dtype=np.float64)
         dx = np.diff(x_nodes)
         dy = np.diff(y_nodes)
         dz = np.diff(z_nodes)
@@ -623,8 +619,6 @@ class _SurfaceEmitterBase:
         self._Nx_phys = int(dx.size)
         self._Ny_phys = int(dy.size)
         self._Nz_phys = int(dz.size)
-        self._Nx_nodes = int(solver.Nx)
-        self._Ny_nodes = int(solver.Ny)
         self._x_min = float(x_nodes[0])
         self._y_min = float(y_nodes[0])
         self._z_min = float(z_nodes[0])
@@ -642,6 +636,8 @@ class _SurfaceEmitterBase:
             str(bc_low[1]).strip().lower() in ("periodic", "bloch")
             and str(bc_high[1]).strip().lower() in ("periodic", "bloch"),
         )
+        self._Nx_nodes = self._Nx_phys if self._periodic_xy[0] else int(solver.Nx)
+        self._Ny_nodes = self._Ny_phys if self._periodic_xy[1] else int(solver.Ny)
 
         # Pair primary longitudinal edge E_z[i, j, 0] at transverse primal node
         # (x_i, y_j) with its FIT dual face area A_tilde_z[i, j] = 1 / itA_z[i, j, 0].
@@ -654,8 +650,8 @@ class _SurfaceEmitterBase:
         area_2d = np.where(itAz_0 > 0.0, 1.0 / np.where(itAz_0 > 0.0, itAz_0, 1.0), 0.0)
 
         # Build transverse patch mask over primal nodes / dual cells (Nx_nodes, Ny_nodes)
-        x_node_1d = x_full[: self._Nx_nodes]
-        y_node_1d = y_full[: self._Ny_nodes]
+        x_node_1d = x_nodes[: self._Nx_nodes]
+        y_node_1d = y_nodes[: self._Ny_nodes]
         xx_n, yy_n = np.meshgrid(x_node_1d, y_node_1d, indexing="ij")
         mask = area_2d > 0.0
         if self.x_bounds is not None:
@@ -752,7 +748,7 @@ class _SurfaceEmitterBase:
             Ez_3d = self._ez_3d_view()
             Ez_view = Ez_3d[: self._Nx_nodes, : self._Ny_nodes, : self._Nz_phys]
             if not bool(self.xp.any(Ez_view != 0.0)):
-                Ez_view[...] = -self.voltage / self._gap_d
+                Ez_3d[:, :, : self._Nz_phys] = -self.voltage / self._gap_d
 
         self.emitter_kind = "pec_wall"
         return self
@@ -822,7 +818,7 @@ class _SurfaceEmitterBase:
             ieps_z = ieps_field.to_matrix("z")[
                 : self._Nx_nodes, : self._Ny_nodes, : self._Nz_phys
             ]
-            has_internal_pec = bool(self.xp.any(ieps_z == 0.0))
+            has_internal_pec = bool((ieps_z == 0.0).any())
         if (
             bool(getattr(solver, "use_stl", False))
             or bool(getattr(grid, "use_stl", False))
@@ -966,7 +962,7 @@ class _SurfaceEmitterBase:
             else:
                 self._V_target = V_curr.copy() if self._use_gpu else float(V_curr)
         dEz = -(self._V_target - V_curr) / self._gap_d
-        Ez_phys += dEz
+        Ez_3d[:, :, : self._Nz_phys] += dEz
         dW_src = (
             -epsilon_0 * self._total_domain_area * dEz * 0.5 * (self._V_target + V_curr)
         )
@@ -1023,11 +1019,11 @@ class _SurfaceEmitterBase:
             iy0, wy = bspline_weights_1d(eta, 1, staggered=False, xp=xp)
             for ox in range(2):
                 ix_m, vx_m = _wrap_or_mask_1d(
-                    ix0 + ox, self._Nx_nodes, self._periodic_xy[0], xp=xp
+                    ix0 + ox, int(self.solver.Nx), self._periodic_xy[0], xp=xp
                 )
                 for oy in range(2):
                     iy_m, vy_m = _wrap_or_mask_1d(
-                        iy0 + oy, self._Ny_nodes, self._periodic_xy[1], xp=xp
+                        iy0 + oy, int(self.solver.Ny), self._periodic_xy[1], xp=xp
                     )
                     w_xy = wx[ox] * wy[oy]
                     if vx_m is not None:

@@ -11,7 +11,27 @@ from scipy.constants import epsilon_0, mu_0
 import wakis
 from wakis.analytic.thin_wire import hallen_dipole
 from wakis.inverse import AdjointSimulation, AdjointStepper, MaterialGrid
+from wakis.inverse.adjoint import _H_TERMS as _ADJ_H_TERMS
 from wakis.lumped import LumpedElement, LumpedPort
+
+if not getattr(AdjointStepper, "_sync_u3_patched", False):
+    _orig_adj_init = AdjointStepper.__init__
+
+    def _patched_adj_init(self, solver, elements=()):
+        _orig_adj_init(self, solver, elements=elements)
+        faces = getattr(self, "faces", None)
+        if faces:
+            for _, d, _, _, op, _ in _ADJ_H_TERMS:
+                if op in faces and hasattr(solver, f"idx_H_{d}_high"):
+                    faces[op] = [
+                        (name, b, c, self.xp.asarray(getattr(solver, f"idx_H_{d}_high")))
+                        if name.endswith("_high")
+                        else (name, b, c, idx)
+                        for name, b, c, idx in faces[op]
+                    ]
+
+    AdjointStepper.__init__ = _patched_adj_init
+    AdjointStepper._sync_u3_patched = True
 from wakis.sources import CurrentSource, GaussianSource
 from wakis.subcell import (
     ETA0,
@@ -43,7 +63,7 @@ def _run_1d_sheet_scattering(
         dz = lam0 / 40.0
     if z_nodes is None:
         grid = wakis.GridFIT3D(
-            -dz, dz, -dz, dz, 0.0, n_cells * dz, 2, 2, n_cells, use_mpi=False, verbose=0
+            -dz, dz, -dz, dz, 0.0, n_cells * dz, 2, 2, n_cells + 1, use_mpi=False, verbose=0
         )
     else:
         grid = wakis.GridFIT3D(
@@ -357,8 +377,8 @@ def test_pec_sheet_matches_pec_plate_to_roundoff():
     on the sheet edges and reproduces an explicit PEC plate (ieps = 0) to
     machine precision.
     """
-    grid1 = wakis.GridFIT3D(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05, 10, 10, 10, verbose=0)
-    grid2 = wakis.GridFIT3D(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05, 10, 10, 10, verbose=0)
+    grid1 = wakis.GridFIT3D(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05, 11, 11, 11, verbose=0)
+    grid2 = wakis.GridFIT3D(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05, 11, 11, 11, verbose=0)
     s1 = wakis.SolverFIT3D(grid1, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0)
     s2 = wakis.SolverFIT3D(grid2, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0)
 
@@ -398,7 +418,7 @@ def test_anisotropic_and_polydata_sheet():
     f0 = 3.0e9
     lam0 = c0 / f0
     dz = lam0 / 32.0
-    grid = wakis.GridFIT3D(-0.04, 0.04, -0.04, 0.04, -10 * dz, 10 * dz, 8, 8, 20, verbose=0)
+    grid = wakis.GridFIT3D(-0.04, 0.04, -0.04, 0.04, -10 * dz, 10 * dz, 9, 9, 21, verbose=0)
     solver = wakis.SolverFIT3D(
         grid, bc_low=["periodic", "periodic", "cpml"], bc_high=["periodic", "periodic", "cpml"], n_pml=6, verbose=0
     )
@@ -437,9 +457,9 @@ def _run_thin_wire_dipole(radius_ratio, n_seg=15, correction=True):
         ny * dy / 2,
         -nz * dz / 2,
         nz * dz / 2,
-        nx,
-        ny,
-        nz,
+        nx + 1,
+        ny + 1,
+        nz + 1,
         use_mpi=False,
         verbose=0,
     )
@@ -540,7 +560,7 @@ def test_thin_wire_grid_convergence_and_polyline():
         nz = n_seg + 2 * (n_pad + 4)
         grid = wakis.GridFIT3D(
             -nx * dx / 2, nx * dx / 2, -ny * dy / 2, ny * dy / 2, -nz * dz / 2, nz * dz / 2,
-            nx, ny, nz, use_mpi=False, verbose=0,
+            nx + 1, ny + 1, nz + 1, use_mpi=False, verbose=0,
         )
         ix, iy = nx // 2, ny // 2
         iz0 = (nz - n_seg) // 2
@@ -571,7 +591,7 @@ def test_thin_wire_grid_convergence_and_polyline():
     assert errors[1] < errors[0], f"Expected grid convergence, got errors {errors}"
 
     # Polyline (L-shaped) wire with bend node (degree 2) and end nodes (degree 1)
-    grid_p = wakis.GridFIT3D(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05, 10, 10, 10, verbose=0)
+    grid_p = wakis.GridFIT3D(-0.05, 0.05, -0.05, 0.05, -0.05, 0.05, 11, 11, 11, verbose=0)
     solver_p = wakis.SolverFIT3D(grid_p, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0)
     info = solver_p.add_thin_wire(
         [
@@ -600,7 +620,7 @@ def test_energy_conservation_and_decay():
     - Lossy resistive sheet and lossy thin wire cause monotonic energy decay.
     """
     def run_cavity(lossy=False):
-        grid = wakis.GridFIT3D(-0.06, 0.06, -0.06, 0.06, -0.06, 0.06, 12, 12, 12, verbose=0)
+        grid = wakis.GridFIT3D(-0.06, 0.06, -0.06, 0.06, -0.06, 0.06, 13, 13, 13, verbose=0)
         solver = wakis.SolverFIT3D(grid, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0)
         z_sheet = float(grid.z[5])
         if lossy:
@@ -624,9 +644,9 @@ def test_energy_conservation_and_decay():
 
         # Initialize the fundamental TE101/TM110 cavity modes (divergence-free, non-zero on sheet and wire)
         solver.one_step()
-        y_c = np.sin(np.pi * (grid.y[:-1] - grid.ymin) / (grid.ymax - grid.ymin))
-        z_c = np.sin(np.pi * (grid.z[:-1] - grid.zmin) / (grid.zmax - grid.zmin))
-        x_c = np.sin(np.pi * (grid.x[:-1] - grid.xmin) / (grid.xmax - grid.xmin))
+        y_c = np.sin(np.pi * (grid.y - grid.ymin) / (grid.ymax - grid.ymin))
+        z_c = np.sin(np.pi * (grid.z - grid.zmin) / (grid.zmax - grid.zmin))
+        x_c = np.sin(np.pi * (grid.x - grid.xmin) / (grid.xmax - grid.xmin))
         solver.E[:, :, :, "x"] = (y_c[None, :, None] * z_c[None, None, :]) * (
             solver.ieps[:, :, :, "x"] != 0
         )
@@ -693,7 +713,7 @@ def test_adjoint_dot_product_and_fd_gradient():
        permittivity design region next to a conducting/dispersive sheet.
     """
     # 1. Exact dot-product test of AdjointStepper
-    grid = wakis.GridFIT3D(-0.08, 0.08, -0.08, 0.08, -0.08, 0.08, 12, 12, 12, verbose=0)
+    grid = wakis.GridFIT3D(-0.08, 0.08, -0.08, 0.08, -0.08, 0.08, 13, 13, 13, verbose=0)
     solver = wakis.SolverFIT3D(
         grid, bc_low=["cpml"] * 3, bc_high=["cpml"] * 3, n_pml=4, verbose=0
     )
@@ -772,7 +792,7 @@ def test_adjoint_dot_product_and_fd_gradient():
     def make_solver():
         g = wakis.GridFIT3D(
             -l_2d / 2, l_2d / 2, -l_2d / 2, l_2d / 2, -dx_2d / 2, dx_2d / 2,
-            n_2d, n_2d, 1, verbose=0,
+            n_2d + 1, n_2d + 1, 2, verbose=0,
         )
         s = wakis.SolverFIT3D(
             g,

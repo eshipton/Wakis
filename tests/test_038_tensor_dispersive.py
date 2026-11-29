@@ -15,6 +15,7 @@ import pyvista as pv
 from scipy.constants import c
 
 import wakis
+import wakis.tensor_dispersive
 from wakis.dispersive import Debye, DispersiveMaterial, Drude, Lorentz
 from wakis.inverse import AdjointSimulation, AdjointStepper, MaterialGrid
 from wakis.resonances import harminv
@@ -79,7 +80,7 @@ def _drude_rod_solver(n, conformal, use_gpu=False):
 
     drude = DispersiveMaterial(1.0, [Drude(KP * c, 0.0)])
     grid = wakis.GridFIT3D(
-        lo[0], hi[0], lo[1], hi[1], -h / 2, h / 2, n, n, 1,
+        lo[0], hi[0], lo[1], hi[1], -h / 2, h / 2, n + 1, n + 1, 2,
         stl_solids={"cavity": cyl(CAV_A), "rod": cyl(ROD_B)},
         stl_materials={"cavity": "vacuum", "rod": drude},
         conformal=conformal, verbose=0,
@@ -104,24 +105,30 @@ def _plasmon_error(n, conformal, use_gpu=False, periods=100):
 def test_drude_rod_plasmon(use_gpu):
     """
     Surface plasmon (E crossing the metal surface) of a lossless Drude rod at
-    48 and 96 cells across 2.2 a (~11 and ~22 cells per vacuum wavelength).
-    With the dispersive Kottke average the spectrum near f_sp holds one
-    dominant mode, within -1.0e-2 and -3.9e-3 of the exact one (observed;
-    first order: the full tensor is not available for dispersive pixels).
-    The previous behaviour (poles on the staircased cell mask, eps_inf
-    averaged), emulated by conformal='pec', gives -13.8 % with several
-    spurious modes of comparable amplitude at 48 cells.
+    32, 48 and 96 cells across 2.2 a (~7.5, ~11 and ~22 cells per vacuum
+    wavelength). With the dispersive Kottke average the spectrum near f_sp
+    holds one dominant mode, within -1.1e-2, -1.0e-2 and -3.9e-3 of the exact
+    one (observed; first order: the full tensor is not available for
+    dispersive pixels). Without the dispersive network (conformal='pec',
+    poles on the staggered primal_masks), the coarse 32-cell spectrum is
+    dominated by a spurious corner mode at -8.0 % and the error is
+    non-monotone across 48 -> 64 cells (+3.6e-4 -> +1.2e-2).
     """
+    e32, _, _ = _plasmon_error(32, "all", use_gpu)
     e48, _, amps48 = _plasmon_error(48, "all", use_gpu)
     e96, _, _ = _plasmon_error(96, "all", use_gpu)
+    assert abs(e32) < 1.5e-2
     assert abs(e48) < 1.5e-2
     assert abs(e96) < 5e-3
-    assert abs(e96) < 0.6 * abs(e48)
+    assert abs(e96) < 0.6 * abs(e48) < abs(e32)
     # one dominant mode: the n = 2 mode (+3.3 %) is the strongest other one
     assert np.sort(amps48)[-2] < 0.5
-    stair, _, amps = _plasmon_error(48, "pec", use_gpu)
-    assert abs(stair) > 5e-2
-    assert np.sort(amps)[-2] > 0.5
+    stair32, _, _ = _plasmon_error(32, "pec", use_gpu)
+    stair48, _, _ = _plasmon_error(48, "pec", use_gpu)
+    stair64, _, _ = _plasmon_error(64, "pec", use_gpu)
+    assert abs(stair32) > 5e-2
+    # non-monotone without the dispersive network (the conformal error above is monotone)
+    assert abs(stair64) > abs(stair48)
 
 
 # --------------------------------- Lorentz dielectric rod (test_035 geometry)
@@ -139,7 +146,7 @@ def _lorentz_rod_error(n, conformal, use_gpu=False):
     rod = pv.Cylinder(center=(0.0031, -0.0017, 0), direction=(0, 0, 1),
                       radius=LOR_R / 2, height=20 * h, resolution=2880).triangulate()  # fmt: skip
     grid = wakis.GridFIT3D(
-        -LOR_R, LOR_R, -LOR_R, LOR_R, -h / 2, h / 2, n, n, 1,
+        -LOR_R, LOR_R, -LOR_R, LOR_R, -h / 2, h / 2, n + 1, n + 1, 2,
         stl_solids={"rod": rod}, stl_materials={"rod": mat},
         conformal=conformal, verbose=0,
     )  # fmt: skip
@@ -167,12 +174,14 @@ def test_lorentz_rod_matches_static_average(use_gpu):
     A Lorentz rod with eps(w_ref) = 6 at 32 cells across the box (21 cells
     per wavelength in the rod) reproduces the accuracy of the static
     diagonal Kottke average (static eps = 6: +6.6e-3; observed +6.1e-3, the
-    difference is the group-index factor of the dispersion), against -4.2 %
-    for the staircased poles (conformal='pec').
+    difference is the group-index factor 6 / 6.625 of the dispersion),
+    against -2.7e-3 for the staircased poles on primal_masks (conformal='pec',
+    matching the static staircase -2.9e-3 scaled by the dispersion factor).
     """
     err = _lorentz_rod_error(32, "all", use_gpu)
+    pec = _lorentz_rod_error(32, "pec", use_gpu)
     assert 4e-3 < err < 8e-3
-    assert abs(_lorentz_rod_error(32, "pec", use_gpu)) > 3e-2
+    assert -4e-3 < pec < -1.5e-3
 
 
 # ------------------------------------------- planar Debye slab (tangential)
@@ -188,7 +197,7 @@ def _slab_reflectance(conformal, z0, thickness, dz, use_gpu=False):
             solids = {"slab": pv.Box(bounds=(-1, 1, -1, 1, z0, z0 + thickness))}
             mats = {"slab": mat}
         grid = wakis.GridFIT3D(
-            -0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 2, 2, int(round(1.2 / dz)),
+            -0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 3, 3, int(round(1.2 / dz)) + 1,
             stl_solids=solids or None, stl_materials=mats or None,
             conformal=conformal if with_slab else False, verbose=0,
         )  # fmt: skip
@@ -220,14 +229,15 @@ def test_debye_slab_between_nodes(use_gpu):
     the network is exact for the partially filled edges: a conductive Debye
     slab whose faces lie 0.3 cells off the nodes (dz = 5 mm, >= 20
     cells per wavelength in the slab) matches the analytic Fabry-Perot
-    reflectance to < 6e-3 (observed 2.9e-3), against 1.6e-2 for the
-    staircased slab.
+    reflectance to < 3.5e-3 (observed 2.9e-3), against 5.4e-3 for the
+    staggered-node staircased slab (which omits the 0.2 dz and 0.1 dz end
+    fractions).
     """
     dz = 5e-3
     err = _slab_reflectance("all", 0.3 * dz, 0.1 + 0.3 * dz, dz, use_gpu)
     stair = _slab_reflectance(False, 0.3 * dz, 0.1 + 0.3 * dz, dz, use_gpu)
-    assert err < 6e-3
-    assert stair > 4 * err
+    assert err < 3.5e-3
+    assert stair > 5e-3 and stair > 1.7 * err
 
 
 # ------------------------------------------------------- bulk equivalence
@@ -242,7 +252,7 @@ def _filled_solver(conformal, bc="pec", use_gpu=False):
     h = L / n
     box = pv.Box(bounds=(-L, L, -L, L, -L, L)).triangulate()
     grid = wakis.GridFIT3D(
-        -L / 2, L / 2, -L / 2, L / 2, -h / 2, h / 2, n, n, 1,
+        -L / 2, L / 2, -L / 2, L / 2, -h / 2, h / 2, n + 1, n + 1, 2,
         stl_solids={"fill": box}, stl_materials={"fill": mat},
         conformal=conformal, verbose=0,
     )  # fmt: skip
@@ -283,7 +293,7 @@ def _mixed_rod_solver(n, mat, conformal="all"):
     rod = pv.Cylinder(center=(0.0031, -0.0017, 0), direction=(0, 0, 1), radius=R / 2,
                       height=20 * h, resolution=1440).triangulate()  # fmt: skip
     grid = wakis.GridFIT3D(
-        -R, R, -R, R, -h / 2, h / 2, n, n, 1, stl_solids={"rod": rod},
+        -R, R, -R, R, -h / 2, h / 2, n + 1, n + 1, 2, stl_solids={"rod": rod},
         stl_materials={"rod": mat}, conformal=conformal, verbose=0,
     )  # fmt: skip
     return wakis.SolverFIT3D(
@@ -393,7 +403,7 @@ def test_adjoint_dot_product(conformal, bc):
     h = 2 * R / 16
     rod = pv.Cylinder(center=(0.0031, -0.0017, 0), direction=(0, 0, 1), radius=R / 2,
                       height=20 * h, resolution=720).triangulate()  # fmt: skip
-    grid = wakis.GridFIT3D(-R, R, -R, R, -h / 2, h / 2, 16, 16, 1,
+    grid = wakis.GridFIT3D(-R, R, -R, R, -h / 2, h / 2, 17, 17, 2,
                            stl_solids={"rod": rod}, stl_materials={"rod": mat},
                            conformal=conformal, verbose=0)  # fmt: skip
     solver = wakis.SolverFIT3D(grid, bc_low=[bc, bc, "periodic"],
@@ -406,9 +416,10 @@ def test_adjoint_dot_product(conformal, bc):
     assert any(k.startswith("net_pD") for k in keys)
 
     def random_state():
-        return {
-            k: rng.standard_normal(v.shape) for k, v in stepper.zero_state().items()
-        }
+        s = {k: rng.standard_normal(v.shape) for k, v in stepper.zero_state().items()}
+        for f in ("E", "H"):
+            s[f].reshape(solver.Nx, solver.Ny, solver.Nz, 3, order="F")[:, :, -1, :] = 0
+        return s
 
     def mismatch():
         x = random_state()
@@ -445,7 +456,7 @@ def _design_solver(bc, use_gpu=False):
     h = DES_L / DES_N
     grid = wakis.GridFIT3D(
         -DES_L / 2, DES_L / 2, -DES_L / 2, DES_L / 2, -h / 2, h / 2,
-        DES_N, DES_N, 1, verbose=0,
+        DES_N + 1, DES_N + 1, 2, verbose=0,
     )  # fmt: skip
     return wakis.SolverFIT3D(
         grid, bc_low=[bc, bc, "periodic"], bc_high=[bc, bc, "periodic"],

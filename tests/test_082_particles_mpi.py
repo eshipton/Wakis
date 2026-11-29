@@ -84,9 +84,7 @@ def _mpi_sync_between_tests():
         faulthandler.cancel_dump_traceback_later()
 
 
-def _assert_interior_bidirectional_migration(
-    sent_lo: int, sent_hi: int, comm
-) -> None:
+def _assert_interior_bidirectional_migration(sent_lo: int, sent_hi: int, comm) -> None:
     """Assert per interior rank (``has_lo and has_hi``) that particles were sent both down and up during the run."""
     rank = comm.Get_rank()
     size = comm.Get_size()
@@ -108,7 +106,6 @@ def _assert_interior_bidirectional_migration(
         f"particles in both required directions: sent_lo={sent_lo}, sent_hi={sent_hi}"
     )
     assert tot_lo > 0 and tot_hi > 0
-
 
 
 # IEEE 754 binary64 unit roundoff u = 2^-53 (half machine epsilon) from
@@ -156,8 +153,7 @@ def _max_relative_run_deviation(ser_ref: dict, run_cmp: dict) -> float:
             diff_e = float(
                 np.max(
                     np.abs(
-                        _field_comp_host(E_a, c_name)
-                        - _field_comp_host(E_b, c_name)
+                        _field_comp_host(E_a, c_name) - _field_comp_host(E_b, c_name)
                     )
                 )
             )
@@ -167,8 +163,7 @@ def _max_relative_run_deviation(ser_ref: dict, run_cmp: dict) -> float:
             diff_h = float(
                 np.max(
                     np.abs(
-                        _field_comp_host(H_a, c_name)
-                        - _field_comp_host(H_b, c_name)
+                        _field_comp_host(H_a, c_name) - _field_comp_host(H_b, c_name)
                     )
                 )
             )
@@ -181,10 +176,7 @@ def _max_relative_run_deviation(ser_ref: dict, run_cmp: dict) -> float:
     for pos_attr in ("x", "y", "z"):
         diff_p = float(
             np.max(
-                np.abs(
-                    getattr(sp_a, pos_attr)[ord_a]
-                    - getattr(sp_b, pos_attr)[ord_b]
-                )
+                np.abs(getattr(sp_a, pos_attr)[ord_a] - getattr(sp_b, pos_attr)[ord_b])
             )
         )
         rel_env = max(rel_env, diff_p / dz_scale)
@@ -195,8 +187,7 @@ def _max_relative_run_deviation(ser_ref: dict, run_cmp: dict) -> float:
             diff_u = float(
                 np.max(
                     np.abs(
-                        getattr(sp_a, vel_attr)[ord_a]
-                        - getattr(sp_b, vel_attr)[ord_b]
+                        getattr(sp_a, vel_attr)[ord_a] - getattr(sp_b, vel_attr)[ord_b]
                     )
                 )
             )
@@ -283,9 +274,7 @@ def _run_serial_perturbation_envelope(
     gamma_n = float((n_val * u) / (1.0 - n_val * u))
     gamma_k = float((k_val * u) / (1.0 - k_val * u))
     dep_scale = (
-        float(deposit_rel_override)
-        if deposit_rel_override is not None
-        else gamma_n
+        float(deposit_rel_override) if deposit_rel_override is not None else gamma_n
     )
     ser_ref["max_edge_contributions"] = n_val
     ser_ref["gamma_n"] = gamma_n
@@ -302,12 +291,8 @@ def _run_serial_perturbation_envelope(
         def _pert_acc(target_flat, idx, weights, n_total, xp=np):
             orig_acc(target_flat, idx, weights, n_total, xp=xp)
             if in_step[0] and idx.size > 0 and xp is np:
-                sum_abs_w = np.bincount(
-                    idx, weights=np.abs(weights), minlength=n_total
-                )
-                signs = np.where(
-                    rng.integers(0, 2, size=n_total) == 0, -1.0, 1.0
-                )
+                sum_abs_w = np.bincount(idx, weights=np.abs(weights), minlength=n_total)
+                signs = np.where(rng.integers(0, 2, size=n_total) == 0, -1.0, 1.0)
                 target_flat += signs * (dep_scale * sum_abs_w)
 
         def _pert_pm(sp, Ex, Ey, Ez, Bx, By, Bz, dt, pusher="boris"):
@@ -317,9 +302,7 @@ def _run_serial_perturbation_envelope(
             if n_p > 0:
                 for attr in ("_ux", "_uy", "_uz"):
                     arr = getattr(sp, attr)[:n_p]
-                    signs = np.where(
-                        rng.integers(0, 2, size=n_p) == 0, -1.0, 1.0
-                    )
+                    signs = np.where(rng.integers(0, 2, size=n_p) == 0, -1.0, 1.0)
                     arr += signs * (u * np.abs(arr))
 
         def _pert_pp(sp, dt):
@@ -328,9 +311,7 @@ def _run_serial_perturbation_envelope(
             if n_p > 0:
                 for attr in ("_x", "_y", "_z"):
                     arr = getattr(sp, attr)[:n_p]
-                    signs = np.where(
-                        rng.integers(0, 2, size=n_p) == 0, -1.0, 1.0
-                    )
+                    signs = np.where(rng.integers(0, 2, size=n_p) == 0, -1.0, 1.0)
                     arr += signs * (u * np.abs(arr))
 
         def _pert_uh(self):
@@ -346,17 +327,13 @@ def _run_serial_perturbation_envelope(
                 ch, abs_ch, gk = cache
                 e_arr = self.E.toarray()
                 abs_curl = abs_ch * np.abs(e_arr)
-                signs = np.where(
-                    rng.integers(0, 2, size=abs_curl.size) == 0, -1.0, 1.0
-                )
+                signs = np.where(rng.integers(0, 2, size=abs_curl.size) == 0, -1.0, 1.0)
                 self.H.array += signs * (self.dt * gk * abs_curl)
                 abs_dt_curl = self.dt * np.abs(ch * e_arr)
                 signs_upd = np.where(
                     rng.integers(0, 2, size=abs_curl.size) == 0, -1.0, 1.0
                 )
-                self.H.array += signs_upd * (
-                    u * (abs_dt_curl + np.abs(self.H.array))
-                )
+                self.H.array += signs_upd * (u * (abs_dt_curl + np.abs(self.H.array)))
 
         def _pert_ue(self):
             orig_ue(self)
@@ -371,17 +348,13 @@ def _run_serial_perturbation_envelope(
                 ce, abs_ce, gk = cache
                 h_arr = self.H.toarray()
                 abs_curl = abs_ce * np.abs(h_arr)
-                signs = np.where(
-                    rng.integers(0, 2, size=abs_curl.size) == 0, -1.0, 1.0
-                )
+                signs = np.where(rng.integers(0, 2, size=abs_curl.size) == 0, -1.0, 1.0)
                 self.E.array += signs * (self.dt * gk * abs_curl)
                 abs_dt_curl = self.dt * np.abs(ce * h_arr)
                 signs_upd = np.where(
                     rng.integers(0, 2, size=abs_curl.size) == 0, -1.0, 1.0
                 )
-                self.E.array += signs_upd * (
-                    u * (abs_dt_curl + np.abs(self.E.array))
-                )
+                self.E.array += signs_upd * (u * (abs_dt_curl + np.abs(self.E.array)))
 
         shapes_mod._accumulate_flat = _pert_acc
         solver_mod.push_momentum = _pert_pm
@@ -470,12 +443,8 @@ def derived_mpi_roundoff_bound(
     bound : float
         Dimensionless relative round-off bound.
     """
-    runs_seq = (
-        [pert_runs] if isinstance(pert_runs, dict) else list(pert_runs)
-    )
-    seed_devs = [
-        _max_relative_run_deviation(ser_ref, pr) for pr in runs_seq
-    ]
+    runs_seq = [pert_runs] if isinstance(pert_runs, dict) else list(pert_runs)
+    seed_devs = [_max_relative_run_deviation(ser_ref, pr) for pr in runs_seq]
     max_dev = max(seed_devs) if seed_devs else float(np.finfo(np.float64).eps)
     bound = float(safety_factor * max_dev)
     ser_ref["roundoff_envelope"] = {
@@ -524,10 +493,10 @@ def _report_roundoff_comparison(
 def _make_v2_grid(graded: bool, use_mpi: bool, Nx: int = 8, Ny: int = 8, Nz: int = 12):
     """Construct a 3D grid with uniform or smoothly graded z spacing."""
     Lx, Ly, Lz = 0.08, 0.08, 0.12
-    xg = np.linspace(0.0, Lx, Nx + 1)
-    yg = np.linspace(0.0, Ly, Ny + 1)
+    xg = np.linspace(0.0, Lx, Nx)
+    yg = np.linspace(0.0, Ly, Ny)
     if graded:
-        s = np.linspace(0.0, 1.0, Nz + 1)
+        s = np.linspace(0.0, 1.0, Nz)
         zg = Lz * (0.8 * s + 0.2 * s * s)
         return GridFIT3D(
             xmin=0.0,
@@ -623,11 +592,7 @@ def _run_v2_coupled(
         solver.one_step()
 
     migrations = (
-        int(
-            solver.comm.allreduce(
-                ps._n_migrated_lo + ps._n_migrated_hi, op=MPI.SUM
-            )
-        )
+        int(solver.comm.allreduce(ps._n_migrated_lo + ps._n_migrated_hi, op=MPI.SUM))
         if use_mpi
         else 0
     )
@@ -638,11 +603,7 @@ def _run_v2_coupled(
     E_full = solver.mpi_gather_asField("E") if use_mpi else solver.E
     H_full = solver.mpi_gather_asField("H") if use_mpi else solver.H
     sp_full = ps.mpi_gather_species(0) if use_mpi else sp.copy().to_cpu()
-    dz_all = (
-        np.diff(grid.Z_nodes)
-        if getattr(grid, "Z_nodes", None) is not None
-        else grid.dz
-    )
+    dz_all = np.diff(grid.Z) if getattr(grid, "Z", None) is not None else grid.dz
     return {
         "gauss_res": gauss_res,
         "q_tot": q_tot,
@@ -710,9 +671,9 @@ def _run_v3_cold_plasma(
     """Run a 1D-in-3D standing cold-plasma oscillation across MPI z-slabs."""
     Nx, Ny, Nz = 2, 2, 32
     Lx, Ly, Lz = 0.02, 0.02, 0.32
-    dz = Lz / Nz
+    dz = Lz / (Nz - 1)
     # Standing mode m_z = 3 has sin(k_mode * z) = 0 at z = 0, Lz and near-maximal
-    # velocity across internal 2-rank and 4-rank slab faces (z = Lz/4, Lz/2, 3*Lz/4).
+    # velocity across internal 2-rank and 4-rank slab faces (Z[Nz//4], Z[Nz//2], Z[3*Nz//4]).
     k_mode = 3.0 * np.pi / Lz
 
     grid = GridFIT3D(
@@ -744,15 +705,16 @@ def _run_v3_cold_plasma(
 
     n_ppc_z = 8
     n_z_tot = Nz * n_ppc_z
-    # Place the symmetric particle pairs straddling z = Lz/4, Lz/2, 3*Lz/4 at
+    # Place the symmetric particle pairs straddling Z[Nz//4], Z[Nz//2], Z[3*Nz//4] at
     # z_face +/- 15 um (preserving each pair's centroid at z_face while sitting well
     # inside the ~48 um plasma oscillation excursion) so particles cross every
     # internal 2-rank and 4-rank slab face in both directions each period.
     z_1d = (np.arange(n_z_tot) + 0.5) * (Lz / n_z_tot)
+    z_nodes = grid.Z if use_mpi else grid.z
     for idx_lo, z_face in (
-        (n_z_tot // 4 - 1, 0.25 * Lz),
-        (n_z_tot // 2 - 1, 0.50 * Lz),
-        (3 * n_z_tot // 4 - 1, 0.75 * Lz),
+        (n_z_tot // 4 - 1, float(z_nodes[Nz // 4])),
+        (n_z_tot // 2 - 1, float(z_nodes[Nz // 2])),
+        (3 * n_z_tot // 4 - 1, float(z_nodes[3 * Nz // 4])),
     ):
         z_1d[idx_lo] = z_face - 1.5e-5
         z_1d[idx_lo + 1] = z_face + 1.5e-5
@@ -875,9 +837,7 @@ def test_v3_cold_plasma_mpi_vs_serial():
     assert sp_par.n_particles == sp_ser.n_particles
     order_s = np.argsort(sp_ser.id)
     np.testing.assert_array_equal(sp_par.id, sp_ser.id[order_s])
-    assert (
-        float(np.max(np.abs(sp_par.z - sp_ser.z[order_s]))) / par["dz"] <= bound
-    )
+    assert float(np.max(np.abs(sp_par.z - sp_ser.z[order_s]))) / par["dz"] <= bound
     assert (
         float(np.max(np.abs(sp_par.uz - sp_ser.uz[order_s])))
         / float(np.max(np.abs(sp_ser.uz)))
@@ -906,9 +866,7 @@ def test_slab_face_and_nextafter_migration_conservation():
     comm = MPI.COMM_WORLD
     size = comm.Get_size()
     Lz = 0.12
-    grid = GridFIT3D(
-        0.0, 0.06, 0.0, 0.06, 0.0, Lz, 6, 6, 12, use_mpi=True, verbose=0
-    )
+    grid = GridFIT3D(0.0, 0.06, 0.0, 0.06, 0.0, Lz, 6, 6, 12, use_mpi=True, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -921,7 +879,7 @@ def test_slab_face_and_nextafter_migration_conservation():
     z_list = []
     uz_list = []
     for r in range(1, size):
-        z_face = r * (Lz / size)
+        z_face = float(grid.Z[r * (grid.NZ // size)])
         z_minus = float(np.nextafter(z_face, -np.inf))
         z_plus = float(np.nextafter(z_face, np.inf))
         for z_val in (z_face, z_minus, z_plus):
@@ -960,9 +918,7 @@ def test_slab_face_and_nextafter_migration_conservation():
 
     g_sp = ps.mpi_gather_species(0)
     if comm.Get_rank() == 0:
-        np.testing.assert_array_equal(
-            g_sp.id, np.arange(n_expected, dtype=np.int64)
-        )
+        np.testing.assert_array_equal(g_sp.id, np.arange(n_expected, dtype=np.int64))
 
 
 def test_mpi_injection_and_collector_absorption_vs_serial():
@@ -1082,9 +1038,7 @@ def test_mpi_mutations_fail(mutation, monkeypatch):
       and ``_mpi_post_push_hook`` so migration executes before rather than after
       the particle push and Esirkepov current deposition.
     """
-    grid = GridFIT3D(
-        0.0, 0.06, 0.0, 0.06, 0.0, 0.12, 6, 6, 12, use_mpi=True, verbose=0
-    )
+    grid = GridFIT3D(0.0, 0.06, 0.0, 0.06, 0.0, 0.12, 6, 6, 12, use_mpi=True, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -1093,7 +1047,8 @@ def test_mpi_mutations_fail(mutation, monkeypatch):
         use_mpi=True,
         verbose=0,
     )
-    z0 = np.array([0.02985, 0.03015, 0.05985, 0.06015, 0.08985, 0.09015])
+    z_faces = np.asarray([grid.Z[3], grid.Z[6], grid.Z[9]], dtype=np.float64)
+    z0 = np.column_stack([z_faces - 1.5e-4, z_faces + 1.5e-4]).ravel()
     x0 = np.full_like(z0, 0.03)
     y0 = np.full_like(z0, 0.03)
     ux0 = np.full_like(z0, 0.25 * c)
@@ -1149,9 +1104,7 @@ def test_mpi_mutations_fail(mutation, monkeypatch):
     if mutation == "migrate_before_push":
         # Leaving particles remain unmigrated on their old rank at step end
         out_of_bounds = int(
-            solver.comm.allreduce(
-                int(np.sum(~ps._owned_z_mask(sp.z))), op=MPI.SUM
-            )
+            solver.comm.allreduce(int(np.sum(~ps._owned_z_mask(sp.z))), op=MPI.SUM)
         )
         assert out_of_bounds > 0
 
@@ -1225,9 +1178,7 @@ def test_mpi_minimal_nz_two_per_rank_and_validation():
         verbose=0,
     )
     with pytest.raises(NotImplementedError, match="Binomial current filtering"):
-        ParticleSolver(
-            solver_min_chk, species=[Species()], shape=1, filter="binomial"
-        )
+        ParticleSolver(solver_min_chk, species=[Species()], shape=1, filter="binomial")
 
     # 2. Minimal valid case NZ = 2 * size: run coupled steps with particles
     #    crossing every internal slab interface in both +z and -z with nonzero
@@ -1416,7 +1367,11 @@ def test_mpi_gather_as_grid_graded():
     if comm.Get_rank() != 0:
         return
     grid_ser = _make_v2_grid(graded=True, use_mpi=False)
-    assert grid_gathered._custom_xyz is True
+    assert (grid_gathered.Nx, grid_gathered.Ny, grid_gathered.Nz) == (
+        grid_ser.Nx,
+        grid_ser.Ny,
+        grid_ser.Nz,
+    )
     np.testing.assert_allclose(grid_gathered.x, grid_ser.x, rtol=0.0, atol=1e-15)
     np.testing.assert_allclose(grid_gathered.y, grid_ser.y, rtol=0.0, atol=1e-15)
     np.testing.assert_allclose(grid_gathered.z, grid_ser.z, rtol=0.0, atol=1e-15)
@@ -1476,9 +1431,7 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
             id(ps._cpu_guard_recv_hi),
         )
         assert buf_ids_first == buf_ids_second
-        ps._ensure_cpu_mpi_guard_buffers(
-            int(solver.Nx * solver.Ny) + 4, np.float64
-        )
+        ps._ensure_cpu_mpi_guard_buffers(int(solver.Nx * solver.Ny) + 4, np.float64)
         assert id(ps._cpu_guard_send_lo) != buf_ids_first[0]
         assert ps._cpu_guard_send_lo.shape == (3, int(solver.Nx * solver.Ny) + 4)
 
@@ -1528,14 +1481,10 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
             if rank == 0 and xi1.size > 0:
                 xi1 = xi1.copy()
                 xi1[0] = xi0[0] + 2.5  # |b1 - b0| >= 2 on rank 0 only
-            return orig_prep(
-                sp_i, x0, y0, z0, xi0, eta0, zeta0, xi1, eta1, zeta1, t=t
-            )
+            return orig_prep(sp_i, x0, y0, z0, xi0, eta0, zeta0, xi1, eta1, zeta1, t=t)
 
         with monkeypatch.context() as m:
-            m.setattr(
-                ps2.boundaries, "prepare_step_paths", _corrupt_xi1_on_rank0
-            )
+            m.setattr(ps2.boundaries, "prepare_step_paths", _corrupt_xi1_on_rank0)
             with pytest.raises(
                 ParticleCFLError, match="crossed more than 1 cell|more than 1 cell"
             ) as cfl_exc_info:
@@ -1554,7 +1503,9 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
 
         with monkeypatch.context() as m:
             m.setattr(ps2, "_mpi_pre_push_hook", _raise_val_err_rank0)
-            with pytest.raises(ValueError, match="non-CFL ValueError|peer MPI rank") as val_exc_info:
+            with pytest.raises(
+                ValueError, match="non-CFL ValueError|peer MPI rank"
+            ) as val_exc_info:
                 solver2.one_step()
             assert type(val_exc_info.value) is ValueError
             if rank == 0:
@@ -1913,9 +1864,7 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
 
             solver2._nccl_comm = None
             stale_comm = _CountingNcclComm()
-            asym_cache = (
-                {key_r: (stale_comm, {id(solver2)}, 88)} if rank == 0 else {}
-            )
+            asym_cache = {key_r: (stale_comm, {id(solver2)}, 88)} if rank == 0 else {}
             m.setattr(SolverFIT3D, "_nccl_comm_cache", asym_cache, raising=False)
             m.setattr(nccl, "get_unique_id", lambda: b"dummy_uid_2")
             fresh_obj = object()
@@ -1929,9 +1878,7 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
             # (iii) All ranks have key_r in cache, but with mismatched tags
             solver2._nccl_comm = None
             mismatch_comm = _CountingNcclComm()
-            mismatch_cache = {
-                key_r: (mismatch_comm, {id(solver2)}, 1000 + rank)
-            }
+            mismatch_cache = {key_r: (mismatch_comm, {id(solver2)}, 1000 + rank)}
             m.setattr(SolverFIT3D, "_nccl_comm_cache", mismatch_cache, raising=False)
             m.setattr(nccl, "get_unique_id", lambda: b"dummy_uid_tag_mismatch")
             fresh_obj_tag = object()
@@ -1951,9 +1898,7 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
         solver2._nccl_comm = None
         solver2._nccl_unavailable = True
         with pytest.raises(RuntimeError, match="particles_comm='nccl'"):
-            ParticleSolver(
-                solver2, species=[sp2], shape=1, particles_comm="nccl"
-            )
+            ParticleSolver(solver2, species=[sp2], shape=1, particles_comm="nccl")
         with pytest.warns(RuntimeWarning, match="falling back to particles_comm='mpi'"):
             ps_fallback = ParticleSolver(
                 solver2, species=[sp2], shape=1, particles_comm="auto"
@@ -1976,7 +1921,7 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
         )
         sp_oom = Species(name="electron", charge=-e_charge, mass=m_e, capacity=1)
         # Place particle just below rank 0's upper slab boundary moving +z into rank 1
-        z_b01 = float(0.12 / comm.Get_size())
+        z_b01 = float(grid_oom.Z[grid_oom.NZ // comm.Get_size()])
         sp_oom.add_particles(
             x=np.array([0.03]),
             y=np.array([0.03]),
@@ -2116,7 +2061,9 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
 
             def _filter_oom_rank0():
                 if rank == 0:
-                    raise MemoryError("Simulated rank-0 OOM in _filter_species_to_owned_slab")
+                    raise MemoryError(
+                        "Simulated rank-0 OOM in _filter_species_to_owned_slab"
+                    )
                 return orig_filter()
 
             with monkeypatch.context() as m:
@@ -2139,7 +2086,9 @@ def test_mpi_single_rank_cfl_error_raises_on_all_ranks_and_nccl_collective_fallb
 
             def _inj_oom_rank0(req, exact=False):
                 if rank == 0:
-                    raise MemoryError("Simulated rank-0 OOM in inj.inject _ensure_capacity")
+                    raise MemoryError(
+                        "Simulated rank-0 OOM in inj.inject _ensure_capacity"
+                    )
                 return orig_inj_cap(req, exact=exact)
 
             with monkeypatch.context() as m:
@@ -2281,8 +2230,7 @@ def _assert_v2_matches_reference(run_a, run_b, bound: float):
             float(
                 np.max(
                     np.abs(
-                        _field_comp_host(E_a, c_name)
-                        - _field_comp_host(E_b, c_name)
+                        _field_comp_host(E_a, c_name) - _field_comp_host(E_b, c_name)
                     )
                 )
             )
@@ -2295,8 +2243,7 @@ def _assert_v2_matches_reference(run_a, run_b, bound: float):
             float(
                 np.max(
                     np.abs(
-                        _field_comp_host(H_a, c_name)
-                        - _field_comp_host(H_b, c_name)
+                        _field_comp_host(H_a, c_name) - _field_comp_host(H_b, c_name)
                     )
                 )
             )
@@ -2312,17 +2259,14 @@ def _assert_v2_matches_reference(run_a, run_b, bound: float):
     order_a = np.argsort(sp_a.id)
     order_b = np.argsort(sp_b.id)
     np.testing.assert_array_equal(sp_a.id[order_a], sp_b.id[order_b])
-    np.testing.assert_allclose(
-        sp_a.w[order_a], sp_b.w[order_b], rtol=0.0, atol=1e-15
-    )
+    np.testing.assert_allclose(sp_a.w[order_a], sp_b.w[order_b], rtol=0.0, atol=1e-15)
 
     dz_min = run_b["L_z_min"]
     for pos_attr in ("x", "y", "z"):
         diff_pos = float(
             np.max(
                 np.abs(
-                    getattr(sp_a, pos_attr)[order_a]
-                    - getattr(sp_b, pos_attr)[order_b]
+                    getattr(sp_a, pos_attr)[order_a] - getattr(sp_b, pos_attr)[order_b]
                 )
             )
         )
@@ -2333,8 +2277,7 @@ def _assert_v2_matches_reference(run_a, run_b, bound: float):
         diff_u = float(
             np.max(
                 np.abs(
-                    getattr(sp_a, vel_attr)[order_a]
-                    - getattr(sp_b, vel_attr)[order_b]
+                    getattr(sp_a, vel_attr)[order_a] - getattr(sp_b, vel_attr)[order_b]
                 )
             )
         )
@@ -2366,9 +2309,7 @@ def test_multi_gpu_v2_matches_1gpu_and_cpu_serial(graded, monkeypatch):
 
         orig_lgp = gk_mod.launch_gather_and_push_gpu
 
-        def _zero_upper_gather_plane_rank0(
-            sp_i, grid_map, E_flat, B_n_flat, **kw
-        ):
+        def _zero_upper_gather_plane_rank0(sp_i, grid_map, E_flat, B_n_flat, **kw):
             """Zero plane ``k = Nz - 1`` of ``E_flat`` and ``B_n_flat`` on rank 0 every step.
 
             Proves that the multi-GPU trajectory / round-off comparison check is
@@ -2383,9 +2324,7 @@ def test_multi_gpu_v2_matches_1gpu_and_cpu_serial(graded, monkeypatch):
                 B_mut = B_n_flat.copy().reshape((3, Nz, nxy))
                 E_mut[:, Nz - 1, :] = 0.0
                 B_mut[:, Nz - 1, :] = 0.0
-                return orig_lgp(
-                    sp_i, grid_map, E_mut.ravel(), B_mut.ravel(), **kw
-                )
+                return orig_lgp(sp_i, grid_map, E_mut.ravel(), B_mut.ravel(), **kw)
             return orig_lgp(sp_i, grid_map, E_flat, B_n_flat, **kw)
 
         with monkeypatch.context() as m:
@@ -2443,9 +2382,7 @@ def test_multi_gpu_v2_matches_1gpu_and_cpu_serial(graded, monkeypatch):
         # so the mutated/unmutated ratio should be O(1); a factor 2 either way is
         # allowed for run-to-run round-off differences.
         assert 0.5 <= gauss_v2_ratio <= 2.0
-        mut_v2_label = (
-            "v2_2gpu_zero_upper_gather_plane_mutation_vs_cpu_serial"
-        )
+        mut_v2_label = "v2_2gpu_zero_upper_gather_plane_mutation_vs_cpu_serial"
         ratio_mut_v2 = _report_roundoff_comparison(
             mut_v2_label,
             ser_cpu,
@@ -2505,9 +2442,7 @@ def test_multi_gpu_v3_cold_plasma_matches_1gpu_and_cpu_serial(
         m.setattr(
             ParticleSolver,
             "_accumulate_guard_plane",
-            staticmethod(
-                lambda dst, src: dst.__iadd__((1.0 + eps_hi) * src)
-            ),
+            staticmethod(lambda dst, src: dst.__iadd__((1.0 + eps_hi) * src)),
         )
         mut_2gpu = _run_v3_cold_plasma(
             use_mpi=True,
@@ -2521,9 +2456,7 @@ def test_multi_gpu_v3_cold_plasma_matches_1gpu_and_cpu_serial(
         m.setattr(
             ParticleSolver,
             "_accumulate_guard_plane",
-            staticmethod(
-                lambda dst, src: dst.__iadd__((1.0 + eps_lo) * src)
-            ),
+            staticmethod(lambda dst, src: dst.__iadd__((1.0 + eps_lo) * src)),
         )
         mut_2gpu_uncaught = _run_v3_cold_plasma(
             use_mpi=True,
@@ -2560,18 +2493,14 @@ def test_multi_gpu_v3_cold_plasma_matches_1gpu_and_cpu_serial(
     rel_e_drift = float(np.max(np.abs(e_tot - e_tot[0])) / e_tot[0])
     safety_factor_energy = 2.0
     leapfrog_energy_bound = (
-        safety_factor_energy
-        * 0.25
-        * ((par_2gpu["omega_pred"] * par_2gpu["dt"]) ** 2)
+        safety_factor_energy * 0.25 * ((par_2gpu["omega_pred"] * par_2gpu["dt"]) ** 2)
     )
     assert rel_e_drift <= leapfrog_energy_bound
 
     if comm.Get_rank() != 0:
         return
 
-    ser_1gpu = _run_v3_cold_plasma(
-        use_mpi=False, n_steps=n_steps, use_gpu=True
-    )
+    ser_1gpu = _run_v3_cold_plasma(use_mpi=False, n_steps=n_steps, use_gpu=True)
     ser_cpu, pert_runs = _run_serial_perturbation_envelope(
         _run_v3_cold_plasma, use_mpi=False, n_steps=n_steps, use_gpu=False
     )
@@ -2581,9 +2510,7 @@ def test_multi_gpu_v3_cold_plasma_matches_1gpu_and_cpu_serial(
     mut_label_hi = (
         f"v3_2gpu_{particles_comm}_guard_scale_mutation(eps={eps_hi:.0e})_vs_cpu_serial"
     )
-    mut_label_lo = (
-        f"v3_2gpu_{particles_comm}_guard_scale_mutation_uncaught(eps={eps_lo:.0e})_vs_cpu_serial"
-    )
+    mut_label_lo = f"v3_2gpu_{particles_comm}_guard_scale_mutation_uncaught(eps={eps_lo:.0e})_vs_cpu_serial"
     ratio_mut_2gpu = _report_roundoff_comparison(
         mut_label_hi,
         ser_cpu,
@@ -2669,8 +2596,7 @@ def test_multi_gpu_v3_cold_plasma_matches_1gpu_and_cpu_serial(
         order_r = np.argsort(sp_ref.id)
         np.testing.assert_array_equal(sp_2gpu.id, sp_ref.id[order_r])
         assert (
-            float(np.max(np.abs(sp_2gpu.z - sp_ref.z[order_r])))
-            / par_2gpu["dz"]
+            float(np.max(np.abs(sp_2gpu.z - sp_ref.z[order_r]))) / par_2gpu["dz"]
             <= bound
         )
         assert (
@@ -2757,7 +2683,8 @@ def test_multi_gpu_nccl_vs_pinned_mpi_single_step_bit_exact():
             use_gpu=True,
             verbose=0,
         )
-        z0 = np.array([0.02985, 0.03015, 0.05985, 0.06015, 0.08985, 0.09015])
+        z_faces = np.asarray([grid.Z[3], grid.Z[6], grid.Z[9]], dtype=np.float64)
+        z0 = np.column_stack([z_faces - 1.5e-4, z_faces + 1.5e-4]).ravel()
         x0 = np.full_like(z0, 0.03)
         y0 = np.full_like(z0, 0.03)
         ux0 = np.full_like(z0, 0.25 * c)
@@ -2834,9 +2761,7 @@ def test_multi_gpu_nccl_vs_pinned_mpi_single_step_bit_exact():
 def test_multi_gpu_mutations_fail(mutation, monkeypatch):
     """Mutations on the multi-GPU NCCL guard-reduction and migration paths must fail."""
     cp = _require_multi_gpu()
-    grid = GridFIT3D(
-        0.0, 0.06, 0.0, 0.06, 0.0, 0.12, 6, 6, 12, use_mpi=True, verbose=0
-    )
+    grid = GridFIT3D(0.0, 0.06, 0.0, 0.06, 0.0, 0.12, 6, 6, 12, use_mpi=True, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -2846,7 +2771,8 @@ def test_multi_gpu_mutations_fail(mutation, monkeypatch):
         use_gpu=True,
         verbose=0,
     )
-    z0 = np.array([0.02985, 0.03015, 0.05985, 0.06015, 0.08985, 0.09015])
+    z_faces = np.asarray([grid.Z[3], grid.Z[6], grid.Z[9]], dtype=np.float64)
+    z0 = np.column_stack([z_faces - 1.5e-4, z_faces + 1.5e-4]).ravel()
     x0 = np.full_like(z0, 0.03)
     y0 = np.full_like(z0, 0.03)
     ux0 = np.full_like(z0, 0.25 * c)
@@ -2969,7 +2895,7 @@ def test_gpu_mpi_device_sharing_and_interior_ranks():
     )
     # Place 2 +z and 2 -z particles at every internal slab face so >1 particle migrates
     # in both directions across each face on step 0, triggering _ensure_gpu_mpi_buffers regrow.
-    faces = [k * (0.12 / size) for k in range(1, size)]
+    faces = [float(g_reg.Z[k * (g_reg.NZ // size)]) for k in range(1, size)]
     z_list, uz_list = [], []
     for zf in faces:
         for _ in range(2):
@@ -3128,4 +3054,3 @@ def test_pec_z_wall_closure_3ranks_energy_residual():
             f"rel_diff={rel_res:.3e}"
         )
         assert rel_res <= 1.0e-12
-

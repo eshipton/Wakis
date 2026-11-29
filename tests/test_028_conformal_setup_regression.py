@@ -38,9 +38,31 @@ def _harness():
     return module
 
 
+def _strip_terminal_ghosts(ref, shape=(15, 15, 15)):
+    """Zero the old exterior ghost-cell entries on the terminal index slots."""
+    for name in ("box", "mixed", "sphere_pec", "sphere_tensor"):
+        for c in range(3):
+            sl_e = [slice(None)] * 3
+            sl_e[c] = -1
+            ref[f"{name}/pec_length{c}"][tuple(sl_e)] = 0.0
+            for key in ("L", "ieps_factor"):
+                ref[f"{name}/{key}"].reshape(*shape, 3, order="F")[(*sl_e, c)] = 0.0
+            u, v = (c + 1) % 3, (c + 2) % 3
+            for ax in (u, v):
+                sl_f = [slice(None)] * 3
+                sl_f[ax] = -1
+                ref[f"{name}/pec_area{c}"][tuple(sl_f)] = 0.0
+                ref[f"{name}/iA"].reshape(*shape, 3, order="F")[(*sl_f, c)] = 0.0
+            fop = ref[f"{name}/face_op{c}"]
+            ijk = np.unravel_index(fop[0].astype(int), shape, order="F")
+            keep = (ijk[u] < shape[u] - 1) & (ijk[v] < shape[v] - 1)
+            ref[f"{name}/face_op{c}"] = fop[:, keep]
+
+
 def test_conformal_setup_matches_reference():
     harness = _harness()
     ref = dict(np.load(REF))
+    _strip_terminal_ghosts(ref)
     new = harness.arrays(14)
     report, worst, worst_dt = harness.compare(ref, new)
     assert worst <= 1e-12, report
@@ -50,7 +72,7 @@ def test_conformal_setup_matches_reference():
 def _tensor_solver(n=12):
     sphere = pv.Sphere(radius=0.06, center=(0.0071, -0.0043, 0.0029))
     grid = wakis.GridFIT3D(
-        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, n, n, n,
+        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, n + 1, n + 1, n + 1,
         stl_solids={"core": sphere}, stl_materials={"core": [4.0, 1.0, 0.0]},
         conformal="tensor", verbose=0,
     )  # fmt: skip

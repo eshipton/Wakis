@@ -140,7 +140,7 @@ def test_mode_source_and_monitor(gpu_only):
     res = {}
     for fused in (False, True):
         grid = wakis.GridFIT3D(
-            0, 20 * DX, 0, 10 * DX, 0, 80 * DX, 20, 10, 80, verbose=0
+            0, 20 * DX, 0, 10 * DX, 0, 80 * DX, 21, 11, 81, verbose=0
         )
         bc = ["pec", "pec", "cpml"]
         solver = wakis.SolverFIT3D(
@@ -219,6 +219,15 @@ def _dot_test(solver, stepper, rng, supports=None):
                 a = rng.standard_normal(v.shape) * (k in support)
                 if np.iscomplexobj(v):
                     a = a + 1j * rng.standard_normal(v.shape) * (k in support)
+                if k in ("E", "H"):
+                    a3 = a.reshape((solver.Nx, solver.Ny, solver.Nz, 3), order="F")
+                    if solver.bc_low[0].lower() == "periodic":
+                        a3[-1, :, :, :] = 0
+                    if solver.bc_low[1].lower() == "periodic":
+                        a3[:, -1, :, :] = 0
+                    if solver.bc_low[2].lower() == "periodic":
+                        a3[:, :, -1, :] = 0
+                    a = a3.ravel(order="F")
                 out[k] = xp.asarray(a)
             return out
 
@@ -276,7 +285,7 @@ def _adjoint_sim(fused, Nt=250):
     from wakis.inverse import AdjointSimulation, MaterialGrid
 
     def make_solver():
-        grid = wakis.GridFIT3D(-0.15, 0.15, -0.15, 0.15, -0.005, 0.005, 30, 30, 1,
+        grid = wakis.GridFIT3D(-0.15, 0.15, -0.15, 0.15, -0.005, 0.005, 31, 31, 2,
                                verbose=0)  # fmt: skip
         return wakis.SolverFIT3D(
             grid, bc_low=["cpml", "cpml", "periodic"],
@@ -339,7 +348,7 @@ def _emsolve_run(fused, graphs=True, stop=None, tfsf=False, Nt=260):
     if tfsf:
         dx, n = 50e-9, 48
         h, hz = n / 2 * dx, 2 * dx
-        grid = wakis.GridFIT3D(-h, h, -h, h, -hz, hz, n, n, 4, verbose=0)
+        grid = wakis.GridFIT3D(-h, h, -h, h, -hz, hz, n + 1, n + 1, 5, verbose=0)
         solver = wakis.SolverFIT3D(
             grid, bc_low=["cpml", "cpml", "periodic"],
             bc_high=["cpml", "cpml", "periodic"], n_pml=8, use_gpu=True,
@@ -422,7 +431,7 @@ def _tensor_rod(fused, n=40):
     h = 2 * r / n
     rod = pv.Cylinder(center=(0.0031, -0.0017, 0), direction=(0, 0, 1),
                       radius=r / 2, height=20 * h, resolution=360).triangulate()  # fmt: skip
-    grid = wakis.GridFIT3D(-r, r, -r, r, -h / 2, h / 2, n, n, 1,
+    grid = wakis.GridFIT3D(-r, r, -r, r, -h / 2, h / 2, n + 1, n + 1, 2,
                            stl_solids={"rod": rod},
                            stl_materials={"rod": [6.0, 1.0, 0.0]},
                            conformal="tensor", verbose=0)  # fmt: skip

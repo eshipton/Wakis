@@ -97,9 +97,9 @@ def _make_grid(graded: bool = False, Nx: int = 8, Ny: int = 8, Nz: int = 10):
             ymax=0.08,
             zmin=0.0,
             zmax=0.10,
-            Nx=Nx,
-            Ny=Ny,
-            Nz=Nz,
+            Nx=Nx + 1,
+            Ny=Ny + 1,
+            Nz=Nz + 1,
             verbose=0,
         )
     s_x = np.linspace(0.0, 1.0, Nx + 1)
@@ -405,19 +405,22 @@ def test_gpu_vs_cpu_esirkepov_deposit_and_roundoff_bound(order, periodic):
     Wz_3d = Wz_g.reshape((Nx, Ny, Nz), order="F")
 
     if periodic[0]:
-        div_x = Wx_3d - cp.roll(Wx_3d, 1, axis=0)
+        div_x = cp.zeros_like(Wx_3d)
+        div_x[:-1, :, :] = Wx_3d[:-1, :, :] - cp.roll(Wx_3d[:-1, :, :], 1, axis=0)
     else:
         div_x = cp.zeros_like(Wx_3d)
         div_x[1:, :, :] = Wx_3d[1:, :, :] - Wx_3d[:-1, :, :]
         div_x[0, :, :] = Wx_3d[0, :, :]
     if periodic[1]:
-        div_y = Wy_3d - cp.roll(Wy_3d, 1, axis=1)
+        div_y = cp.zeros_like(Wy_3d)
+        div_y[:, :-1, :] = Wy_3d[:, :-1, :] - cp.roll(Wy_3d[:, :-1, :], 1, axis=1)
     else:
         div_y = cp.zeros_like(Wy_3d)
         div_y[:, 1:, :] = Wy_3d[:, 1:, :] - Wy_3d[:, :-1, :]
         div_y[:, 0, :] = Wy_3d[:, 0, :]
     if periodic[2]:
-        div_z = Wz_3d - cp.roll(Wz_3d, 1, axis=2)
+        div_z = cp.zeros_like(Wz_3d)
+        div_z[:, :, :-1] = Wz_3d[:, :, :-1] - cp.roll(Wz_3d[:, :, :-1], 1, axis=2)
     else:
         div_z = cp.zeros_like(Wz_3d)
         div_z[:, :, 1:] = Wz_3d[:, :, 1:] - Wz_3d[:, :, :-1]
@@ -512,9 +515,9 @@ def test_gpu_fused_step_mid_hook_order_and_attach(use_cpml):
         ymax=0.06,
         zmin=0.0,
         zmax=0.06,
-        Nx=6,
-        Ny=6,
-        Nz=6,
+        Nx=6 + 1,
+        Ny=6 + 1,
+        Nz=6 + 1,
         verbose=0,
     )
     bc = ["cpml", "cpml", "cpml"] if use_cpml else ["periodic", "periodic", "periodic"]
@@ -554,9 +557,7 @@ def test_gpu_fused_step_mid_hook_order_and_attach(use_cpml):
         observed["E_still_at_n"] = bool(cp.all(s.E.toarray() == E_init).get())
 
     sp = Species(use_gpu=True)
-    sp.add_particles(
-        x=0.03, y=0.03, z=0.03, ux=0.0, uy=0.0, uz=0.2 * c_light, w=1.0e7
-    )
+    sp.add_particles(x=0.03, y=0.03, z=0.03, ux=0.0, uy=0.0, uz=0.2 * c_light, w=1.0e7)
     ps = ParticleSolver(solver, species=[sp], shape=1).attach()
     solver.register_mid_step(_inspect_mid_state)
 
@@ -674,13 +675,14 @@ def test_gpu_vs_cpu_coupled_v2_and_gauss(shape, graded, use_fused):
             eta1_c,
             zeta1_c,
             sp_cpu.charge * sp_cpu.w,
-            Nx,
-            Ny,
-            Nz,
+            s_cpu.Nx,
+            s_cpu.Ny,
+            s_cpu.Nz,
             order=shape,
             periodic=(True, True, True),
         )
     )
+    N = s_cpu.N
     itA_c = ps_cpu._itA_arr
     inv_dt = 1.0 / float(s_cpu.dt)
     bound_Jx = 2.0 * _higham_gamma(cnt_Wx - 1) * abs_Wx * itA_c[:N] * inv_dt
@@ -721,8 +723,26 @@ def test_gpu_vs_cpu_coupled_v2_and_gauss(shape, graded, use_fused):
     uz_g = cp.asnumpy(sp_gpu.uz)[ord_g]
 
     # Self-fields must be strong enough that particle x and u differences are non-zero
-    assert float(max(np.max(np.abs(x_g - x_c)), np.max(np.abs(y_g - y_c)), np.max(np.abs(z_g - z_c)))) > 0.0
-    assert float(max(np.max(np.abs(ux_g - ux_c)), np.max(np.abs(uy_g - uy_c)), np.max(np.abs(uz_g - uz_c)))) > 0.0
+    assert (
+        float(
+            max(
+                np.max(np.abs(x_g - x_c)),
+                np.max(np.abs(y_g - y_c)),
+                np.max(np.abs(z_g - z_c)),
+            )
+        )
+        > 0.0
+    )
+    assert (
+        float(
+            max(
+                np.max(np.abs(ux_g - ux_c)),
+                np.max(np.abs(uy_g - uy_c)),
+                np.max(np.abs(uz_g - uz_c)),
+            )
+        )
+        > 0.0
+    )
 
     # Empirical domain-length scaling factors Lx = Ly = 0.08 m, Lz = 0.10 m
     assert np.max(np.abs(x_g - x_c)) <= empirical_linear_budget_rel * 0.08
@@ -806,9 +826,9 @@ def test_gpu_vs_cpu_coupled_v3_cold_plasma(shape):
             ymax=Ly,
             zmin=0.0,
             zmax=Lz,
-            Nx=Nx,
-            Ny=Ny,
-            Nz=Nz,
+            Nx=Nx + 1,
+            Ny=Ny + 1,
+            Nz=Nz + 1,
             verbose=0,
         )
         solver = SolverFIT3D(
@@ -859,7 +879,7 @@ def test_gpu_vs_cpu_coupled_v3_cold_plasma(shape):
         sin_basis = np.sin(k_mode * z_nodes)
         for _ in range(n_steps):
             solver.one_step()
-            Ez_3d = solver.E.to_matrix("z")
+            Ez_3d = solver.E[:-1, :-1, :-1, "z"]
             if on_gpu:
                 Ez_3d = cp.asnumpy(Ez_3d)
             ez_prof = np.mean(Ez_3d, axis=(0, 1))
@@ -884,9 +904,7 @@ def test_gpu_vs_cpu_coupled_v3_cold_plasma(shape):
     # Form empirical linear-growth round-off budget n_steps * single_step_rel_v3
     # from the single-step 2 * gamma_{n(e)-1} per-edge deposit bound
     assert float(np.max(np.abs(hist_cpu))) > 1.0
-    xi1_v3, eta1_v3, zeta1_v3 = ps_cpu.grid_map.to_logical(
-        sp_cpu.x, sp_cpu.y, sp_cpu.z
-    )
+    xi1_v3, eta1_v3, zeta1_v3 = ps_cpu.grid_map.to_logical(sp_cpu.x, sp_cpu.y, sp_cpu.z)
     xi0_v3 = xi1_v3 - float(s_cpu.dt) * sp_cpu.ux / (Lx / Nx)
     eta0_v3 = eta1_v3 - float(s_cpu.dt) * sp_cpu.uy / (Ly / Ny)
     zeta0_v3 = zeta1_v3 - float(s_cpu.dt) * sp_cpu.uz / dz
@@ -898,9 +916,9 @@ def test_gpu_vs_cpu_coupled_v3_cold_plasma(shape):
         eta1_v3,
         zeta1_v3,
         sp_cpu.charge * sp_cpu.w,
-        Nx,
-        Ny,
-        Nz,
+        s_cpu.Nx,
+        s_cpu.Ny,
+        s_cpu.Nz,
         order=shape,
         periodic=(True, True, True),
     )
@@ -940,9 +958,9 @@ def test_gpu_absorption_and_injection_bookkeeping():
             ymax=0.04,
             zmin=0.0,
             zmax=L,
-            Nx=Nx,
-            Ny=Ny,
-            Nz=Nz,
+            Nx=Nx + 1,
+            Ny=Ny + 1,
+            Nz=Nz + 1,
             verbose=0,
         )
         solver = SolverFIT3D(
@@ -987,9 +1005,11 @@ def test_gpu_absorption_and_injection_bookkeeping():
     assert ps_gpu.gauss_residual() <= 1e-12
     assert sp_gpu.n_particles == sp_cpu.n_particles
     assert col_gpu.absorbed_count == col_cpu.absorbed_count
-    assert abs(col_gpu.absorbed_charge - col_cpu.absorbed_charge) / abs(
-        col_cpu.absorbed_charge
-    ) <= 1e-12
+    assert (
+        abs(col_gpu.absorbed_charge - col_cpu.absorbed_charge)
+        / abs(col_cpu.absorbed_charge)
+        <= 1e-12
+    )
     q_inj = ps_gpu.injected_charge()
     assert (
         abs(q_inj - (ps_gpu.total_charge() + ps_gpu.absorbed_charge())) / abs(q_inj)
@@ -1072,9 +1092,7 @@ def test_gpu_kernel_mutation_drop_esirkepov_third_term_fails(monkeypatch):
             order=1,
             xp=cp,
         )
-        rel_err = float(
-            np.max(np.abs(cp.asnumpy(Wx_g) - Wx_c)) / np.max(np.abs(Wx_c))
-        )
+        rel_err = float(np.max(np.abs(cp.asnumpy(Wx_g) - Wx_c)) / np.max(np.abs(Wx_c)))
         assert rel_err > 1e-3
 
 
@@ -1157,9 +1175,9 @@ def test_gpu_step_performs_no_device_to_host_transfer_or_allocations(monkeypatch
         ymax=0.06,
         zmin=0.0,
         zmax=0.08,
-        Nx=6,
-        Ny=6,
-        Nz=8,
+        Nx=6 + 1,
+        Ny=6 + 1,
+        Nz=8 + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -1344,9 +1362,7 @@ def test_usersguide_particles_gpu_snippet_executes():
     assert "use_gpu=True" in code
     ns = {}
     exec(compile(code, str(ug_path), "exec"), ns)
-    res = float(
-        ns["gauss_residual"](ns["solver_gpu"], [ns["electrons_gpu"]])
-    )
+    res = float(ns["gauss_residual"](ns["solver_gpu"], [ns["electrons_gpu"]]))
     assert res < 1e-12
     assert ns["electrons_gpu"].n_particles == 1024
 
@@ -1470,9 +1486,7 @@ def test_scale_csr_lr_gpu_indptr_prefix_sum_and_zero_rows(monkeypatch):
     # Case 2: all-zero scaling (every entry eliminated, indptr must be all zeros of length n + 1)
     d_zero = np.zeros(n, dtype=np.float64)
     out_zero_cpu = _scale_csr_lr(M, d_zero, d_right, np.float64)
-    out_zero_gpu = _scale_csr_lr_gpu(
-        M, d_zero, d_right, np.float64, cp, gpu_csr_matrix
-    )
+    out_zero_gpu = _scale_csr_lr_gpu(M, d_zero, d_right, np.float64, cp, gpu_csr_matrix)
     assert out_zero_gpu.nnz == 0
     np.testing.assert_array_equal(cp.asnumpy(out_zero_gpu.indptr), out_zero_cpu.indptr)
     assert int(out_zero_gpu.indptr.size) == n + 1
@@ -1489,12 +1503,7 @@ def test_scale_csr_lr_gpu_indptr_prefix_sum_and_zero_rows(monkeypatch):
             "_compact_csr_zeros_gpu",
             lambda data, indices, indptr, nz, cp_mod: (data, indices, indptr),
         )
-        out_mut = _scale_csr_lr_gpu(
-            M, d_left, d_right, np.float64, cp, gpu_csr_matrix
-        )
+        out_mut = _scale_csr_lr_gpu(M, d_left, d_right, np.float64, cp, gpu_csr_matrix)
         with pytest.raises(AssertionError):
             np.testing.assert_array_equal(cp.asnumpy(out_mut.indptr), out_cpu.indptr)
         assert out_mut.nnz > out_cpu.nnz
-
-
-

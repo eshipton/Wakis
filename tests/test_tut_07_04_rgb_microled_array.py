@@ -87,7 +87,7 @@ def test_lambertian_and_etendue_analytical_identities():
 def test_reset_solver_state_cpml_reproducibility_and_mutation():
     """Verify reset_solver_state zeroes CPML memory and catches un-reset CPML mutation."""
     dz = 1.0e-6
-    grid = wakis.GridFIT3D(-0.8e-6, 0.8e-6, -0.8e-6, 0.8e-6, -dz / 2, dz / 2, 32, 32, 1, verbose=0)
+    grid = wakis.GridFIT3D(-0.8e-6, 0.8e-6, -0.8e-6, 0.8e-6, -dz / 2, dz / 2, 33, 33, 2, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],
@@ -149,7 +149,7 @@ def test_reset_solver_state_cpml_reproducibility_and_mutation():
 def test_2d_near2far_and_flux_box_power_conservation():
     """Verify 2D Near2Far cylindrical projection conserves 2D closed-box Poynting flux."""
     dz = 1.0e-6
-    grid = wakis.GridFIT3D(-1.2e-6, 1.2e-6, -1.2e-6, 1.2e-6, -dz / 2, dz / 2, 60, 60, 1, verbose=0)
+    grid = wakis.GridFIT3D(-1.2e-6, 1.2e-6, -1.2e-6, 1.2e-6, -dz / 2, dz / 2, 61, 61, 2, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],

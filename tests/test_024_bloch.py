@@ -21,7 +21,7 @@ def _bloch_cell(n_cells, k_bloch, dtype, bc="bloch", use_gpu=False):
     amplitude follows the Bloch phase exp(1j kx n L)."""
     period = 0.1
     grid = wakis.GridFIT3D(
-        0, n_cells * period, 0, 0.08, 0, 0.1, 8 * n_cells, 6, 7, verbose=0
+        0, n_cells * period, 0, 0.08, 0, 0.1, 8 * n_cells + 1, 7, 8, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -68,8 +68,10 @@ def test_bloch_phase(dtype, rtol, use_gpu):
             F2 = getattr(supercell, field).to_matrix(comp)
             F, F2 = (F.get(), F2.get()) if use_gpu else (F, F2)
             scale = np.abs(F).max()
-            np.testing.assert_allclose(F2[:8], F, rtol=0, atol=rtol * scale)
-            np.testing.assert_allclose(F2[8:], F * phase, rtol=0, atol=rtol * scale)
+            np.testing.assert_allclose(F2[:8], F[:8], rtol=0, atol=rtol * scale)
+            np.testing.assert_allclose(
+                F2[8:16], F[:8] * phase, rtol=0, atol=rtol * scale
+            )
 
 
 def test_bloch_zero_k_is_periodic():
@@ -119,7 +121,7 @@ def _oblique_run(pol, eps_r=None, use_gpu=False):
     flux through z = -0.15 m and Ey (s) or Ex (p) on a line in z.
     """
     grid = wakis.GridFIT3D(
-        0, DZ, 0, DZ, -0.6, 0.6, 1, 1, int(round(1.2 / DZ)), verbose=0
+        0, DZ, 0, DZ, -0.6, 0.6, 2, 2, int(round(1.2 / DZ)) + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -134,13 +136,16 @@ def _oblique_run(pol, eps_r=None, use_gpu=False):
     if eps_r is not None:
         # Tangential E on z nodes, arithmetic mean on the interface node;
         # Ez on z midpoints lies entirely on one side.
-        z_node, tol = grid.z[:-1], 1e-6 * DZ
+        z_node, tol = grid.z, 1e-6 * DZ
         for comp in "xy":
             solver.ieps[:, :, z_node < -tol, comp] = 1 / (epsilon_0 * eps_r)
             solver.ieps[:, :, np.abs(z_node) < tol, comp] = 2 / (
                 epsilon_0 * (1 + eps_r)
             )
-        solver.ieps[:, :, solver.z < 0, "z"] = 1 / (epsilon_0 * eps_r)
+        zc = 0.5 * (grid.z[:-1] + grid.z[1:])
+        solver.ieps[:, :, :-1, "z"] = np.where(
+            zc < 0, 1 / (epsilon_0 * eps_r), 1 / epsilon_0
+        )
 
     # Narrow band well above the cutoff c|k_par|/2pi = 0.5 GHz: components near
     # grazing incidence have vanishing group velocity along z and would not
@@ -226,7 +231,7 @@ def test_photonic_crystal_bands(k_norm):
     period, Nx, n1, n2 = 0.1, 80, 1.5, 3.0
     d1 = d2 = period / 2
     k = k_norm * np.pi / period
-    grid = wakis.GridFIT3D(0, period, 0, 1.0, 0, 1.0, Nx, 1, 1, verbose=0)
+    grid = wakis.GridFIT3D(0, period, 0, 1.0, 0, 1.0, Nx + 1, 2, 2, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         bc_low=["bloch", "periodic", "periodic"],
@@ -236,10 +241,10 @@ def test_photonic_crystal_bands(k_norm):
         verbose=0,
     )
     # Ey sits on x nodes; interface nodes take the mean permittivity
-    x, tol = grid.x[:-1], 1e-6 * period / Nx
+    x, tol = grid.x, 1e-6 * period / Nx
     eps_r = np.where(x < d1 - tol, n1**2, n2**2)
     eps_r[(np.abs(x) < tol) | (np.abs(x - d1) < tol)] = (n1**2 + n2**2) / 2
-    solver.ieps[:, 0, 0, "y"] = 1 / (epsilon_0 * eps_r)
+    solver.ieps[:, :, :, "y"] = (1 / (epsilon_0 * eps_r))[:, None, None]
     solver.update_tensors("ieps")
     solver.step_0 = True
 

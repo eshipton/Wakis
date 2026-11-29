@@ -371,21 +371,23 @@ class BinaryGratingCallback:
 
         for ci, comp in enumerate("xyz"):
             pos = [
-                (n[:-1] + n[1:]) / 2 if d == ci else n[:-1]
+                np.append(0.5 * (n[:-1] + n[1:]), n[-1]) if d == ci else n
                 for d, n in enumerate(nodes)
             ]
             dx_c = (
-                (grid.x[1:] - grid.x[:-1])
+                np.append(grid.x[1:] - grid.x[:-1], grid.x[-1] - grid.x[-2])
                 if ci == 0
                 else np.full(grid.Nx, float(grid.dx[0]))
             )
             dz_c = (
-                (grid.z[1:] - grid.z[:-1])
+                np.append(grid.z[1:] - grid.z[:-1], grid.z[-1] - grid.z[-2])
                 if ci == 2
                 else np.full(grid.Nz, float(grid.dz[0]))
             )
             X, _, Z = np.meshgrid(*pos, indexing="ij")
-            DX, _, DZ = np.meshgrid(dx_c, [float(grid.dy[0])], dz_c, indexing="ij")
+            DX, _, DZ = np.meshgrid(
+                dx_c, np.full(grid.Ny, float(grid.dy[0])), dz_c, indexing="ij"
+            )
 
             xs = X[..., None] + DX[..., None] * ox
             zs = Z[..., None] + DZ[..., None] * oz
@@ -622,9 +624,9 @@ def capture_coupler_harmonic_field(
         0.5 * cell.Ly,
         cell.zmin,
         cell.zmax,
-        cell.nx,
-        cell.ny,
-        cell.nz,
+        cell.nx + 1,
+        cell.ny + 1,
+        cell.nz + 1,
         verbose=0,
     )
     k0 = 2.0 * np.pi * float(frequency) / c
@@ -664,18 +666,20 @@ def capture_coupler_harmonic_field(
     n_dft_steps = max(40, int(np.round(4.0 / (float(frequency) * solver.dt))))
     start_dft = max(0, n_steps - n_dft_steps)
 
-    phasor = np.zeros((grid.Nx, grid.Nz), dtype=np.complex128)
+    phasor = np.zeros((cell.nx, cell.nz), dtype=np.complex128)
     omega = 2.0 * np.pi * float(frequency)
     for step in range(n_steps):
         t = step * solver.dt
         sheet.update(solver, t)
         solver.one_step()
         if step >= start_dft:
-            field_2d = np.asarray(solver.E[:, 0, :, comp_src], dtype=np.complex128)
+            field_2d = np.asarray(
+                solver.E[:-1, 0, :-1, comp_src], dtype=np.complex128
+            )
             phasor += field_2d * np.exp(-1j * omega * t)
     phasor /= float(max(1, n_steps - start_dft))
 
-    ieps_y = np.asarray(solver.ieps[:, 0, :, "y"], dtype=float)
+    ieps_y = np.asarray(solver.ieps[:-1, 0, :-1, "y"], dtype=float)
     eps_map = 1.0 / np.maximum(ieps_y * epsilon_0, 1e-30)
 
     return {

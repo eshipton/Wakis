@@ -288,7 +288,7 @@ def test_dispersion_physics_kk_sum_rule_and_mutations():
     assert rp_u > 1.0 and rc_u > 1.0
     assert not mat_single.is_stable(dt_unstable, courant=0.5)
 
-    grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.01, 0.01, 1, 1, 1, verbose=0)
+    grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.01, 0.01, 2, 2, 2, verbose=0)
     solver = SolverFIT3D(
         grid,
         dt=dt_unstable,

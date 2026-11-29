@@ -14,19 +14,35 @@ S_ij = b_i / a_j with only port j excited.
 import numpy as np
 
 
-def s_matrix(solver_factory, ports, src_time, Nt, freqs, elements=(), **emsolve_kwargs):
+def s_matrix(
+    solver_factory,
+    ports,
+    src_time,
+    Nt,
+    freqs,
+    elements=(),
+    extrapolate=None,
+    return_info=False,
+    **emsolve_kwargs,
+):
     """
     S-matrix of an N-port structure, exciting the ports one at a time.
 
     Runs N simulations. In run j port j is driven with `src_time` and all
-    other ports are passive matched terminations (their resistor Z0).
+    other ports are passive matched terminations (their resistor Z0, which
+    defines the Kurokawa power-wave reference impedance of each port). When
+    `extrapolate` is enabled, a `RingdownStopper` monitors the free ring-down of
+    all port voltages and stops each run once the extrapolated S-column has
+    converged, returning the infinite-time S-matrix of the discrete system;
+    `stop_when_energy_decayed` in `emsolve_kwargs` remains active as a fallback.
 
     Parameters
     ----------
     solver_factory : callable
         Function with no arguments returning a new SolverFIT3D of the structure.
     ports : list of LumpedPort
-        Port templates (not yet simulated). Their `src_time` is ignored.
+        Port templates (not yet simulated). Their `src_time` is ignored; each
+        port's `impedance` [Ohm] is its reference impedance Z0.
     src_time : GaussianSource or other source time profile
         Excitation of the driven port; its spectrum must cover `freqs`.
     Nt : int
@@ -35,17 +51,50 @@ def s_matrix(solver_factory, ports, src_time, Nt, freqs, elements=(), **emsolve_
         Frequencies [Hz].
     elements : list of LumpedElement, optional
         Further lumped elements of the structure (templates, cloned per run).
+    extrapolate : bool or dict, optional
+        If None or False (default), run the standard time-stepping loop and
+        compute S from the recorded port power waves. If True or a dict of
+        keyword options for `wakis.ringdown.RingdownStopper`, use adaptive
+        matrix-pencil ring-down stopping and closed-form tail extrapolation.
+    return_info : bool, optional
+        If True, return `(S, infos)` where `infos` is a list of per-run
+        diagnostic dictionaries from `RingdownStopper.info` (or None when
+        `extrapolate` is disabled). Default is False.
     **emsolve_kwargs
         Passed to `SolverFIT3D.emsolve`, e.g. `stop_when_energy_decayed=1e-4`.
 
     Returns
     -------
     S : ndarray of complex, shape (len(freqs), N, N)
-        S[k, i, j] = b_i / a_j at freqs[k].
+        S[k, i, j] = b_i / a_j at freqs[k], representing the infinite-time
+        discrete S-matrix when extrapolated.
+    infos : list of dict or None, optional
+        Returned only when `return_info=True`; one `RingdownStopper.info` dict
+        per driven port run.
     """
     freqs = np.atleast_1d(np.asarray(freqs, dtype=float))
     n_ports = len(ports)
     S = np.zeros((freqs.size, n_ports, n_ports), dtype=complex)
+    if not extrapolate:
+        for j in range(n_ports):
+            run_ports = []
+            for i, template in enumerate(ports):
+                port = template.clone()
+                port.src_time = src_time if i == j else None
+                port.end_time = src_time.end_time if i == j else 0.0
+                run_ports.append(port)
+            run_elements = [element.clone() for element in elements]
+            solver = solver_factory()
+            solver.emsolve(Nt, source=run_ports + run_elements, **emsolve_kwargs)
+            a_j, _ = run_ports[j].power_waves(freqs)
+            for i, port in enumerate(run_ports):
+                S[:, i, j] = port.power_waves(freqs)[1] / a_j
+        return (S, [None] * n_ports) if return_info else S
+
+    from wakis.ringdown import RingdownStopper
+
+    stopper_kw = {} if extrapolate is True else dict(extrapolate)
+    infos = []
     for j in range(n_ports):
         run_ports = []
         for i, template in enumerate(ports):
@@ -55,11 +104,17 @@ def s_matrix(solver_factory, ports, src_time, Nt, freqs, elements=(), **emsolve_
             run_ports.append(port)
         run_elements = [element.clone() for element in elements]
         solver = solver_factory()
-        solver.emsolve(Nt, source=run_ports + run_elements, **emsolve_kwargs)
-        a_j, _ = run_ports[j].power_waves(freqs)
-        for i, port in enumerate(run_ports):
-            S[:, i, j] = port.power_waves(freqs)[1] / a_j
-    return S
+        stopper = RingdownStopper(run_ports, j, freqs, **stopper_kw)
+        solver.emsolve(
+            Nt,
+            source=run_ports + run_elements,
+            stop_condition=stopper,
+            **emsolve_kwargs,
+        )
+        stopper.finalize(solver)
+        S[:, :, j] = stopper.s_column()
+        infos.append(stopper.info)
+    return (S, infos) if return_info else S
 
 
 def write_touchstone(filename, freqs, S, z0=50.0, comment=None):

@@ -835,8 +835,8 @@ def measure_mmi_1x4_mesh(
     Measure cell counts, min/max steps, feature cell counts across ``w1`` and
     ``g2``, and sidewall node alignment error on ``(x_nodes, y_nodes)``.
     """
-    xv = np.asarray(x_nodes[:-1] if has_ghost else x_nodes, dtype=float)
-    yv = np.asarray(y_nodes[:-1] if has_ghost else y_nodes, dtype=float)
+    xv = np.asarray(x_nodes, dtype=float)
+    yv = np.asarray(y_nodes, dtype=float)
     dx = np.diff(xv)
     dy = np.diff(yv)
 

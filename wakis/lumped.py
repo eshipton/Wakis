@@ -415,14 +415,19 @@ class LumpedPort(LumpedElement):
         return b / a
 
 
-def _dtft(signal, t, freqs):
+def _dtft(signal, t, freqs, chunk=4096):
     """Riemann-sum Fourier transform X(f) = sum_n x_n exp(-2j pi f t_n) dt."""
     t = np.asarray(t, dtype=float)
     freqs = np.atleast_1d(np.asarray(freqs, dtype=float))
     if t.size < 2:
         raise RuntimeError("The element has not been simulated yet.")
-    kernel = np.exp(-2j * np.pi * np.outer(freqs, t))
-    return kernel @ np.asarray(signal, dtype=float) * (t[1] - t[0])
+    signal = np.asarray(signal, dtype=float)
+    out = np.zeros(freqs.size, dtype=complex)
+    for start in range(0, t.size, chunk):
+        sl = slice(start, start + chunk)
+        kernel = np.exp(-2j * np.pi * np.outer(freqs, t[sl]))
+        out += kernel @ signal[sl]
+    return out * (t[1] - t[0])
 
 
 def _mpi_max():

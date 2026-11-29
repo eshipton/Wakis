@@ -206,6 +206,8 @@ class _TensorTranspose:
 
 
 class AdjointStepper:
+    _cpml_high_patched = True
+
     def __init__(self, solver, elements=()):
         """
         Exact (Hermitian) transpose of one `SolverFIT3D` time step, for
@@ -297,6 +299,7 @@ class AdjointStepper:
             self.N = solver.N
             self.dt = solver.dt
             self.cpml = solver.activate_cpml
+            self.periodic = any(bc.lower() == "periodic" for bc in solver.bc_low)
             self.dtype = solver.E.array.dtype
             self.lam_star = None
             self.fused = False
@@ -322,6 +325,9 @@ class AdjointStepper:
         self.N = solver.N
         self.dt = solver.dt
         self.cpml = solver.activate_cpml
+        self.periodic = not self.mpi and any(
+            bc.lower() == "periodic" for bc in solver.bc_low
+        )
         self.dtype = solver.E.array.dtype
         self.ieps = xp.array(solver.ieps.toarray())
         self.imu = xp.asarray(solver.imu.toarray())
@@ -390,12 +396,19 @@ class AdjointStepper:
                 for side, bcs in (("low", solver.bc_low), ("high", solver.bc_high)):
                     if bcs["xyz".index(d)].lower() != "cpml":
                         continue
+                    idx_attr = (
+                        f"idx_H_{d}_high"
+                        if field == "H"
+                        and side == "high"
+                        and hasattr(solver, f"idx_H_{d}_high")
+                        else f"idx_{d}_{side}"
+                    )
                     faces.append(
                         (
                             f"{prefix}_{side}",
                             xp.asarray(getattr(solver, f"pml_b_{field}_{d}_{side}")),
                             xp.asarray(getattr(solver, f"pml_c_{field}_{d}_{side}")),
-                            xp.asarray(getattr(solver, f"idx_{d}_{side}")),
+                            xp.asarray(getattr(solver, idx_attr)),
                         )
                     )
                 self.faces[op] = faces
@@ -635,6 +648,43 @@ class AdjointStepper:
             for sl in low + high:
                 a[sl] = 0
 
+    def _fold_periodic(self, lam_E, lam_H):
+        """
+        Transpose of the periodic boundary copy in `_one_step_with_periodic`,
+        applied in place to `lam_E` and `lam_H`.
+
+        The forward wrapper copies the low periodic boundary into the duplicate
+        high boundary (with Bloch phase) for tangential E and normal H, and
+        zeroes the high boundary for normal E and tangential H. Its Hermitian
+        transpose adds the conjugated-phase high boundary back to the low
+        boundary and zeroes the high boundary in reverse axis order.
+        """
+        s = self.solver
+        nx, ny, nz = s.Nx, s.Ny, s.Nz
+        e = lam_E.reshape((nx, ny, nz, 3), order="F")
+        h = lam_H.reshape((nx, ny, nz, 3), order="F")
+        if s.bc_low[2].lower() == "periodic":
+            ph = np.conj(s.bloch_phase[2])
+            e[:, :, 0, 0] += ph * e[:, :, -1, 0]
+            e[:, :, 0, 1] += ph * e[:, :, -1, 1]
+            e[:, :, -1, :] = 0
+            h[:, :, 0, 2] += ph * h[:, :, -1, 2]
+            h[:, :, -1, :] = 0
+        if s.bc_low[1].lower() == "periodic":
+            ph = np.conj(s.bloch_phase[1])
+            e[:, 0, :, 0] += ph * e[:, -1, :, 0]
+            e[:, 0, :, 2] += ph * e[:, -1, :, 2]
+            e[:, -1, :] = 0
+            h[:, 0, :, 1] += ph * h[:, -1, :, 1]
+            h[:, -1, :] = 0
+        if s.bc_low[0].lower() == "periodic":
+            ph = np.conj(s.bloch_phase[0])
+            e[0, :, :, 1] += ph * e[-1, :, :, 1]
+            e[0, :, :, 2] += ph * e[-1, :, :, 2]
+            e[-1, :, :] = 0
+            h[0, :, :, 0] += ph * h[-1, :, :, 0]
+            h[-1, :, :] = 0
+
     def step(self, lam):
         """
         Apply the transposed time step to adjoint variables.
@@ -662,11 +712,26 @@ class AdjointStepper:
         out = {}
         if not corrections and not self.beams:
             # The solver step is the whole step: lam_E* = lam_E'
-            lam_star = lam["E"]
+            lam_star = (
+                lam["E"].copy() if (self.periodic and not self.fused) else lam["E"]
+            )
             out.update(self._base_step(lam, lam_star))
             self.lam_star = lam_star
             return out
-        lam_star = lam["E"].copy() if corrections else lam["E"]
+        if (
+            self.periodic
+            and not self.fused
+            and not self.lumped
+            and self.solver.one_step
+            == getattr(self.solver, "_one_step_with_periodic", None)
+        ):
+            lam = dict(lam, E=lam["E"].copy(), H=lam["H"].copy())
+            self._fold_periodic(lam["E"], lam["H"])
+        lam_star = (
+            lam["E"].copy()
+            if (corrections or (self.periodic and not self.fused))
+            else lam["E"]
+        )
         extra = self.xp.zeros_like(lam_star) if corrections else None
         for ext in corrections:
             ext.transpose_post(lam, lam_star, extra, out)
@@ -692,15 +757,23 @@ class AdjointStepper:
     def _base_step(self, lam, lam_E):
         """Transpose of the solver step, given the adjoint lam_E of its E."""
         if self.tete is not None:
+            if self.periodic:
+                lam_H = lam["H"].copy()
+                self._fold_periodic(lam_E, lam_H)
+                return self.tete.step(dict(lam, E=lam_E, H=lam_H))
             return self.tete.step(dict(lam, E=lam_E))
         if self.fused:
             return self._fused_base_step(lam, lam_E)
+        lam_H_in = lam["H"]
+        if self.periodic:
+            lam_H_in = lam_H_in.copy()
+            self._fold_periodic(lam_E, lam_H_in)
         out = {}
         if not self.cpml:
             # In place: lam_H = lam_H' + dt B^H lam_E, lam_E = (1 - S) lam_E - dt A^H lam_H*
             lam_H = self.Bt @ lam_E
             lam_H *= self.dt
-            lam_H += lam["H"]
+            lam_H += lam_H_in
             if self.mpi:
                 # Reverse of the H exchange between the two half steps
                 self._fold_ghosts([lam_H])
@@ -718,7 +791,7 @@ class AdjointStepper:
 
         # Reverse of the E half step: E' = (1 - S) E + dt ieps s (Dt H' + psiE')
         nu = self.dt * self.ieps * lam_E
-        lam_H = lam["H"].copy()
+        lam_H = lam_H_in.copy()
         for T, d, S, s, op, prefix in _E_TERMS:
             nu_T = self._comp(nu, T)
             beta = s * nu_T

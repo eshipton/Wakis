@@ -298,9 +298,7 @@ def test_v1_exb_drift_low_and_high_gamma():
             assert rel_x_err <= 1e-13, f"{pusher} failed drift x at gamma={gamma_d}"
             assert rel_y_err <= 1e-14, f"{pusher} failed drift y at gamma={gamma_d}"
             np.testing.assert_allclose(u_sync[:, 0], gamma_d * v_d, rtol=1e-13)
-            np.testing.assert_allclose(
-                u_sync[:, 1], 0.0, atol=1e-13 * (gamma_d * v_d)
-            )
+            np.testing.assert_allclose(u_sync[:, 1], 0.0, atol=1e-13 * (gamma_d * v_d))
 
         # Boris pusher on the identical setup
         _, x_boris, _, _ = integrate_trajectory(
@@ -536,9 +534,9 @@ def _build_v2_solver(grid_kind: str, Nx: int = 8, Ny: int = 8, Nz: int = 8):
             ymax=L,
             zmin=0.0,
             zmax=L,
-            Nx=Nx,
-            Ny=Ny,
-            Nz=Nz,
+            Nx=Nx + 1,
+            Ny=Ny + 1,
+            Nz=Nz + 1,
             verbose=0,
         )
     elif grid_kind == "graded":
@@ -559,7 +557,6 @@ def _build_v2_solver(grid_kind: str, Nx: int = 8, Ny: int = 8, Nz: int = 8):
             x=x_nodes,
             y=y_nodes,
             z=z_nodes,
-            boundary_at_domain_edge=False,
             verbose=0,
         )
     else:
@@ -698,7 +695,9 @@ def test_v2_mutation_naive_deposit_breaks_gauss(grid_kind, order):
 # ============================================================================
 
 
-def _run_cold_plasma_oscillation(order: int = 1, gather: str = "galerkin", n_steps: int = 240):
+def _run_cold_plasma_oscillation(
+    order: int = 1, gather: str = "galerkin", n_steps: int = 240
+):
     """Run a 1D-in-3D cold plasma oscillation in a periodic box and return diagnostics."""
     Nx, Ny, Nz = 2, 2, 32
     Lx, Ly, Lz = 0.02, 0.02, 0.32  # dz = 0.01 m
@@ -712,9 +711,9 @@ def _run_cold_plasma_oscillation(order: int = 1, gather: str = "galerkin", n_ste
         ymax=Ly,
         zmin=0.0,
         zmax=Lz,
-        Nx=Nx,
-        Ny=Ny,
-        Nz=Nz,
+        Nx=Nx + 1,
+        Ny=Ny + 1,
+        Nz=Nz + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -781,7 +780,7 @@ def _run_cold_plasma_oscillation(order: int = 1, gather: str = "galerkin", n_ste
     for step in range(1, n_steps + 1):
         solver.one_step()
         t_hist[step] = step * solver.dt
-        Ez_1d = np.mean(solver.E[:, :, :, "z"], axis=(0, 1))
+        Ez_1d = np.mean(solver.E[:-1, :-1, :-1, "z"], axis=(0, 1))
         ez_mode[step] = (2.0 / Nz) * np.sum(Ez_1d * sin_basis)
         ke_hist[step] = ps.kinetic_energy(synchronised=True)
         ue_hist[step] = solver.field_energy()
@@ -879,7 +878,10 @@ def test_cold_plasma_dispersion_closed_form_vs_alias_sum(monkeypatch):
                     )
                 elif order == 2 and gather == "momentum":
                     assert (
-                        abs(kappa2_closed - (1.0 - (5.0 / 6.0) * s2 + (1.0 / 24.0) * s2 * s2))
+                        abs(
+                            kappa2_closed
+                            - (1.0 - (5.0 / 6.0) * s2 + (1.0 / 24.0) * s2 * s2)
+                        )
                         <= 1e-12
                     )
                     wrong_p2 = 1.0 - s2 + (2.0 / 15.0) * s2 * s2
@@ -900,9 +902,7 @@ def test_cold_plasma_dispersion_closed_form_vs_alias_sum(monkeypatch):
     w_mut = solver_mod.cold_plasma_dispersion_discrete(
         omega_p0, dt, dz, np.pi / (4.0 * dz), order=2, gather="momentum"
     )
-    w_ref = orig_disp(
-        omega_p0, dt, dz, np.pi / (4.0 * dz), order=2, gather="momentum"
-    )
+    w_ref = orig_disp(omega_p0, dt, dz, np.pi / (4.0 * dz), order=2, gather="momentum")
     assert abs(w_mut - w_ref) / w_ref > 1.0e-2
 
 
@@ -1078,9 +1078,9 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
         ymax=L,
         zmin=0.0,
         zmax=L,
-        Nx=N_phys,
-        Ny=N_phys,
-        Nz=N_phys,
+        Nx=N_phys + 1,
+        Ny=N_phys + 1,
+        Nz=N_phys + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -1100,7 +1100,15 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
 
     # 1. Local 1-step unscreened gradient proxy at asymmetric position (4.31, 4.67, 4.42)
     q_loc = deposit_charge(
-        xi, eta, zeta, np.array([Q_macro]), N_phys, N_phys, N_phys, order=order, periodic=(False, False, False)
+        xi,
+        eta,
+        zeta,
+        np.array([Q_macro]),
+        N_phys,
+        N_phys,
+        N_phys,
+        order=order,
+        periodic=(False, False, False),
     )
     Ex_loc = np.zeros((N_phys, N_phys, N_phys), order="F")
     Ey_loc = np.zeros((N_phys, N_phys, N_phys), order="F")
@@ -1108,10 +1116,24 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
     Ex_loc[:-1, :, :] = -(q_loc[1:, :, :] - q_loc[:-1, :, :]) / (eps_0 * dx * dx)
     Ey_loc[:, :-1, :] = -(q_loc[:, 1:, :] - q_loc[:, :-1, :]) / (eps_0 * dx * dx)
     Ez_loc[:, :, :-1] = -(q_loc[:, :, 1:] - q_loc[:, :, :-1]) / (eps_0 * dx * dx)
-    E_loc_tup = (Ex_loc.reshape(-1, order="F"), Ey_loc.reshape(-1, order="F"), Ez_loc.reshape(-1, order="F"))
+    E_loc_tup = (
+        Ex_loc.reshape(-1, order="F"),
+        Ey_loc.reshape(-1, order="F"),
+        Ez_loc.reshape(-1, order="F"),
+    )
     B_zero_8 = (np.zeros(N_phys**3), np.zeros(N_phys**3), np.zeros(N_phys**3))
     ex_l, ey_l, ez_l, _, _, _ = gather_fields(
-        xi, eta, zeta, E_loc_tup, B_zero_8, N_phys, N_phys, N_phys, order=order, gather="galerkin", periodic=(False, False, False)
+        xi,
+        eta,
+        zeta,
+        E_loc_tup,
+        B_zero_8,
+        N_phys,
+        N_phys,
+        N_phys,
+        order=order,
+        gather="galerkin",
+        periodic=(False, False, False),
     )
     if order == 1:
         # Exact analytical CIC-deposit + NGP-gather 1-step self-field formula:
@@ -1132,15 +1154,27 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
     else:
         # Empirical regression band for p=2 (TSC) sub-cell self-field on local gradient proxy
         assert ex_l[0] < 0.0 and ey_l[0] > 0.0 and ez_l[0] < 0.0
-        assert 0.5 * E_coulomb <= float(np.hypot(ex_l[0], np.hypot(ey_l[0], ez_l[0]))) <= E_coulomb
+        assert (
+            0.5 * E_coulomb
+            <= float(np.hypot(ex_l[0], np.hypot(ey_l[0], ez_l[0])))
+            <= E_coulomb
+        )
 
     # 2. Periodic 3D Poisson solve: on a collocated nodal difference E_node = -(phi_{i+1}-phi_{i-1})/(2*dx)
     # where deposit and gather share the identical nodal stencil S^(p), self-force vanishes to machine
     # precision (Birdsall & Langdon Ch. 8); on staggered Yee edges, gather="momentum" reduces the
     # sub-cell self-force relative to gather="galerkin".
     q_per = deposit_charge(
-        xi, eta, zeta, np.array([Q_macro]), N_phys, N_phys, N_phys, order=order, periodic=(True, True, True)
-    )
+        xi,
+        eta,
+        zeta,
+        np.array([Q_macro]),
+        N_phys + 1,
+        N_phys + 1,
+        N_phys + 1,
+        order=order,
+        periodic=(True, True, True),
+    )[:N_phys, :N_phys, :N_phys]
     q_hat = np.fft.fftn(q_per - np.mean(q_per))
     k_1d = 2.0 * np.pi * np.fft.fftfreq(N_phys, d=dx)
     kx, ky, kz = np.meshgrid(k_1d, k_1d, k_1d, indexing="ij")
@@ -1162,15 +1196,47 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
     ez_colloc = float(np.sum(w_nod * Ez_nod))
     assert float(np.hypot(ex_colloc, np.hypot(ey_colloc, ez_colloc))) <= 1e-13
 
-    Ex_per = -(np.roll(phi_per, -1, axis=0) - phi_per) / dx
-    Ey_per = -(np.roll(phi_per, -1, axis=1) - phi_per) / dx
-    Ez_per = -(np.roll(phi_per, -1, axis=2) - phi_per) / dx
-    E_per_tup = (Ex_per.reshape(-1, order="F"), Ey_per.reshape(-1, order="F"), Ez_per.reshape(-1, order="F"))
+    Ex_per = np.zeros((N_phys + 1, N_phys + 1, N_phys + 1), order="F")
+    Ey_per = np.zeros((N_phys + 1, N_phys + 1, N_phys + 1), order="F")
+    Ez_per = np.zeros((N_phys + 1, N_phys + 1, N_phys + 1), order="F")
+    Ex_per[:N_phys, :N_phys, :N_phys] = -(np.roll(phi_per, -1, axis=0) - phi_per) / dx
+    Ey_per[:N_phys, :N_phys, :N_phys] = -(np.roll(phi_per, -1, axis=1) - phi_per) / dx
+    Ez_per[:N_phys, :N_phys, :N_phys] = -(np.roll(phi_per, -1, axis=2) - phi_per) / dx
+    E_per_tup = (
+        Ex_per.reshape(-1, order="F"),
+        Ey_per.reshape(-1, order="F"),
+        Ez_per.reshape(-1, order="F"),
+    )
+    B_zero_per = (
+        np.zeros((N_phys + 1) ** 3),
+        np.zeros((N_phys + 1) ** 3),
+        np.zeros((N_phys + 1) ** 3),
+    )
     ex_pm, ey_pm, ez_pm, _, _, _ = gather_fields(
-        xi, eta, zeta, E_per_tup, B_zero_8, N_phys, N_phys, N_phys, order=order, gather="momentum", periodic=(True, True, True)
+        xi,
+        eta,
+        zeta,
+        E_per_tup,
+        B_zero_per,
+        N_phys + 1,
+        N_phys + 1,
+        N_phys + 1,
+        order=order,
+        gather="momentum",
+        periodic=(True, True, True),
     )
     ex_pg, ey_pg, ez_pg, _, _, _ = gather_fields(
-        xi, eta, zeta, E_per_tup, B_zero_8, N_phys, N_phys, N_phys, order=order, gather="galerkin", periodic=(True, True, True)
+        xi,
+        eta,
+        zeta,
+        E_per_tup,
+        B_zero_per,
+        N_phys + 1,
+        N_phys + 1,
+        N_phys + 1,
+        order=order,
+        gather="galerkin",
+        periodic=(True, True, True),
     )
     E_pm_mag = float(np.hypot(ex_pm[0], np.hypot(ey_pm[0], ez_pm[0])))
     E_pg_mag = float(np.hypot(ex_pg[0], np.hypot(ey_pg[0], ez_pg[0])))
@@ -1267,7 +1333,9 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
     u_bound = (e_charge * E_self_mag / m_e) * T_run
     dr_bound = 0.5 * (e_charge * E_self_mag / m_e) * (T_run * T_run)
     u_num = float(np.hypot(sp.ux[0], np.hypot(sp.uy[0], sp.uz[0])))
-    dr_num = float(np.hypot(sp.x[0] - x_pos, np.hypot(sp.y[0] - y_pos, sp.z[0] - z_pos)))
+    dr_num = float(
+        np.hypot(sp.x[0] - x_pos, np.hypot(sp.y[0] - y_pos, sp.z[0] - z_pos))
+    )
     assert 0.5 * u_bound <= u_num <= 1.05 * u_bound
     assert 0.5 * dr_bound <= dr_num <= 1.05 * dr_bound
     assert dr_num / dx <= (5.0e-5 if order == 1 else 2.0e-5)
@@ -1284,7 +1352,15 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
 
     xi_sym = np.array([4.0])
     q_sym = deposit_charge(
-        xi_sym, xi_sym, xi_sym, np.array([Q_macro]), solver.Nx, solver.Ny, solver.Nz, order=order, periodic=(False, False, False)
+        xi_sym,
+        xi_sym,
+        xi_sym,
+        np.array([Q_macro]),
+        solver.Nx,
+        solver.Ny,
+        solver.Nz,
+        order=order,
+        periodic=(False, False, False),
     )
     rhs_sym = q_sym[1:N_phys, 1:N_phys, 1:N_phys].reshape(-1, order="C") / (eps_0 * dx)
     phi_sym = np.zeros((solver.Nx, solver.Ny, solver.Nz), dtype=np.float64)
@@ -1293,11 +1369,25 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
     )
     Ex_sym = np.zeros((solver.Nx, solver.Ny, solver.Nz), dtype=np.float64)
     Ex_sym[:N_phys, :N_phys, :N_phys] = (
-        -(phi_sym[1 : N_phys + 1, :N_phys, :N_phys] - phi_sym[:N_phys, :N_phys, :N_phys]) / dx
+        -(
+            phi_sym[1 : N_phys + 1, :N_phys, :N_phys]
+            - phi_sym[:N_phys, :N_phys, :N_phys]
+        )
+        / dx
     )
     E_sym_tup = (Ex_sym.reshape(-1, order="F"), np.zeros(solver.N), np.zeros(solver.N))
     ex_sym_ok, _, _, _, _, _ = gather_fields(
-        xi_sym, xi_sym, xi_sym, E_sym_tup, B_zero, solver.Nx, solver.Ny, solver.Nz, order=order, gather="momentum", periodic=(False, False, False)
+        xi_sym,
+        xi_sym,
+        xi_sym,
+        E_sym_tup,
+        B_zero,
+        solver.Nx,
+        solver.Ny,
+        solver.Nz,
+        order=order,
+        gather="momentum",
+        periodic=(False, False, False),
     )
     assert abs(float(ex_sym_ok[0])) <= 1e-13
 
@@ -1310,7 +1400,17 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
         ),
     )
     ex_l_mut, ey_l_mut, ez_l_mut, _, _, _ = gather_fields(
-        xi, eta, zeta, E_loc_tup, B_zero_8, N_phys, N_phys, N_phys, order=order, gather="galerkin", periodic=(False, False, False)
+        xi,
+        eta,
+        zeta,
+        E_loc_tup,
+        B_zero_8,
+        N_phys,
+        N_phys,
+        N_phys,
+        order=order,
+        gather="galerkin",
+        periodic=(False, False, False),
     )
     dE_l_mut = float(
         np.hypot(
@@ -1320,7 +1420,17 @@ def test_self_force_stationary_particle_in_pec_box(order, monkeypatch):
     )
     assert dE_l_mut > 3.0
     ex_sym_mut, _, _, _, _, _ = gather_fields(
-        xi_sym, xi_sym, xi_sym, E_sym_tup, B_zero, solver.Nx, solver.Ny, solver.Nz, order=order, gather="momentum", periodic=(False, False, False)
+        xi_sym,
+        xi_sym,
+        xi_sym,
+        E_sym_tup,
+        B_zero,
+        solver.Nx,
+        solver.Ny,
+        solver.Nz,
+        order=order,
+        gather="momentum",
+        periodic=(False, False, False),
     )
     assert abs(float(ex_sym_mut[0])) > 3.0
 
@@ -1359,7 +1469,7 @@ def test_coupled_step_second_order_time_centring(monkeypatch):
         T_total = 1.6e-10
         dt = T_total / n_steps
 
-        grid = GridFIT3D(0.0, Lx, 0.0, Ly, 0.0, Lz, Nx, Ny, Nz, verbose=0)
+        grid = GridFIT3D(0.0, Lx, 0.0, Ly, 0.0, Lz, Nx + 1, Ny + 1, Nz + 1, verbose=0)
         solver = SolverFIT3D(
             grid,
             bc_low=["periodic", "periodic", "periodic"],
@@ -1370,8 +1480,8 @@ def test_coupled_step_second_order_time_centring(monkeypatch):
 
         omega_dt = (2.0 / dt) * np.arcsin(0.5 * c_light * dt * kappa_z)
         E0 = 1.5e7
-        z_nodes = np.arange(Nz) * dz
-        z_mid = (np.arange(Nz) + 0.5) * dz
+        z_nodes = np.arange(Nz + 1) * dz
+        z_mid = np.append((np.arange(Nz) + 0.5) * dz, Lz)
 
         Ex_init = E0 * np.cos(k_z * z_nodes)[None, None, :]
         Hy_init = (
@@ -1379,8 +1489,8 @@ def test_coupled_step_second_order_time_centring(monkeypatch):
             * np.sin(k_z * z_mid)[None, None, :]
             * np.sin(0.5 * omega_dt * dt)
         )
-        solver.E[:, :, :, "x"] = np.broadcast_to(Ex_init, (Nx, Ny, Nz))
-        solver.H[:, :, :, "y"] = np.broadcast_to(Hy_init, (Nx, Ny, Nz))
+        solver.E[:, :, :, "x"] = np.broadcast_to(Ex_init, (Nx + 1, Ny + 1, Nz + 1))
+        solver.H[:, :, :, "y"] = np.broadcast_to(Hy_init, (Nx + 1, Ny + 1, Nz + 1))
 
         sp = Species(name="electron", charge=-e_charge, mass=m_e)
         sp.add_particles(
@@ -1410,7 +1520,9 @@ def test_coupled_step_second_order_time_centring(monkeypatch):
     r_ref = _run_coupled(1280)
     r_norm = float(np.linalg.norm(r_ref))
 
-    errs_normal = [float(np.linalg.norm(_run_coupled(n) - r_ref) / r_norm) for n in n_list]
+    errs_normal = [
+        float(np.linalg.norm(_run_coupled(n) - r_ref) / r_norm) for n in n_list
+    ]
     slope_normal = float(-np.polyfit(np.log(n_list), np.log(errs_normal), 1)[0])
     assert 1.95 <= slope_normal <= 2.05
 
@@ -1438,9 +1550,7 @@ def test_coupled_step_second_order_time_centring(monkeypatch):
         errs_mut_half = [
             float(np.linalg.norm(_run_coupled(n) - r_ref) / r_norm) for n in n_list
         ]
-        slope_mut_half = float(
-            -np.polyfit(np.log(n_list), np.log(errs_mut_half), 1)[0]
-        )
+        slope_mut_half = float(-np.polyfit(np.log(n_list), np.log(errs_mut_half), 1)[0])
         assert slope_mut_half < 1.2
         assert errs_mut_half[-1] > 50.0 * errs_normal[-1]
 
@@ -1586,7 +1696,9 @@ def test_mid_step_bit_identical_when_empty(use_cpml):
         hooks_called = [0]
         if attach_empty_hook:
             s.mid_step = lambda solver: None
-            s.register_mid_step(lambda solver: hooks_called.__setitem__(0, hooks_called[0] + 1))
+            s.register_mid_step(
+                lambda solver: hooks_called.__setitem__(0, hooks_called[0] + 1)
+            )
 
         for n in range(25):
             src.update(s, n * s.dt)
@@ -1614,9 +1726,9 @@ def test_current_source_and_particle_solver_share_edges():
             ymax=0.04,
             zmin=0.0,
             zmax=0.04,
-            Nx=6,
-            Ny=6,
-            Nz=6,
+            Nx=6 + 1,
+            Ny=6 + 1,
+            Nz=6 + 1,
             verbose=0,
         )
         return SolverFIT3D(
@@ -1698,7 +1810,9 @@ def test_usersguide_particles_snippet_executes():
     ps = ns["ps"]
     assert ns["electrons"].n_particles > 0
     assert ps.gauss_residual() <= 1e-12
-    assert abs(ps.injected_charge() - (ps.total_charge() + ps.absorbed_charge())) <= 1e-20
+    assert (
+        abs(ps.injected_charge() - (ps.total_charge() + ps.absorbed_charge())) <= 1e-20
+    )
 
 
 def test_mid_step_signature_inspection_once():
@@ -1730,7 +1844,16 @@ def test_mid_step_signature_inspection_once():
 def test_attach_rejects_unhooked_step_variants():
     """Verify ``ParticleSolver.attach()`` raises ``ValueError`` for unhooked ``SolverFIT3D`` step variants."""
     grid = GridFIT3D(
-        xmin=0.0, xmax=0.04, ymin=0.0, ymax=0.04, zmin=0.0, zmax=0.04, Nx=4, Ny=4, Nz=4, verbose=0
+        xmin=0.0,
+        xmax=0.04,
+        ymin=0.0,
+        ymax=0.04,
+        zmin=0.0,
+        zmax=0.04,
+        Nx=4,
+        Ny=4,
+        Nz=4,
+        verbose=0,
     )
     solver = SolverFIT3D(grid, verbose=0)
     sp = Species()
@@ -1887,9 +2010,9 @@ def test_cpml_face_absorption_gauss_and_bookkeeping(monkeypatch):
         ymax=0.06,
         zmin=0.0,
         zmax=0.12,
-        Nx=6,
-        Ny=6,
-        Nz=12,
+        Nx=6 + 1,
+        Ny=6 + 1,
+        Nz=12 + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -1915,9 +2038,7 @@ def test_cpml_face_absorption_gauss_and_bookkeeping(monkeypatch):
         w=np.full(n_p, 2.5e7),
     )
 
-    ps = ParticleSolver(
-        solver, species=[sp], pusher="boris", shape=2
-    ).attach()
+    ps = ParticleSolver(solver, species=[sp], pusher="boris", shape=2).attach()
     assert ps.boundaries.xi_max[2] == 8.0
     q_init = ps.total_charge()
     ke_init = sp.kinetic_energy()
@@ -1959,7 +2080,16 @@ def test_cpml_face_absorption_gauss_and_bookkeeping(monkeypatch):
 def test_mpi_configuration_validation():
     """ParticleSolver validates grid.use_mpi, shape=1, filter=False, and z-slab geometry under use_mpi=True."""
     grid = GridFIT3D(
-        xmin=0.0, xmax=0.04, ymin=0.0, ymax=0.04, zmin=0.0, zmax=0.04, Nx=4, Ny=4, Nz=4, verbose=0
+        xmin=0.0,
+        xmax=0.04,
+        ymin=0.0,
+        ymax=0.04,
+        zmin=0.0,
+        zmax=0.04,
+        Nx=4,
+        Ny=4,
+        Nz=4,
+        verbose=0,
     )
     solver = SolverFIT3D(grid, verbose=0)
     sp = Species()
@@ -1988,8 +2118,27 @@ def test_mpi_configuration_validation():
 
     # Longitudinal periodic z with use_mpi=True must raise NotImplementedError
     grid_mpi_per = GridFIT3D(
-        xmin=0.0, xmax=0.04, ymin=0.0, ymax=0.04, zmin=0.0, zmax=0.04, Nx=4, Ny=4, Nz=4, verbose=0
+        xmin=0.0,
+        xmax=0.04,
+        ymin=0.0,
+        ymax=0.04,
+        zmin=0.0,
+        zmax=0.04,
+        Nx=4,
+        Ny=4,
+        Nz=4,
+        verbose=0,
     )
+    grid_mpi_per.use_mpi = True
+    grid_mpi_per.comm = None
+    grid_mpi_per.rank = 0
+    grid_mpi_per.size = 1
+    grid_mpi_per.NZ = grid_mpi_per.Nz
+    grid_mpi_per.ZMIN = grid_mpi_per.zmin
+    grid_mpi_per.ZMAX = grid_mpi_per.zmax
+    grid_mpi_per.Z = grid_mpi_per.z
+    grid_mpi_per.local_rank = 0
+    grid_mpi_per.local_size = 1
     with pytest.raises(NotImplementedError, match="Longitudinal periodic MPI"):
         SolverFIT3D(
             grid_mpi_per,
@@ -2206,7 +2355,3 @@ def test_particle_solver_profile_flag_and_mutation(monkeypatch):
     solver.one_step()
     assert ps._last_push_gather_s > 0.0
     assert ps._last_deposit_s > 0.0
-
-
-
-

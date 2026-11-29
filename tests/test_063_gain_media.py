@@ -133,7 +133,7 @@ def test_ground_state_passive_lorentz():
     thickness = 0.1
     dz = 5.0e-3
     grid = wakis.GridFIT3D(
-        -0.01, 0.01, -0.01, 0.01, -0.5, 0.5, 2, 2, int(1.0 / dz), verbose=0
+        -0.01, 0.01, -0.01, 0.01, -0.5, 0.5, 2, 2, int(1.0 / dz) + 1, verbose=0
     )
 
     def run_slab(material):
@@ -252,7 +252,7 @@ def test_small_signal_gain_slab():
 
     dz = 25.0e-9  # lambda_0 / 40
     grid = wakis.GridFIT3D(
-        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, -2.0e-6, 6.0e-6, 2, 2, int(8.0e-6 / dz), verbose=0
+        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, -2.0e-6, 6.0e-6, 2, 2, int(8.0e-6 / dz) + 1, verbose=0
     )
     z_mons = [0.5e-6, 1.5e-6, 2.5e-6, 3.5e-6, L + 0.6e-6]
 
@@ -402,7 +402,7 @@ def test_saturation_law():
     Z0 = np.sqrt(mu_0 / epsilon_0)
 
     grid = wakis.GridFIT3D(
-        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, -1.5e-6, 5.5e-6, 2, 2, int(7.0e-6 / dz), verbose=0
+        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, -1.5e-6, 5.5e-6, 2, 2, int(7.0e-6 / dz) + 1, verbose=0
     )
 
     def run_cw_slab(mat, E_in_target, n_periods=45):
@@ -571,7 +571,7 @@ def test_fabry_perot_laser():
     I_sat = fg_ref.saturation_intensity(W_p=W_p_th)
 
     z_min, z_max = -1.2e-6, 2.4e-6
-    Nz = int(round((z_max - z_min) / dz))
+    Nz = int(round((z_max - z_min) / dz)) + 1
     grid = wakis.GridFIT3D(
         -1.0e-6, 1.0e-6, -1.0e-6, 1.0e-6, z_min, z_max, 2, 2, Nz, verbose=0
     )
@@ -730,7 +730,7 @@ def test_energy_accounting():
         ground-state absorption (N_1 > N_2 or g0 < 0) decreases W_EM.
     """
     N, L = 12, 0.12
-    grid = wakis.GridFIT3D(-L / 2, L / 2, -L / 2, L / 2, -L / 2, L / 2, N, N, N, verbose=0)
+    grid = wakis.GridFIT3D(-L / 2, L / 2, -L / 2, L / 2, -L / 2, L / 2, N + 1, N + 1, N + 1, verbose=0)
 
     def run_pec_cavity(mat):
         solver = wakis.SolverFIT3D(

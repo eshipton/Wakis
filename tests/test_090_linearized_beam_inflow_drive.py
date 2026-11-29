@@ -60,7 +60,9 @@ def _build_drift_solver_and_beam(
     steps_per_period = int(np.ceil(1.0 / (freq * dt_cfl)))
     dt = 1.0 / (freq * steps_per_period)
 
-    grid = GridFIT3D(-a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(
+        -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, nx + 1, ny + 1, nz + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         dt=dt,
@@ -514,7 +516,9 @@ def test_inflow_rejected_without_open_drifting_axis():
     with pytest.raises(ValueError, match="drifting beam"):
         LinearizedBeam(u0=0.0, rho0=-1.0e-18, gamma0=1.0, axis="z", inflow_rho1=drive)
 
-    grid = GridFIT3D(-1e-3, 1e-3, -1e-3, 1e-3, 0.0, 0.01, 4, 4, 20, verbose=0)
+    grid = GridFIT3D(
+        -1e-3, 1e-3, -1e-3, 1e-3, 0.0, 0.01, 4 + 1, 4 + 1, 20 + 1, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         bc_low=["pec", "pec", "periodic"],

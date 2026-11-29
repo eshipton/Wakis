@@ -472,7 +472,7 @@ def test_part3_active_threshold_li_clamping_and_doughnut_with_mutations():
     # --- Code-path mutation checks (must fail) ---
     # Mutation 3a: Mutating `compute_modal_confinement_2d` by inverting the active fill mask
     # (`1 - fill_2d`, placing gain in air instead of the silicon bars) corrupts Gamma_conf
-    ey_unit_2d = np.real(solver.E.to_matrix("y")[:, 0, :])
+    ey_unit_2d = np.real(solver.E.to_matrix("y")[:-1, 0, :-1])
     gamma_conf_mut = h.compute_modal_confinement_2d(
         ey_unit_2d,
         1.0 - meta["fill_2d"],
@@ -523,30 +523,26 @@ def test_part3_active_threshold_li_clamping_and_doughnut_with_mutations():
         eps_r=1.0,
     )
     iz_ap = int(np.argmin(np.abs(z_fin - 0.65e-6)))
-    slv_fin.E.from_matrix(np.repeat(dough_ey_2d[:, None, :], slv_fin.Ny, axis=1), "y")
-    slv_fin.H.from_matrix(
-        np.repeat((-dough_ey_2d / 376.7303)[:, None, :], slv_fin.Ny, axis=1), "x"
-    )
+    slv_fin.E[:, :, :, "y"] = dough_ey_2d[:, None, :]
+    slv_fin.H[:, :, :, "x"] = (-dough_ey_2d / 376.7303)[:, None, :]
     n2f_test.update(slv_fin, 0.0)
     proj_odd = h.project_near2far_doughnut(n2f_test, thetas_deg)
     _assert_doughnut_farfield_null(thetas_deg, proj_odd["I_farfield_fit"], max_null_ratio=2.0e-3)
 
     # Now mutate the recorded Near2FarMonitor tangential field on x > 0 (flipping parity)
     ey_even = dough_ey_2d.copy()
-    ey_even[slv_fin.Nx // 2 :, :] *= -1.0
+    ey_even[dough_ey_2d.shape[0] // 2 :, :] *= -1.0
     n2f_mut = Near2FarMonitor(
         frequencies=[f0],
         center=(0.0, 0.5 * dx, +0.65e-6),
         size=(float(x_fin[-11] - x_fin[10]), dx, 0.0),
         eps_r=1.0,
     )
-    slv_fin.E.from_matrix(np.repeat(ey_even[:, None, :], slv_fin.Ny, axis=1), "y")
-    slv_fin.H.from_matrix(
-        np.repeat((-ey_even / 376.7303)[:, None, :], slv_fin.Ny, axis=1), "x"
-    )
+    slv_fin.E[:, :, :, "y"] = ey_even[:, None, :]
+    slv_fin.H[:, :, :, "x"] = (-ey_even / 376.7303)[:, None, :]
     n2f_mut.update(slv_fin, 0.0)
     proj_mut = h.project_near2far_doughnut(n2f_mut, thetas_deg)
-    assert abs(float(dough_ey_2d[slv_fin.Nx // 4, iz_ap])) > 0.0
+    assert abs(float(dough_ey_2d[dough_ey_2d.shape[0] // 4, iz_ap])) > 0.0
     with pytest.raises(AssertionError):
         _assert_doughnut_farfield_null(
             thetas_deg, proj_mut["I_farfield_fit"], max_null_ratio=2.0e-3

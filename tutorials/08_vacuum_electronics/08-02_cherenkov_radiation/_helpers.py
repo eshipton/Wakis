@@ -588,9 +588,9 @@ def run_single_dielectric_case(
         l_xy_actual,
         zmin_sim,
         zmax_sim,
-        nx,
-        ny,
-        nz_sim,
+        nx + 1,
+        ny + 1,
+        nz_sim + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -628,7 +628,8 @@ def run_single_dielectric_case(
     y_arr = solver.grid.y[: solver.Ny].copy()
     iy0 = int(np.argmin(np.abs(y_arr)))
     ix0 = int(np.argmin(np.abs(x_arr)))
-    z_arr = solver.z[z_slice].copy()
+    z_centers = 0.5 * (solver.grid.z[:-1] + solver.grid.z[1:])
+    z_arr = z_centers[z_slice].copy()
 
     # Optional animation frame steps while the bunch crosses [zmin_m + 3 mm, zmax_m - 3 mm]
     if n_frames > 0:
@@ -962,7 +963,7 @@ def run_task_dispersive(quick: bool = False) -> dict:
     ny = nx
     nz = int(round((zmax_m - zmin_m) / dz_m))
 
-    grid = GridFIT3D(-l_xy_m, l_xy_m, -l_xy_m, l_xy_m, zmin_m, zmax_m, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(-l_xy_m, l_xy_m, -l_xy_m, l_xy_m, zmin_m, zmax_m, nx + 1, ny + 1, nz + 1, verbose=0)
     solver = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "cpml"],
@@ -1109,9 +1110,9 @@ def run_single_vacuum_scheme(
         0.5 * a_pipe_m,
         zmin_m,
         zmin_m + ncells_z * dz_actual,
-        ncells_x,
-        ncells_x,
-        ncells_z,
+        ncells_x + 1,
+        ncells_x + 1,
+        ncells_z + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -1151,7 +1152,8 @@ def run_single_vacuum_scheme(
     delta_xy[ixs - 1, iys - 1] = 1.0 / (solver.tdx[ixs] * solver.tdy[iys])
     delta_hat = dstn(delta_xy, type=1)
 
-    kz = 2.0 * np.pi * rfftfreq(nz, d=dz_actual)
+    nz_cells = nz - 1
+    kz = 2.0 * np.pi * rfftfreq(nz_cells, d=dz_actual)
     kz_d = (2.0 / dz_actual) * np.sin(0.5 * kz * dz_actual)
 
     t_eperp = -0.5 * solver.dt if scheme == "tete" else 0.0
@@ -1169,28 +1171,30 @@ def run_single_vacuum_scheme(
             * prof_k[None, None, :]
             / (kperp2[:, :, None] + (kz_d[None, None, :] / gamma_rel) ** 2)
         )
-        phi_int = irfft(idstn(phi_hat, type=1, axes=(0, 1)), n=nz, axis=2)
-        phi_full = np.zeros((nx, ny, nz), dtype=float)
+        phi_int = irfft(idstn(phi_hat, type=1, axes=(0, 1)), n=nz_cells, axis=2)
+        phi_full = np.zeros((nx, ny, nz_cells), dtype=float)
         phi_full[1:-1, 1:-1, :] = phi_int
         return phi_full
 
-    phi_ep = _phi_3d(solver.grid.z[:nz], t_eperp)
-    phi_hp = _phi_3d(solver.z, t_hperp)
-    phi_ez_lo = _phi_3d(solver.grid.z[:nz], t_ez)
-    phi_ez_hi = _phi_3d(solver.grid.z[1 : nz + 1], t_ez)
+    z_centers = 0.5 * (solver.grid.z[:-1] + solver.grid.z[1:])
+    phi_ep = _phi_3d(solver.grid.z[:-1], t_eperp)
+    phi_hp = _phi_3d(z_centers, t_hperp)
+    phi_ez_lo = _phi_3d(solver.grid.z[:-1], t_ez)
+    phi_ez_hi = _phi_3d(solver.grid.z[1:], t_ez)
 
     ex0 = np.zeros((nx, ny, nz), dtype=float)
     ey0 = np.zeros((nx, ny, nz), dtype=float)
-    ex0[:-1, :, :] = -(phi_ep[1:, :, :] - phi_ep[:-1, :, :]) / dx_actual
-    ey0[:, :-1, :] = -(phi_ep[:, 1:, :] - phi_ep[:, :-1, :]) / dx_actual
-    ez0 = -(phi_ez_hi - phi_ez_lo) / (dz_actual * gamma_rel**2)
+    ez0 = np.zeros((nx, ny, nz), dtype=float)
+    ex0[:-1, :, :-1] = -(phi_ep[1:, :, :] - phi_ep[:-1, :, :]) / dx_actual
+    ey0[:, :-1, :-1] = -(phi_ep[:, 1:, :] - phi_ep[:, :-1, :]) / dx_actual
+    ez0[:, :, :-1] = -(phi_ez_hi - phi_ez_lo) / (dz_actual * gamma_rel**2)
 
     hx0 = np.zeros((nx, ny, nz), dtype=float)
     hy0 = np.zeros((nx, ny, nz), dtype=float)
     ex_h = -(phi_hp[1:, :, :] - phi_hp[:-1, :, :]) / dx_actual
     ey_h = -(phi_hp[:, 1:, :] - phi_hp[:, :-1, :]) / dx_actual
-    hy0[:-1, :, :] = (beta / Z0_VAC) * ex_h
-    hx0[:, :-1, :] = -(beta / Z0_VAC) * ey_h
+    hy0[:-1, :, :-1] = (beta / Z0_VAC) * ex_h
+    hx0[:, :-1, :-1] = -(beta / Z0_VAC) * ey_h
 
     t_snap = (float(z_snap_m) - float(z0_m)) / v
     nt = int(round(t_snap / solver.dt))
@@ -1512,7 +1516,7 @@ def _build_dielectric_setup():
     l_xy_m = 11.0e-3
     zmin_m, zmax_m = 0.0, 42.0e-3
     nx, ny, nz = 68, 68, 131
-    grid = GridFIT3D(-l_xy_m, l_xy_m, -l_xy_m, l_xy_m, zmin_m, zmax_m, nx, ny, nz, verbose=0)
+    grid = GridFIT3D(-l_xy_m, l_xy_m, -l_xy_m, l_xy_m, zmin_m, zmax_m, nx + 1, ny + 1, nz + 1, verbose=0)
     solver = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "cpml"],
@@ -1582,9 +1586,9 @@ def _build_vacuum_pipe_setup(scheme: str = "yee"):
         0.5 * a_pipe_m,
         zmin_m,
         zmax_m,
-        nx,
-        ny,
-        nz,
+        nx + 1,
+        ny + 1,
+        nz + 1,
         verbose=0,
     )
     solver = SolverFIT3D(

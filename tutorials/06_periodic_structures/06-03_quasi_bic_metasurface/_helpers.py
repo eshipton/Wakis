@@ -314,9 +314,9 @@ def make_dimer_solver(
             dx,
             -0.5 * lz,
             0.5 * lz,
-            int(nx),
-            1,
-            nz,
+            int(nx) + 1,
+            2,
+            nz + 1,
             verbose=0,
         )
     else:
@@ -349,17 +349,21 @@ def make_dimer_solver(
         solver.grid.x, solver.grid.z, alpha=alpha, averaging=averaging
     )
     eps_r = EPS_BG + fill * (EPS_SI - EPS_BG)
-    solver.ieps[:, 0, :, "y"] = 1.0 / (epsilon_0 * eps_r)
+    solver.ieps[:-1, 0, :-1, "y"] = 1.0 / (epsilon_0 * eps_r)
+    solver.ieps[-1, 0, :-1, "y"] = solver.ieps[0, 0, :-1, "y"]
+    solver.ieps[:, 1, :, "y"] = solver.ieps[:, 0, :, "y"]
 
     if sigma > 0.0:
         solver.use_conductivity = True
-        solver.sigma[:, 0, :, "y"] = fill * float(sigma)
+        solver.sigma[:-1, 0, :-1, "y"] = fill * float(sigma)
+        solver.sigma[-1, 0, :-1, "y"] = solver.sigma[0, 0, :-1, "y"]
+        solver.sigma[:, 1, :, "y"] = solver.sigma[:, 0, :, "y"]
 
     solver.update_tensors()
     solver.step_0 = True
 
     geom = dimer_bar_geometry(alpha=alpha)
-    dz_steps = np.diff(solver.grid.z[:-1])
+    dz_steps = np.diff(solver.grid.z)
     dz_min = float(np.min(dz_steps))
     lam_si = LAMBDA_BIC_REF / N_SI
     cpw_si_x = lam_si / dx
@@ -367,14 +371,14 @@ def make_dimer_solver(
     min_feature = min(geom["gap_inner"], geom["w2"], geom["h"])
     cells_across_gap = geom["gap_inner"] / dx
     cells_across_min_feature = min(geom["gap_inner"] / dx, geom["w2"] / dx, geom["h"] / dz_min)
-    z_pml_inner = float(solver.grid.z[-(int(n_pml) + 2)] - 0.5 * HEIGHT_H)
+    z_pml_inner = float(solver.grid.z[-(int(n_pml) + 1)] - 0.5 * HEIGHT_H)
 
     meta = {
         "alpha": float(alpha),
         "alpha_half": 0.5 * float(alpha),
         "nx": int(nx),
-        "nz": int(solver.Nz),
-        "n_cells": int(solver.Nx * solver.Ny * solver.Nz),
+        "nz": int(solver.Nz) - 1,
+        "n_cells": int((solver.Nx - 1) * (solver.Ny - 1) * (solver.Nz - 1)),
         "dx_nm": float(dx * 1e9),
         "dz_min_nm": float(dz_min * 1e9),
         "dz_max_nm": float(np.max(dz_steps) * 1e9),
@@ -459,7 +463,8 @@ class SymmetricDimerMaterialCallback:
             f_z = (f_z >= 0.5).astype(float)
         fill = f_x[:, None] * f_z[None, :]
         eps_r = EPS_BG + fill * (EPS_SI - EPS_BG)
-        solver.ieps[:, :, :, "y"] = 1.0 / (epsilon_0 * eps_r[:, None, :])
+        solver.ieps[:-1, :, :-1, "y"] = 1.0 / (epsilon_0 * eps_r[:, None, :])
+        solver.ieps[-1, :, :-1, "y"] = solver.ieps[0, :, :-1, "y"]
 
 
 def run_ringdown_harminv(
@@ -580,17 +585,17 @@ def run_ringdown_harminv(
             mon_right.update(solver, t)
 
             if step in frame_steps:
-                ey_mat = np.real(solver.E.to_matrix("y")[:, 0, :]).copy()
+                ey_mat = np.real(solver.E[:, 0, :, "y"][:-1, :-1]).copy()
                 frames_list.append(ey_mat)
                 frames_t_list.append((t + float(solver.dt)) * 1e15)
 
             if n_snap_min <= step <= n_snap_max:
-                val_left = float(np.real(solver.E.to_matrix("y")[ix_left, 0, iz_mid]))
+                val_left = float(np.real(solver.E[ix_left, 0, iz_mid, "y"]))
                 if val_left > best_amp:
                     best_amp = val_left
-                    ey_snap = np.real(solver.E.to_matrix("y")[:, 0, :]).copy()
-                    hx_snap = np.real(solver.H.to_matrix("x")[:, 0, :]).copy()
-                    hz_snap = np.real(solver.H.to_matrix("z")[:, 0, :]).copy()
+                    ey_snap = np.real(solver.E[:, 0, :, "y"][:-1, :-1]).copy()
+                    hx_snap = np.real(solver.H[:, 0, :, "x"][:-1, :-1]).copy()
+                    hz_snap = np.real(solver.H[:, 0, :, "z"][:-1, :-1]).copy()
 
         frames_ey = np.asarray(frames_list, dtype=np.float32)
         frames_t_fs = np.asarray(frames_t_list, dtype=float)
@@ -1654,9 +1659,10 @@ def preflight_and_run_3d_tilted_bars_task(
         eps_3d = EPS_BG + fill_3d * (EPS_SI - EPS_BG)
 
         inv_eps = 1.0 / (epsilon_0 * eps_3d)
-        slv3.ieps[:, :, :, "x"] = inv_eps
-        slv3.ieps[:, :, :, "y"] = inv_eps
-        slv3.ieps[:, :, :, "z"] = inv_eps
+        for comp in ("x", "y", "z"):
+            slv3.ieps[:-1, :-1, :-1, comp] = inv_eps
+            slv3.ieps[-1, :-1, :-1, comp] = inv_eps[0, :, :]
+            slv3.ieps[:, -1, :-1, comp] = slv3.ieps[:, 0, :-1, comp]
         slv3.update_tensors()
         slv3.step_0 = True
 

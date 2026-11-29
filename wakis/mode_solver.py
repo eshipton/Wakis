@@ -65,19 +65,23 @@ class _Plane:
         self.n_b, self.n_c = shape[b], shape[c]
 
         self.L_b = self.take(grid.L, b, k)[:, 0]
-        self.tL_b = self.take(grid.tL, b, k)[:, 0]
+        self.tL_b = self.take(solver.tL, b, k)[:, 0]
         self.L_c = self.take(grid.L, c, k)[0, :]
-        self.tL_c = self.take(grid.tL, c, k)[0, :]
+        self.tL_c = self.take(solver.tL, c, k)[0, :]
         # Primary cell length along the normal below and above the E plane: the
         # neighbouring H planes are half of these away
         self.L_a_lo = float(self.take(grid.L, a, k - 1)[0, 0])
         self.L_a_hi = float(self.take(grid.L, a, k)[0, 0])
-        self.tL_a = self.take(grid.tL, a, k)
+        self.tL_a = self.take(solver.tL, a, k)
 
         # Sample coordinates [m]: nodes and edge midpoints along b and c
         node_b, node_c = nodes[b][: self.n_b], nodes[c][: self.n_c]
-        mid_b = 0.5 * (nodes[b][:-1] + nodes[b][1:])[: self.n_b]
-        mid_c = 0.5 * (nodes[c][:-1] + nodes[c][1:])[: self.n_c]
+        mid_b = np.append(0.5 * (nodes[b][:-1] + nodes[b][1:]), nodes[b][-1])[
+            : self.n_b
+        ]
+        mid_c = np.append(0.5 * (nodes[c][:-1] + nodes[c][1:]), nodes[c][-1])[
+            : self.n_c
+        ]
         self.coords = {
             "Eb": (mid_b, node_c),
             "Ec": (node_b, mid_c),
@@ -102,15 +106,15 @@ class _Plane:
         mEb, mEc, mEa = (np.ones(shape, dtype=bool) for _ in range(3))
         mHb, mHc, mHa = (np.ones(shape, dtype=bool) for _ in range(3))
 
-        # Ghost layer: the edge midpoints of the last index along a
-        # non-periodic axis
-        if not self.periodic_b:
-            mEb[-1, :] = mHc[-1, :] = mHa[-1, :] = False
-        if not self.periodic_c:
-            mEc[:, -1] = mHb[:, -1] = mHa[:, -1] = False
-        # PMC is the natural FIT boundary when the walls sit on the domain
-        # edge (see `_apply_bc_to_C`); legacy grids zero the tangential H
-        pmc = () if solver.grid.boundary_at_domain_edge else _PMC_BC
+        # Terminal storage slots have zero primary edge length; on periodic axes
+        # the high endpoint node is also a slave copy of node 0.
+        mEb[-1, :] = mHc[-1, :] = mHa[-1, :] = False
+        mEc[:, -1] = mHb[:, -1] = mHa[:, -1] = False
+        if self.periodic_b:
+            mEc[-1, :] = mEa[-1, :] = mHb[-1, :] = False
+        if self.periodic_c:
+            mEb[:, -1] = mEa[:, -1] = mHc[:, -1] = False
+        pmc = ()
 
         # PEC (and CPML/PML, terminated by PEC): tangential E on the walls is
         # zero; PMC: tangential H, as in `_apply_bc_to_C`
@@ -129,13 +133,15 @@ class _Plane:
         for d, axis_masks in ((b, 0), (c, 1)):
             x = nodes[d]
             tol = 1e-9 * (x[-1] - x[0])
-            x_max = x[-1 - solver.grid.edge_ghosts[d]]  # domain bound
+            x_max = x[-1]
             if lo[d] <= x[0] + tol and hi[d] >= x_max - tol:
                 continue
             n = self.n_b if axis_masks == 0 else self.n_c
             node = x[:n]
             inside_node = (node > lo[d] + tol) & (node < hi[d] - tol)
-            inside_edge = (x[:n] >= lo[d] - tol) & (x[1 : n + 1] <= hi[d] + tol)
+            inside_edge = np.append(
+                (x[:-1] >= lo[d] - tol) & (x[1:] <= hi[d] + tol), False
+            )[:n]
             if axis_masks == 0:
                 mEb &= inside_edge[:, None]
                 mEc &= inside_node[:, None]
@@ -187,15 +193,19 @@ def _difference(lengths, periodic):
     and the matching backward difference with the dual lengths."""
     n = lengths[0].size
     P = sp.lil_matrix(sp.diags([-1.0, 1.0], [0, 1], shape=(n, n)))
+    P[n - 1, n - 1] = 0.0
     if periodic:
-        # Same wrap as the 3D curl; a single periodic cell has no derivative
-        P[n - 1, 0] = 1.0 if n > 1 else 0.0
-        if n == 1:
+        # Same wrap as the 3D curl: physical cells 0..n-2 wrap to node 0;
+        # a single periodic cell (n == 2) has no derivative
+        P[n - 2, n - 1] = 0.0
+        P[n - 2, 0] = 1.0 if n > 2 else 0.0
+        if n <= 2:
             P[0, 0] = 0.0
     P = P.tocsr()
     L, tL = lengths
+    iL = np.divide(1.0, L, out=np.zeros_like(L), where=L != 0)
     itL = np.divide(1.0, tL, out=np.zeros_like(tL), where=tL != 0)
-    return sp.diags(1.0 / L) @ P, sp.diags(itL) @ (-P.T)
+    return sp.diags(iL) @ P, sp.diags(itL) @ (-P.T)
 
 
 class Mode:
@@ -475,7 +485,12 @@ class ModeSource:
         ):
             idx, weights = [], []
             for comp, values in profile.items():
-                values = (self.amplitude * values / width).ravel("F")
+                values = np.divide(
+                    self.amplitude * values,
+                    width,
+                    out=np.zeros_like(values, dtype=float),
+                    where=width != 0,
+                ).ravel("F")
                 keep = values != 0
                 idx.append(plane.flat_index(comp, k)[keep])
                 weights.append(values[keep])

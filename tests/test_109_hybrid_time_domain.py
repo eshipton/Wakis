@@ -400,12 +400,17 @@ def test_pec_sphere_scattering_mass_and_smooth():
 
 def _assert_cartesian_unknown_counts(out, nh, s_cart):
     expected_free = 3 * (2 * nh) * (2 * nh - 1) ** 2
+    # Upstream #115 stores 3 * (2*nh - 1)^2 zero-length terminal edge slots with
+    # ieps > 0; measure_cartesian_solverfit3d drops them (grid.L > 0), so its
+    # count must equal the HybridFIT3D free-edge count.
+    expected_cart_free = expected_free
     expected_faces = 3 * (2 * nh) ** 2 * (2 * nh + 1)
-    assert out["cart_n_free_edges"] == expected_free == s_cart.n_free, (
-        f"cart_n_free_edges={out['cart_n_free_edges']} != expected {expected_free}"
+    assert s_cart.n_free == expected_free
+    assert out["cart_n_free_edges"] == expected_cart_free, (
+        f"cart_n_free_edges={out['cart_n_free_edges']} != expected {expected_cart_free}"
     )
     assert out["cart_n_faces"] == expected_faces == s_cart.n_faces
-    assert out["cart_n_unknowns"] == expected_free + expected_faces
+    assert out["cart_n_unknowns"] == expected_cart_free + expected_faces
 
 
 def test_measure_cartesian_solverfit3d():

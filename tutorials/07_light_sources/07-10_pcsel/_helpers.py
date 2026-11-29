@@ -157,12 +157,12 @@ def build_pcsel_unit_cell_solver(
     dx = a / nx
     dy = a / nx
 
-    x_n = grid.x[: solver.Nx]
-    y_n = grid.y[: solver.Ny]
-    z_n = grid.z[: solver.Nz]
-    x_m = 0.5 * (grid.x[: solver.Nx] + grid.x[1 : solver.Nx + 1])
-    y_m = 0.5 * (grid.y[: solver.Ny] + grid.y[1 : solver.Ny + 1])
-    z_m = 0.5 * (grid.z[: solver.Nz] + grid.z[1 : solver.Nz + 1])
+    x_n = grid.x
+    y_n = grid.y
+    z_n = grid.z
+    x_m = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    y_m = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
+    z_m = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
 
     r1 = stack.r_over_a * a
     fill_ex = _subpixel_circle_fill(x_m, y_n, dx, dy, r1)
@@ -188,8 +188,10 @@ def build_pcsel_unit_cell_solver(
 
     z_lo = np.empty_like(z_n)
     z_lo[0] = z_n[0]
-    z_lo[1:] = z_m[:-1]
-    z_hi = z_m
+    z_lo[1:] = 0.5 * (z_n[:-1] + z_n[1:])
+    z_hi = np.empty_like(z_n)
+    z_hi[:-1] = 0.5 * (z_n[:-1] + z_n[1:])
+    z_hi[-1] = z_n[-1]
     dz_dual = z_hi - z_lo
 
     def _z_overlap(zmin: float, zmax: float) -> np.ndarray:
@@ -226,8 +228,6 @@ def build_pcsel_unit_cell_solver(
     solver.ieps[:, :, :, "x"] = 1.0 / (epsilon_0 * eps_x)
     solver.ieps[:, :, :, "y"] = 1.0 / (epsilon_0 * eps_y)
     solver.ieps[:, :, :, "z"] = 1.0 / (epsilon_0 * eps_z)
-    if solver.grid.boundary_at_domain_edge:
-        solver._isolate_edge_ghosts()
     solver.update_tensors("ieps")
     solver.step_0 = True
 
@@ -565,7 +565,7 @@ def build_finite_pcsel_2d_solver(
     dx = l_dom / nx
     dz = dx
 
-    grid = GridFIT3D(-0.5 * l_dom, 0.5 * l_dom, -0.5 * l_dom, 0.5 * l_dom, -0.5 * dz, 0.5 * dz, nx, nx, 1)
+    grid = GridFIT3D(-0.5 * l_dom, 0.5 * l_dom, -0.5 * l_dom, 0.5 * l_dom, -0.5 * dz, 0.5 * dz, nx + 1, nx + 1, 2)
     solver = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],
@@ -616,8 +616,6 @@ def build_finite_pcsel_2d_solver(
     solver.ieps[:, :, :, "x"] = 1.0 / (epsilon_0 * eps_x)
     solver.ieps[:, :, :, "y"] = 1.0 / (epsilon_0 * eps_y)
     solver.ieps[:, :, :, "z"] = 1.0 / (epsilon_0 * eps_z)
-    if solver.grid.boundary_at_domain_edge:
-        solver._isolate_edge_ghosts()
     solver.update_tensors("ieps")
     solver.step_0 = True
 

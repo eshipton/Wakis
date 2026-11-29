@@ -1,8 +1,9 @@
 """
 Grid conventions: where the domain walls sit and which lengths the dual grid
-uses. A domain [min, max] meshed with N cells must have its non-periodic
-boundaries (PEC, PMC, ABC, CPML) on the planes min and max, and the dual
-lengths of a non-uniform mesh must be centred on the primary nodes.
+uses. A domain [min, max] meshed with N + 1 primal nodes (N physical cells)
+must have its non-periodic boundaries (PEC, PMC, ABC, CPML) on the planes min
+and max, terminal storage slots decoupled with zero primal extent, and the
+dual lengths of a non-uniform mesh centred on the primary nodes.
 """
 
 import numpy as np
@@ -55,7 +56,12 @@ def _resonance(solver, f_guess, src_center, probe_center, component="z"):
     t, s = t[keep], np.asarray(probe.values)[keep]
     window = np.exp(-0.5 * ((t - t.mean()) / sigma_t) ** 2)
     f = f_guess * np.linspace(0.97, 1.03, 601)
-    spectrum = np.abs(np.exp(-2j * np.pi * np.outer(f, t)) @ (s * window))
+    sw = s * window
+    spectrum = np.empty(f.size)
+    for k in range(0, f.size, 64):
+        spectrum[k : k + 64] = np.abs(
+            np.exp(-2j * np.pi * np.outer(f[k : k + 64], t)) @ sw
+        )
     i = np.argmax(spectrum)
     assert 0 < i < f.size - 1, "Resonance outside the search band"
     # Parabola through the log of the Gaussian peak (exact for one mode)
@@ -100,37 +106,98 @@ def test_pec_cavity_walls_at_domain_bounds(use_gpu):
     """
     errors = []
     for n in (10, 20):
-        grid = wakis.GridFIT3D(0, A, 0, B, 0, D, n, int(0.7 * n), 2, verbose=0)
+        ny = int(0.7 * n)
+        grid = wakis.GridFIT3D(0, A, 0, B, 0, D, n + 1, ny + 1, 3, verbose=0)
         solver = wakis.SolverFIT3D(
             grid, use_gpu=use_gpu, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0
         )
+        assert (solver.Nx, solver.Ny, solver.Nz) == (n + 1, ny + 1, 3)
+        assert (grid.x[0], grid.x[-1]) == (0.0, A)
+        np.testing.assert_allclose(grid.dx, A / n)
         f_sim = _resonance(solver, F110, SRC, PROBE)
-        k2 = _k_tilde_sq(1, A, A / n) + _k_tilde_sq(1, B, B / int(0.7 * n))
+        k2 = _k_tilde_sq(1, A, A / n) + _k_tilde_sq(1, B, B / ny)
         np.testing.assert_allclose(f_sim, _discrete_frequency(k2, solver.dt), rtol=1e-5)
         errors.append(abs(f_sim / F110 - 1))
     assert errors[0] < 0.01
     assert errors[0] / errors[1] > 3.5  # 2nd order: 4
 
 
-def test_legacy_convention(use_gpu):
+def test_periodic_axis_preserves_node_count(use_gpu):
     """
-    With boundary_at_domain_edge=False (legacy grids) the last index is a
-    ghost layer and the high-side PEC walls sit one cell inside the domain:
-    the TM110 frequency matches the discrete relation for a - dx, b - dy.
-    The field arrays then hold one sample per cell.
+    A periodic axis keeps all n + 1 primal nodes without mutating the grid:
+    the terminal primal edge L[-1] has zero length, and the terminal dual
+    half-cell tL[-1] is folded into node 0 so tL[0] = dx and tL[-1] = 0.
     """
-    n = 10
-    grid = wakis.GridFIT3D(
-        0, A, 0, B, 0, D, n, 7, 2, boundary_at_domain_edge=False, verbose=0
+    n = 12
+    grid = wakis.GridFIT3D(0, A, 0, B, 0, D, n + 1, n + 1, n + 1, verbose=0)
+    solver = wakis.SolverFIT3D(
+        grid,
+        use_gpu=use_gpu,
+        bc_low=["periodic", "pec", "pec"],
+        bc_high=["periodic", "pec", "pec"],
+        verbose=0,
     )
+    assert (grid.Nx, grid.Ny, grid.Nz) == (n + 1, n + 1, n + 1)
+    assert (solver.Nx, solver.Ny, solver.Nz) == (n + 1, n + 1, n + 1)
+    np.testing.assert_array_equal(solver.L[-1, :, :, "x"], 0.0)
+    np.testing.assert_allclose(solver.tL[0, :, :, "x"], A / n)
+    np.testing.assert_array_equal(solver.tL[-1, :, :, "x"], 0.0)
+
+
+def test_terminal_edges_decoupled(use_gpu):
+    """
+    Terminal primal edge slots have zero length and inverse area, so the
+    discrete curl operators leave terminal normal E and tangential H storage
+    slots at zero during time-stepping on a PEC cavity.
+    """
+    n = 6
+    grid = wakis.GridFIT3D(0, A, 0, B, 0, D, n + 1, n + 1, n + 1, verbose=0)
     solver = wakis.SolverFIT3D(
         grid, use_gpu=use_gpu, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0
     )
-    assert (solver.Nx, solver.Ny, solver.Nz) == (n, 7, 2)
-    f_sim = _resonance(solver, 1.15 * F110, SRC, PROBE)
-    dx, dy = A / n, B / 7
-    k2 = _k_tilde_sq(1, A - dx, dx) + _k_tilde_sq(1, B - dy, dy)
-    np.testing.assert_allclose(f_sim, _discrete_frequency(k2, solver.dt), rtol=1e-5)
+    N = solver.N
+    idx = np.arange(N).reshape((solver.Nx, solver.Ny, solver.Nz), order="F")
+    terminal_e = np.concatenate(
+        [
+            idx[-1, :, :].ravel(),
+            N + idx[:, -1, :].ravel(),
+            2 * N + idx[:, :, -1].ravel(),
+        ]
+    )
+    terminal_h = np.concatenate(
+        [
+            idx[:, -1, :].ravel(),
+            idx[:, :, -1].ravel(),
+            N + idx[-1, :, :].ravel(),
+            N + idx[:, :, -1].ravel(),
+            2 * N + idx[-1, :, :].ravel(),
+            2 * N + idx[:, -1, :].ravel(),
+        ]
+    )
+    assert np.count_nonzero((solver.C * solver.Ds).data) > 0
+    assert np.count_nonzero((solver.C * solver.Ds).tocsc()[:, terminal_e].data) == 0
+    assert np.count_nonzero((solver.iDa * solver.C).tocsr()[terminal_h].data) == 0
+
+    solver.E[n // 2, n // 2, n // 2, "z"] = 1.0
+    for _ in range(5):
+        solver.one_step()
+    Ex = _host(solver.E[:, :, :, "x"])
+    Ey = _host(solver.E[:, :, :, "y"])
+    Ez = _host(solver.E[:, :, :, "z"])
+    Hx = _host(solver.H[:, :, :, "x"])
+    Hy = _host(solver.H[:, :, :, "y"])
+    Hz = _host(solver.H[:, :, :, "z"])
+    assert np.any(Hx[:, :-1, :-1] != 0.0)
+    assert np.any(Hy[:-1, :, :-1] != 0.0)
+    np.testing.assert_array_equal(Ex[-1, :, :], 0.0)
+    np.testing.assert_array_equal(Ey[:, -1, :], 0.0)
+    np.testing.assert_array_equal(Ez[:, :, -1], 0.0)
+    np.testing.assert_array_equal(Hx[:, -1, :], 0.0)
+    np.testing.assert_array_equal(Hx[:, :, -1], 0.0)
+    np.testing.assert_array_equal(Hy[-1, :, :], 0.0)
+    np.testing.assert_array_equal(Hy[:, :, -1], 0.0)
+    np.testing.assert_array_equal(Hz[-1, :, :], 0.0)
+    np.testing.assert_array_equal(Hz[:, -1, :], 0.0)
 
 
 def test_pec_cavity_graded_mesh(use_gpu):
@@ -228,7 +295,7 @@ def test_quarter_wave_pec_pmc(use_gpu):
     d, n = 1.0, 16
     f0 = c / (4 * d)
     for low, high in (("pec", "pmc"), ("pmc", "pec")):
-        grid = wakis.GridFIT3D(0, 0.1, 0, 0.1, 0, d, 1, 1, n, verbose=0)
+        grid = wakis.GridFIT3D(0, 0.1, 0, 0.1, 0, d, 2, 2, n + 1, verbose=0)
         solver = wakis.SolverFIT3D(
             grid,
             use_gpu=use_gpu,
@@ -255,7 +322,7 @@ def test_mixed_pec_pmc_box(use_gpu):
     the discrete dispersion relation of sin(pi x/a) to 1e-5.
     """
     n = 10
-    grid = wakis.GridFIT3D(0, A, 0, B, 0, D, n, 7, 2, verbose=0)
+    grid = wakis.GridFIT3D(0, A, 0, B, 0, D, n + 1, 8, 3, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,

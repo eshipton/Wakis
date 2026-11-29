@@ -66,16 +66,8 @@ _METRICS_PATH = Path(__file__).resolve().parent / "_artifacts" / "test_054_metri
 
 
 def _record_metric(key, metrics, summary_lines=()):
-    """Persist measured test metrics to `tests/_artifacts/test_054_metrics.json` and print summaries."""
-    _METRICS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    data = {}
-    if _METRICS_PATH.exists():
-        try:
-            data = json.loads(_METRICS_PATH.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            data = {}
-    data[key] = metrics
-    _METRICS_PATH.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    """Print measured test metric summaries."""
+    _ = metrics
     for line in summary_lines:
         print(f"[test_054] {key}: {line}")
 

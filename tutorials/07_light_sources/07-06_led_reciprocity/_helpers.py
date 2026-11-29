@@ -769,7 +769,7 @@ def solve_bloch_flat_slab(
             ny_air = max(18, int(round(1.2 * lam0 / dy)))
             ny = ny_ag + ny_slab + ny_air
             y_max = ny_slab * dy + ny_air * dy
-            grid = wakis.GridFIT3D(0.0, Lx, y_min, y_max, 0.0, dz, nx, ny, 1, verbose=0)
+            grid = wakis.GridFIT3D(0.0, Lx, y_min, y_max, 0.0, dz, nx + 1, ny + 1, 2, verbose=0)
             j_src = ny_ag + ny_slab + max(4, ny_air // 3)
         else:
             dy_skin = skin_depth / float(cpsd_target)
@@ -803,7 +803,7 @@ def solve_bloch_flat_slab(
         ny_air = max(18, int(round(1.2 * lam0 / dy)))
         ny = ny_slab + ny_air
         y_max = ny_slab * dy + ny_air * dy
-        grid = wakis.GridFIT3D(0.0, Lx, y_min, y_max, 0.0, dz, nx, ny, 1, verbose=0)
+        grid = wakis.GridFIT3D(0.0, Lx, y_min, y_max, 0.0, dz, nx + 1, ny + 1, 2, verbose=0)
         j_src = ny_slab + max(4, ny_air // 3)
 
     solver = wakis.SolverFIT3D(
@@ -817,7 +817,7 @@ def solve_bloch_flat_slab(
         verbose=0,
     )
 
-    y_nodes = grid.y[:-1]
+    y_nodes = grid.y
     dy_cells = np.diff(grid.y)
     tol = 1e-6 * dy
     y0_mask = (y_nodes > tol) if mirror == "ag" else (y_nodes >= -tol)
@@ -825,13 +825,14 @@ def solve_bloch_flat_slab(
         solver.ieps[:, y0_mask & (y_nodes < d_slab - tol), :, comp] = 1.0 / (
             epsilon_0 * n_slab**2
         )
-        jd = int(np.argmin(np.abs(y_nodes - d_slab)))
+        jd = int(np.argmin(np.abs(y_nodes[:-1] - d_slab)))
         if abs(y_nodes[jd] - d_slab) <= tol:
             eps_d = (dy_cells[jd - 1] * n_slab**2 + dy_cells[jd] * 1.0) / (
                 dy_cells[jd - 1] + dy_cells[jd]
             )
             solver.ieps[:, jd, :, comp] = 1.0 / (epsilon_0 * eps_d)
-    solver.ieps[:, (solver.y > 0.0) & (solver.y < d_slab), :, "y"] = 1.0 / (
+    y_mid = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
+    solver.ieps[:, (y_mid > 0.0) & (y_mid < d_slab), :, "y"] = 1.0 / (
         epsilon_0 * n_slab**2
     )
 
@@ -876,7 +877,7 @@ def solve_bloch_flat_slab(
         "power_skin_depth_nm": round(float(0.5 * skin_depth * 1e9), 3),
         "cells_per_skin_depth": round(cpsd_amp, 3),
         "cells_per_power_skin_depth": round(cpsd_pow, 3),
-        "n_cells": int(solver.Nx * solver.Ny * solver.Nz),
+        "n_cells": int((solver.Nx - 1) * (solver.Ny - 1) * (solver.Nz - 1)),
         "n_steps": int(Nt),
         "dy": float(dy),
         "dy_min": float(np.min(dy_cells)),
@@ -1212,7 +1213,9 @@ def make_finite_led_solver(
     else:
         ny = int(round(ly / dy))
         ly = ny * dy
-        grid = wakis.GridFIT3D(-0.5 * lx, 0.5 * lx, 0.0, ly, 0.0, dz, nx, ny, 1, verbose=0)
+        grid = wakis.GridFIT3D(-0.5 * lx, 0.5 * lx, 0.0, ly, 0.0, dz, nx + 1, ny + 1, 2, verbose=0)
+    grid.tL[:, :, 0, "z"] = dz
+    grid.tL[:, :, -1, "z"] = 0.0
 
     solver = wakis.SolverFIT3D(
         grid,
@@ -1330,7 +1333,7 @@ def make_finite_led_solver(
         "power_skin_depth_nm": psd_nm,
         "cells_per_skin_depth": cpsd_amp,
         "cells_per_power_skin_depth": cpsd_pow,
-        "n_cells": int(solver.Nx * solver.Ny * solver.Nz),
+        "n_cells": int((solver.Nx - 1) * (solver.Ny - 1) * (solver.Nz - 1)),
         "n_steps": int(Nt_est),
     }
     if h_grat > 0.0:
@@ -1416,7 +1419,7 @@ def run_finite_led_reciprocity(
     w_mon = meta["w_mon"]
     j_emit = meta["j_emit"]
     y_emit_ez = float(solver.grid.y[j_emit])
-    y_emit_ey = float(solver.y[j_emit])
+    y_emit_ey = 0.5 * float(solver.grid.y[j_emit] + solver.grid.y[j_emit + 1])
 
     waveform = GaussianSource(frequency=f0, fwidth=0.20 * f0)
     E_inc = incident_field_amplitude(waveform, f0)
@@ -1657,11 +1660,11 @@ def run_finite_led_direct_dipoles(
                 xd = float(solver.grid.x[ix])
                 yd = float(solver.grid.y[j_emit])
             elif comp == "x":
-                xd = float(solver.x[ix])
+                xd = 0.5 * float(solver.grid.x[ix] + solver.grid.x[ix + 1])
                 yd = float(solver.grid.y[j_emit])
             elif comp == "y":
                 xd = float(solver.grid.x[ix])
-                yd = float(solver.y[j_emit])
+                yd = 0.5 * float(solver.grid.y[j_emit] + solver.grid.y[j_emit + 1])
             else:
                 raise ValueError(f"Unknown component {comp!r}")
 
@@ -2387,8 +2390,9 @@ def solve_bloch_grating_unit_cell(
 
     j_emit = int(np.argmin(np.abs(grid.y[:-1] - float(y_pos))))
     y_emit_ez = float(grid.y[j_emit])
-    j_emit_ey = int(np.argmin(np.abs(solver.y - float(y_pos))))
-    y_emit_ey = float(solver.y[j_emit_ey])
+    y_mid_arr = 0.5 * (grid.y[:-1] + grid.y[1:])
+    j_emit_ey = int(np.argmin(np.abs(y_mid_arr - float(y_pos))))
+    y_emit_ey = float(y_mid_arr[j_emit_ey])
 
     mon_ez_ex = DFTMonitor(
         [f0],
@@ -2767,7 +2771,7 @@ def compute_grating_gradients_both_ways(
     y_max = ny_air * dy
     ny = ny_ag + ny_air
 
-    grid = wakis.GridFIT3D(0.0, float(pitch), y_min, y_max, 0.0, dz, nx, ny, 1, verbose=0)
+    grid = wakis.GridFIT3D(0.0, float(pitch), y_min, y_max, 0.0, dz, nx + 1, ny + 1, 2, verbose=0)
     verts_base = np.array(
         [
             [-dx, y_min - dy],

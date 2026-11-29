@@ -774,6 +774,8 @@ def _interior_mask(solver):
         for side, bc in (("low", lo), ("high", hi)):
             if bc.lower() == "cpml":
                 inside[_host(getattr(solver, f"idx_{'xyz'[d]}_{side}"))] = False
+                if side == "high" and hasattr(solver, f"idx_H_{'xyz'[d]}_high"):
+                    inside[_host(getattr(solver, f"idx_H_{'xyz'[d]}_high"))] = False
     return np.concatenate([inside] * 3)
 
 

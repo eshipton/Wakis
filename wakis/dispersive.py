@@ -707,6 +707,12 @@ dispersive_lib = {
 # fmt: on
 
 
+def _host_array(field):
+    """Return the 1D array of ``field`` as a host NumPy ndarray."""
+    arr = field.array if hasattr(field, "array") else field
+    return np.asarray(arr.get() if hasattr(arr, "get") else arr)
+
+
 class DispersiveMixin:
     """
     `SolverFIT3D` methods for dispersive materials (ADE on selected E and H edges).
@@ -724,20 +730,12 @@ class DispersiveMixin:
         for c, _ in enumerate("xyz"):
             axis_idx, axis_w = [], []
             for d in range(3):
-                if dual:
-                    # H components live on dual edges: nodes along their own axis,
-                    # cell midpoints along the two transverse axes
-                    pos = (
-                        nodes[d][:-1]
-                        if d == c
-                        else (nodes[d][:-1] + nodes[d][1:]) / 2
-                    )
-                else:
-                    pos = (
-                        (nodes[d][:-1] + nodes[d][1:]) / 2
-                        if d == c
-                        else nodes[d][:-1]
-                    )
+                at_mid = (d != c) if dual else (d == c)
+                pos = (
+                    (nodes[d][:-1] + nodes[d][1:]) / 2
+                    if at_mid
+                    else nodes[d]
+                )
                 if size[d] == 0:
                     i = np.array([np.argmin(np.abs(pos - center[d]))])
                     axis_idx.append(i)
@@ -813,9 +811,7 @@ class DispersiveMixin:
                     stacklevel=2,
                 )
                 warned_mu = True
-            mask = np.reshape(self.grid.grid[key], (self.Nx, self.Ny, self.Nz))
-            fraction = np.reshape(mask, self.N, order="F").astype(float)
-            fraction = np.tile(fraction, 3)
+            fraction = self.grid.dual_masks[key].toarray().astype(float)
             idx = np.flatnonzero(fraction)
             self._add_dispersive_h_edges(material, idx, fraction[idx], mu_bg=1.0)
 
@@ -836,11 +832,7 @@ class DispersiveMixin:
                 continue
             if not (material.has_electric or not material.has_magnetic):
                 continue
-            # Same volume fraction on the three components and the same
-            # (Nx, Ny, Nz) mapping as _apply_stl_materials uses for ieps
-            mask = np.reshape(self.grid.grid[key], (self.Nx, self.Ny, self.Nz))
-            fraction = np.reshape(mask, self.N, order="F").astype(float)
-            fraction = np.tile(fraction, 3)
+            fraction = self.grid.primal_masks[key].toarray().astype(float)
             idx = np.flatnonzero(fraction)
             # _apply_stl_materials mixes eps with vacuum: eps_bg = 1
             self._add_dispersive_edges(material, idx, fraction[idx], eps_bg=1.0)
@@ -869,8 +861,11 @@ class DispersiveMixin:
             raise NotImplementedError(
                 "Dispersive regions must not overlap conformal dispersive solids."
             )
-        ieps = np.asarray(self.ieps.array.get() if self.use_gpu else self.ieps.array)
-        keep = (weight > 0) & (ieps[idx] != 0)  # skip PEC edges
+        ieps = _host_array(self.ieps)
+        L = _host_array(self.L)
+        keep = (
+            (weight > 0) & (ieps[idx] != 0) & (L[idx] > 0)
+        )  # skip PEC & zero-extent terminal edges
         idx, weight = idx[keep], weight[keep]
         if not hasattr(self, "_dispersive_groups"):
             self._dispersive_groups = []
@@ -955,8 +950,10 @@ class DispersiveMixin:
                 "The fused GPU step does not support dispersive permeability "
                 "(mu) yet; use fused=False."
             )
-        imu = np.asarray(self.imu.array.get() if self.use_gpu else self.imu.array)
-        keep = (weight > 0) & (imu[idx] != 0)
+        imu = _host_array(self.imu)
+        iA = _host_array(self.iA)
+        tL = _host_array(self.tL)
+        keep = (weight > 0) & (imu[idx] != 0) & (iA[idx] > 0) & (tL[idx] > 0)
         idx, weight = idx[keep], weight[keep]
         if not hasattr(self, "_dispersive_h_groups"):
             self._dispersive_h_groups = []

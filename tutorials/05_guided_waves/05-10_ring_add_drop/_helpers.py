@@ -323,7 +323,8 @@ def attach_fast_2d_te_step(solver):
     products and 1D fancy-indexing copies.
     """
     if (
-        solver.Nz != 1
+        len(solver.grid.dz) != 1
+        or solver.Nz not in (1, 2)
         or not solver.activate_cpml
         or solver.use_gpu
         or solver.use_mpi
@@ -332,63 +333,68 @@ def attach_fast_2d_te_step(solver):
         return
 
     Nx, Ny, N = solver.Nx, solver.Ny, solver.N
+    N2d = Nx * Ny
     npml = solver.n_pml
+    n_x_pml = Ny * npml
+    n_y_pml = npml * Nx
 
     def view2d(arr1d):
-        return arr1d.reshape((Ny, Nx))
+        return arr1d[:N2d].reshape((Ny, Nx))
 
     dzx_0 = view2d(solver.dzx.diagonal(0).copy())
-    dzx_1 = solver.dzx.diagonal(1).copy()
+    dzx_1 = solver.dzx.diagonal(1)[: N2d - 1].copy()
     dzy_0 = view2d(solver.dzy.diagonal(0).copy())
-    dzy_1 = solver.dzy.diagonal(Nx).reshape((Ny - 1, Nx)).copy()
+    dzy_1 = solver.dzy.diagonal(Nx)[: N2d - Nx].reshape((Ny - 1, Nx)).copy()
     dtxy_0 = view2d(solver.dtxy.diagonal(0).copy())
-    dtxy_1 = solver.dtxy.diagonal(-Nx).reshape((Ny - 1, Nx)).copy()
+    dtxy_1 = solver.dtxy.diagonal(-Nx)[: N2d - Nx].reshape((Ny - 1, Nx)).copy()
     dtyx_0 = view2d(solver.dtyx.diagonal(0).copy())
-    dtyx_1 = solver.dtyx.diagonal(-1).copy()
+    dtyx_1 = solver.dtyx.diagonal(-1)[: N2d - 1].copy()
 
     dt = float(solver.dt)
     dt_imuz = view2d(dt * solver.imu.field_z.copy())
     dt_iepsx = view2d(dt * solver.ieps.field_x.copy())
     dt_iepsy = view2d(dt * solver.ieps.field_y.copy())
 
-    psiHa_z_lo = solver.psiHa_z_low.reshape((Ny, npml))
-    psiHa_z_hi = solver.psiHa_z_high.reshape((Ny, npml))
-    psiHb_z_lo = solver.psiHb_z_low.reshape((npml, Nx))
-    psiHb_z_hi = solver.psiHb_z_high.reshape((npml, Nx))
-    psiEb_y_lo = solver.psiEb_y_low.reshape((Ny, npml))
-    psiEb_y_hi = solver.psiEb_y_high.reshape((Ny, npml))
-    psiEa_x_lo = solver.psiEa_x_low.reshape((npml, Nx))
-    psiEa_x_hi = solver.psiEa_x_high.reshape((npml, Nx))
+    psiHa_z_lo = solver.psiHa_z_low[:n_x_pml].reshape((Ny, npml))
+    psiHa_z_hi = solver.psiHa_z_high[:n_x_pml].reshape((Ny, npml))
+    psiHb_z_lo = solver.psiHb_z_low[:n_y_pml].reshape((npml, Nx))
+    psiHb_z_hi = solver.psiHb_z_high[:n_y_pml].reshape((npml, Nx))
+    psiEb_y_lo = solver.psiEb_y_low[:n_x_pml].reshape((Ny, npml))
+    psiEb_y_hi = solver.psiEb_y_high[:n_x_pml].reshape((Ny, npml))
+    psiEa_x_lo = solver.psiEa_x_low[:n_y_pml].reshape((npml, Nx))
+    psiEa_x_hi = solver.psiEa_x_high[:n_y_pml].reshape((npml, Nx))
 
-    b_Hx_lo = solver.pml_b_H_x_low.reshape((Ny, npml))
-    c_Hx_lo = solver.pml_c_H_x_low.reshape((Ny, npml))
-    b_Hx_hi = solver.pml_b_H_x_high.reshape((Ny, npml))
-    c_Hx_hi = solver.pml_c_H_x_high.reshape((Ny, npml))
-    b_Hy_lo = solver.pml_b_H_y_low.reshape((npml, Nx))
-    c_Hy_lo = solver.pml_c_H_y_low.reshape((npml, Nx))
-    b_Hy_hi = solver.pml_b_H_y_high.reshape((npml, Nx))
-    c_Hy_hi = solver.pml_c_H_y_high.reshape((npml, Nx))
+    b_Hx_lo = solver.pml_b_H_x_low[:n_x_pml].reshape((Ny, npml))
+    c_Hx_lo = solver.pml_c_H_x_low[:n_x_pml].reshape((Ny, npml))
+    b_Hx_hi = solver.pml_b_H_x_high[:n_x_pml].reshape((Ny, npml))
+    c_Hx_hi = solver.pml_c_H_x_high[:n_x_pml].reshape((Ny, npml))
+    b_Hy_lo = solver.pml_b_H_y_low[:n_y_pml].reshape((npml, Nx))
+    c_Hy_lo = solver.pml_c_H_y_low[:n_y_pml].reshape((npml, Nx))
+    b_Hy_hi = solver.pml_b_H_y_high[:n_y_pml].reshape((npml, Nx))
+    c_Hy_hi = solver.pml_c_H_y_high[:n_y_pml].reshape((npml, Nx))
 
-    b_Ex_lo = solver.pml_b_E_x_low.reshape((Ny, npml))
-    c_Ex_lo = solver.pml_c_E_x_low.reshape((Ny, npml))
-    b_Ex_hi = solver.pml_b_E_x_high.reshape((Ny, npml))
-    c_Ex_hi = solver.pml_c_E_x_high.reshape((Ny, npml))
-    b_Ey_lo = solver.pml_b_E_y_low.reshape((npml, Nx))
-    c_Ey_lo = solver.pml_c_E_y_low.reshape((npml, Nx))
-    b_Ey_hi = solver.pml_b_E_y_high.reshape((npml, Nx))
-    c_Ey_hi = solver.pml_c_E_y_high.reshape((npml, Nx))
+    b_Ex_lo = solver.pml_b_E_x_low[:n_x_pml].reshape((Ny, npml))
+    c_Ex_lo = solver.pml_c_E_x_low[:n_x_pml].reshape((Ny, npml))
+    b_Ex_hi = solver.pml_b_E_x_high[:n_x_pml].reshape((Ny, npml))
+    c_Ex_hi = solver.pml_c_E_x_high[:n_x_pml].reshape((Ny, npml))
+    b_Ey_lo = solver.pml_b_E_y_low[:n_y_pml].reshape((npml, Nx))
+    c_Ey_lo = solver.pml_c_E_y_low[:n_y_pml].reshape((npml, Nx))
+    b_Ey_hi = solver.pml_b_E_y_high[:n_y_pml].reshape((npml, Nx))
+    c_Ey_hi = solver.pml_c_E_y_high[:n_y_pml].reshape((npml, Nx))
 
-    Ex1d, Ey1d, Hz1d = solver.E.field_x, solver.E.field_y, solver.H.field_z
+    Ex1d = solver.E.field_x[:N2d]
+    Ey1d = solver.E.field_y[:N2d]
+    Hz1d = solver.H.field_z[:N2d]
     Ex, Ey, Hz = view2d(Ex1d), view2d(Ey1d), view2d(Hz1d)
     Jx, Jy = view2d(solver.J.field_x), view2d(solver.J.field_y)
 
-    dzxEy1d = np.empty(N, dtype=solver.dtype)
-    dzyEx1d = np.empty(N, dtype=solver.dtype)
-    dtxyHz1d = np.empty(N, dtype=solver.dtype)
-    dtyxHz1d = np.empty(N, dtype=solver.dtype)
+    dzxEy1d = np.empty(N2d, dtype=solver.dtype)
+    dzyEx1d = np.empty(N2d, dtype=solver.dtype)
+    dtxyHz1d = np.empty(N2d, dtype=solver.dtype)
+    dtyxHz1d = np.empty(N2d, dtype=solver.dtype)
     dzxEy, dzyEx = view2d(dzxEy1d), view2d(dzyEx1d)
     dtxyHz, dtyxHz = view2d(dtxyHz1d), view2d(dtyxHz1d)
-    tmp1d = np.empty(N, dtype=solver.dtype)
+    tmp1d = np.empty(N2d, dtype=solver.dtype)
     tmp = view2d(tmp1d)
 
     ieps = solver.ieps.toarray()
@@ -396,12 +402,14 @@ def attach_fast_2d_te_step(solver):
     itA = solver.grid.itA.toarray()
     dA = np.divide(1.0, itA, out=np.zeros_like(itA), where=itA != 0)
     vol_E = solver.grid.L.toarray() * dA
-    vol_H = solver.grid.tL.toarray() / solver.grid.iA.toarray()
+    iA = solver.grid.iA.toarray()
+    A = np.divide(1.0, iA, out=np.zeros_like(iA), where=iA != 0)
+    vol_H = solver.grid.tL.toarray() * A
     eps = np.where(ieps != 0, 1.0 / np.where(ieps != 0, ieps, 1.0), 0.0)
     mu = np.where(imu != 0, 1.0 / np.where(imu != 0, imu, 1.0), 0.0)
-    w_Ex = 0.5 * (eps * vol_E)[:N]
-    w_Ey = 0.5 * (eps * vol_E)[N : 2 * N]
-    w_Hz = 0.5 * (mu * vol_H)[2 * N : 3 * N]
+    w_Ex = 0.5 * (eps * vol_E)[:N2d] * solver.Nz
+    w_Ey = 0.5 * (eps * vol_E)[N : N + N2d] * solver.Nz
+    w_Hz = 0.5 * (mu * vol_H)[2 * N : 2 * N + N2d] * solver.Nz
 
     def fast_field_energy():
         return float(
@@ -430,20 +438,20 @@ def attach_fast_2d_te_step(solver):
         psiHb_z_lo[:] *= b_Hy_lo
         psiHb_z_lo[:] += c_Hy_lo * dzyEx[:npml, :]
         psiHa_z_hi[:] *= b_Hx_hi
-        psiHa_z_hi[:] += c_Hx_hi * dzxEy[:, -npml:]
+        psiHa_z_hi[:] += c_Hx_hi * dzxEy[:, -npml - 1 : -1]
         psiHb_z_hi[:] *= b_Hy_hi
-        psiHb_z_hi[:] += c_Hy_hi * dzyEx[-npml:, :]
+        psiHb_z_hi[:] += c_Hy_hi * dzyEx[-npml - 1 : -1, :]
 
         np.subtract(dzxEy, dzyEx, out=tmp)
         tmp[:] *= dt_imuz
         Hz[:] -= tmp
         Hz[:, :npml] -= dt_imuz[:, :npml] * psiHa_z_lo
         Hz[:npml, :] += dt_imuz[:npml, :] * psiHb_z_lo
-        Hz[:, -npml:] -= dt_imuz[:, -npml:] * psiHa_z_hi
-        Hz[-npml:, :] += dt_imuz[-npml:, :] * psiHb_z_hi
+        Hz[:, -npml - 1 : -1] -= dt_imuz[:, -npml - 1 : -1] * psiHa_z_hi
+        Hz[-npml - 1 : -1, :] += dt_imuz[-npml - 1 : -1, :] * psiHb_z_hi
 
         if solver.M is not None:
-            np.multiply(dt_imuz_1d, solver.M.field_z, out=tmp1d)
+            np.multiply(dt_imuz_1d, solver.M.field_z[:N2d], out=tmp1d)
             Hz1d[:] -= tmp1d
 
         np.multiply(dtxy_0, Hz, out=dtxyHz)
@@ -516,9 +524,9 @@ class StridedDFTMonitor:
         self.acc_Ey = np.zeros((n_f, n_pts), dtype=np.complex64)
         self.acc_Hz = np.zeros((n_f, n_pts), dtype=np.complex64)
 
-        ix = np.arange(0, solver.Nx, s)
-        iy = np.arange(0, solver.Ny, s)
-        iz = solver.Nz // 2
+        ix = np.arange(0, len(xc), s)
+        iy = np.arange(0, len(yc), s)
+        iz = (solver.Nz - 1) // 2
         I, J = np.meshgrid(ix, iy, indexing="ij")
         self._flat_idx = (I + solver.Nx * J + solver.Nx * solver.Ny * iz).ravel()
         self._N = solver.N
@@ -686,7 +694,7 @@ class RingPhotonicCircuit(PhotonicCircuit):
 
     @property
     def n_cells(self):
-        return int(self.grid.Nx * self.grid.Ny * self.grid.Nz)
+        return int(len(self.grid.dx) * len(self.grid.dy) * len(self.grid.dz))
 
     @property
     def n_core_eff(self):
@@ -719,8 +727,6 @@ class RingPhotonicCircuit(PhotonicCircuit):
         )
         x, y, z = self.sim._axes = [self.sim._axis(a) for a in range(3)]
         self.grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
-        if self.two_d and self.grid.boundary_at_domain_edge:
-            self.grid.remove_edge_ghost(2)
         self.frequencies = self.sim.frequencies
         self.wavelengths = c_light / self.frequencies
         self.dt_cfl = float(
@@ -1284,8 +1290,6 @@ class NonUniformRingAddDropCircuit(RingPhotonicCircuit):
         x, y, z = self._compute_graded_axes(domain)
         self.sim._axes = [x, y, z]
         self.grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
-        if self.two_d and self.grid.boundary_at_domain_edge:
-            self.grid.remove_edge_ghost(2)
         self.frequencies = self.sim.frequencies
         self.wavelengths = c_light / self.frequencies
         self.dt_cfl = float(

@@ -542,9 +542,9 @@ def _make_periodic_1d_solver(nz, lz, eps_init=2.25, mu_init=1.0, cfln=0.20):
         2.0 * dz,
         0.0,
         lz,
-        1,
-        1,
-        nz,
+        2,
+        2,
+        int(nz) + 1,
         verbose=0,
     )
     return SolverFIT3D(
@@ -560,7 +560,7 @@ def _make_periodic_1d_solver(nz, lz, eps_init=2.25, mu_init=1.0, cfln=0.20):
 def _seed_yee_travelling_mode(solver, k_z, eps_r, mu_r=1.0, amp=1.0):
     """Seed an exact forward-travelling 1D Yee eigenmode along +z at t=0."""
     dz = float(solver.grid.dz[0])
-    nz = int(solver.Nz)
+    nz = int(solver.Nz) - 1
     dt = float(solver.dt)
     z_e = np.arange(nz) * dz
     z_h = (np.arange(nz) + 0.5) * dz
@@ -570,8 +570,10 @@ def _seed_yee_travelling_mode(solver, k_z, eps_r, mu_r=1.0, amp=1.0):
     omega_disc = 2.0 / dt * np.arcsin(sin_arg)
     z_imp = ETA_0 * np.sqrt(mu_r / eps_r)
 
-    solver.E[0, 0, :, "x"] = amp * np.cos(k_z * z_e)
-    solver.H[0, 0, :, "y"] = (amp / z_imp) * np.cos(k_z * z_h + 0.5 * omega_disc * dt)
+    solver.E[0, 0, :nz, "x"] = amp * np.cos(k_z * z_e)
+    solver.E[0, 0, nz, "x"] = solver.E[0, 0, 0, "x"]
+    solver.H[0, 0, :nz, "y"] = (amp / z_imp) * np.cos(k_z * z_h + 0.5 * omega_disc * dt)
+    solver.H[0, 0, nz, "y"] = 0.0
     return z_e, omega_disc, z_imp
 
 
@@ -621,17 +623,17 @@ def simulate_temporal_interface_mode(
 
     for n in range(nt):
         if n == n_switch:
-            d_before_vec = solver.get_D()[0, 0, :, "x"].copy()
-            b_before_vec = solver.get_B()[0, 0, :, "y"].copy()
+            d_before_vec = solver.get_D()[0, 0, :nz, "x"].copy()
+            b_before_vec = solver.get_B()[0, 0, :nz, "y"].copy()
         solver.one_step()
         if mutate_nonconservative and n == n_switch:
             # Corrupt update to enforce E continuity instead of D continuity
             solver.E.array[:] *= eps2 / eps1
 
         t_now = solver._tv_step * dt
-        ex = solver.E[0, 0, :, "x"].copy()
-        dx_val = solver.get_D()[0, 0, :, "x"].copy()
-        by_val = solver.get_B()[0, 0, :, "y"].copy()
+        ex = solver.E[0, 0, :nz, "x"].copy()
+        dx_val = solver.get_D()[0, 0, :nz, "x"].copy()
+        by_val = solver.get_B()[0, 0, :nz, "y"].copy()
         ak = (2.0 / nz) * np.sum(ex * basis)
 
         t_trace.append(t_now)
@@ -647,7 +649,7 @@ def simulate_temporal_interface_mode(
             if n == n_switch:
                 d_after_vec = dx_val.copy()
                 b_after_vec = by_val.copy()
-                hy_half = solver.H[0, 0, :, "y"].copy()
+                hy_half = solver.H[0, 0, :nz, "y"].copy()
             t_post.append(t_now)
             ak_post.append(ak)
             w_post.append(solver.field_energy())
@@ -730,9 +732,9 @@ def simulate_temporal_interface_wavepacket(
         2.0 * dz,
         0.0,
         lz,
-        1,
-        1,
-        nz,
+        2,
+        2,
+        int(nz) + 1,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -757,8 +759,8 @@ def simulate_temporal_interface_wavepacket(
     env_e = np.exp(-0.5 * ((z_e - z0_pkt) / sigma_z) ** 2)
     z_h_prev = z_h + 0.5 * v1 * dt
     env_h = np.exp(-0.5 * ((z_h_prev - z0_pkt) / sigma_z) ** 2)
-    solver.E[0, 0, :, "x"] = env_e * np.cos(k0 * (z_e - z0_pkt))
-    solver.H[0, 0, :, "y"] = (env_h / z_imp1) * np.cos(
+    solver.E[0, 0, :nz, "x"] = env_e * np.cos(k0 * (z_e - z0_pkt))
+    solver.H[0, 0, :nz, "y"] = (env_h / z_imp1) * np.cos(
         k0 * (z_h - z0_pkt) + 0.5 * omega1 * dt
     )
 
@@ -786,8 +788,8 @@ def simulate_temporal_interface_wavepacket(
     for n in range(n_total):
         solver.one_step()
         t_now = solver._tv_step * dt
-        ex = solver.E[0, 0, :, "x"].copy()
-        dx_norm = solver.get_D()[0, 0, :, "x"].copy() / eps_0
+        ex = solver.E[0, 0, :nz, "x"].copy()
+        dx_norm = solver.get_D()[0, 0, :nz, "x"].copy() / eps_0
         eps_now = float(mat.eps_at(t_now))
 
         t_mon[n] = t_now
@@ -1188,7 +1190,7 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
             ak_pre, ak_post = [], []
             for n in range(n_sw + n_post):
                 solver.one_step()
-                ak = (2.0 / nz) * np.sum(solver.E[0, 0, :, "x"] * basis)
+                ak = (2.0 / nz) * np.sum(solver.E[0, 0, :nz, "x"] * basis)
                 if n < n_sw:
                     ak_pre.append(ak)
                 else:
@@ -1248,7 +1250,7 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
                 solver.one_step()
                 if n >= n_sw + 2:
                     t_post.append(solver._tv_step * dt)
-                    ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :, "x"] * basis))
+                    ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :nz, "x"] * basis))
             a_fwd, a_bwd = _project_fwd_bwd(
                 np.asarray(t_post), np.asarray(ak_post), omega2_d
             )
@@ -1395,7 +1397,8 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
             dt = float(solver.dt)
             dz_k = lam_k / nz_mode
             z_e = np.arange(nz_mode) * dz_k
-            solver.E[0, 0, :, "x"] = np.cos(kv * z_e)
+            solver.E[0, 0, :nz_mode, "x"] = np.cos(kv * z_e)
+            solver.E[0, 0, nz_mode, "x"] = solver.E[0, 0, 0, "x"]
 
             mod = CosineModulation(eps_avg, m_depth, omega_mod, phase=0.5 * np.pi)
             solver.add_time_varying_material(TimeVaryingMaterial(eps_r=mod))
@@ -1407,7 +1410,7 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
             for _ in range(nt):
                 solver.one_step()
                 t_h.append(solver._tv_step * dt)
-                dx = solver.get_D()[0, 0, :, "x"] / eps_0
+                dx = solver.get_D()[0, 0, :nz_mode, "x"] / eps_0
                 d_h.append((2.0 / nz_mode) * np.sum(dx * basis))
             t_h = np.asarray(t_h)
             d_h = np.asarray(np.real(d_h))
@@ -1517,7 +1520,8 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
             t_mod = 2.0 * np.pi / omega_mod
 
             z_e = np.arange(nz) * dz
-            solver.E[0, 0, :, "x"] = np.cos(k_c * z_e)
+            solver.E[0, 0, :nz, "x"] = np.cos(k_c * z_e)
+            solver.E[0, 0, nz, "x"] = solver.E[0, 0, 0, "x"]
             mod = CosineModulation(eps_avg, float(m_val), omega_mod, phase=0.5 * np.pi)
             solver.add_time_varying_material(TimeVaryingMaterial(eps_r=mod))
 
@@ -1529,7 +1533,7 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
             for _ in range(nt):
                 solver.one_step()
                 t_h.append(solver._tv_step * dt)
-                dx = solver.get_D()[0, 0, :, "x"] / eps_0
+                dx = solver.get_D()[0, 0, :nz, "x"] / eps_0
                 d_h.append(float(np.abs((2.0 / nz) * np.sum(dx * basis))))
             t_h = np.asarray(t_h)
             d_h = np.asarray(d_h)
@@ -1585,7 +1589,7 @@ def run_single_task(task_cfg, out_dir=DATA_DIR):
                 solver.one_step()
                 if n >= n_start + n_slab + 2:
                     t_post.append(solver._tv_step * dt)
-                    ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :, "x"] * basis))
+                    ak_post.append((2.0 / nz) * np.sum(solver.E[0, 0, :nz, "x"] * basis))
             a_fwd, a_bwd = _project_fwd_bwd(
                 np.asarray(t_post), np.asarray(ak_post), omega1_d
             )
@@ -1779,9 +1783,9 @@ def _plot_00_setup_figures(fig_dir=FIG_DIR):
         2.0 * dz,
         0.0,
         lz,
-        1,
-        1,
-        nz,
+        2,
+        2,
+        int(nz) + 1,
         verbose=0,
     )
     solver = SolverFIT3D(

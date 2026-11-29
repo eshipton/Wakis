@@ -17,7 +17,9 @@ def test_dipole_flux_box(use_gpu):
     """
     L, N = 0.5, 40
     dx = L / N
-    grid = wakis.GridFIT3D(-L / 2, L / 2, -L / 2, L / 2, -L / 2, L / 2, N, N, N)
+    grid = wakis.GridFIT3D(
+        -L / 2, L / 2, -L / 2, L / 2, -L / 2, L / 2, N + 1, N + 1, N + 1
+    )
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,
@@ -50,7 +52,7 @@ def test_dipole_flux_box(use_gpu):
 def _slab_fluxes(f, eps_r=None, thickness=0.1, dz=5e-3, use_gpu=False):
     """Flux spectra on planes below and above a sheet source, with an optional
     dielectric slab between z = 0 and z = thickness."""
-    grid = wakis.GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 2, 2, int(1.2 / dz))
+    grid = wakis.GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 3, 3, int(1.2 / dz) + 1)
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,
@@ -62,7 +64,7 @@ def _slab_fluxes(f, eps_r=None, thickness=0.1, dz=5e-3, use_gpu=False):
     if eps_r is not None:
         # Tangential E sits on the z nodes; nodes on an interface see the
         # arithmetic mean of the permittivities (tangential continuity of E)
-        z = grid.z[:-1]
+        z = grid.z
         tol = 1e-6 * dz
         inside = (z > tol) & (z < thickness - tol)
         interface = (np.abs(z) < tol) | (np.abs(z - thickness) < tol)

@@ -191,9 +191,9 @@ def run_2d_bloch_dispersion_point(
         float(a_half),
         -0.5 * dx,
         0.5 * dx,
-        int(nx),
-        int(ny),
-        1,
+        int(nx) + 1,
+        int(ny) + 1,
+        2,
         verbose=0,
     )
     solver = wakis.SolverFIT3D(
@@ -371,9 +371,9 @@ def run_3d_bloch_dispersion_point(
         float(a_half),
         0.0,
         Lz,
-        int(nx),
-        int(ny),
-        int(nz),
+        int(nx) + 1,
+        int(ny) + 1,
+        int(nz) + 1,
         verbose=0,
     )
     solver = wakis.SolverFIT3D(
@@ -500,9 +500,9 @@ def run_modulated_drift_tube(
         float(a_half),
         -0.5 * dx,
         0.5 * dx,
-        int(nx),
-        int(ny),
-        1,
+        int(nx) + 1,
+        int(ny) + 1,
+        2,
         verbose=0,
     )
     solver = wakis.SolverFIT3D(
@@ -711,9 +711,9 @@ def run_chu_energy_and_slow_wave_audit(
         float(a_half),
         -0.5 * dx,
         0.5 * dx,
-        int(nx),
-        int(ny),
-        1,
+        int(nx) + 1,
+        int(ny) + 1,
+        2,
         verbose=0,
     )
     solver = wakis.SolverFIT3D(

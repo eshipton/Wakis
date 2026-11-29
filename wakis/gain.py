@@ -1874,8 +1874,8 @@ def _build_group_noise_meta(solver, group):
         is_1d_periodic = (
             bc_lo[0] == "periodic"
             and bc_lo[1] == "periodic"
-            and Nx <= 2
-            and Ny <= 2
+            and Nx - 1 <= 2
+            and Ny - 1 <= 2
         )
     else:
         is_1d_periodic = bool(mat.transverse_uniform_noise)
@@ -1983,9 +1983,7 @@ class GainMixin:
         for key, material in self.grid.stl_materials.items():
             if not isinstance(material, GainMaterial):
                 continue
-            mask = np.reshape(self.grid.grid[key], (self.Nx, self.Ny, self.Nz))
-            fraction = np.reshape(mask, self.N, order="F").astype(float)
-            fraction = np.tile(fraction, 3)
+            fraction = self.grid.primal_masks[key].toarray().astype(float)
             idx = np.flatnonzero(fraction)
             self._add_gain_edges(material, idx, fraction[idx], eps_bg=1.0)
 
@@ -2027,7 +2025,9 @@ class GainMixin:
         self._check_gain_supported_and_stable(material)
 
         ieps = np.asarray(self.ieps.array)
-        keep = (weight > 0.0) & (ieps[idx] != 0.0)  # skip PEC edges
+        L = np.asarray(self.L.array)
+        itA = np.asarray(self.itA.array)
+        keep = (weight > 0.0) & (ieps[idx] != 0.0) & (L[idx] > 0.0) & (itA[idx] > 0.0)  # skip PEC, terminal & periodic-copy edges
         idx, weight = idx[keep], weight[keep]
         if idx.size == 0:
             return
@@ -2132,6 +2132,7 @@ class GainMixin:
                 group["beta_I"] = 1.0
         elif getattr(material, "_gain_kind", None) == "semiconductor":
             material._init_solver_group(group, self)
+            _sync_semiconductor_cell_volumes(group, self)
 
         self._gain_groups = [
             g for g in self._gain_groups if g["idx_host"].size > 0
@@ -2469,6 +2470,34 @@ def _restrict_gain_group(group, keep, solver=None):
         group["I"] = group["I"][old_cell_mask]
     elif group["kind"] == "semiconductor":
         group["material"]._restrict_solver_group(group, keep, old_cell_mask)
+        if solver is not None:
+            _sync_semiconductor_cell_volumes(group, solver)
+
+
+def _sync_semiconductor_cell_volumes(group, solver):
+    """Recompute semiconductor edge/cell volumes from solver.itA (including periodic seam folding)."""
+    idx = group["idx_host"]
+    inv = group["inv"]
+    n_cells = group["n_cells"]
+    itA = np.asarray(solver.itA.array)
+    L_arr = np.asarray(solver.L.array)
+    tA = np.divide(1.0, itA, out=np.zeros_like(itA), where=itA != 0.0)
+    dV_E = L_arr[idx] * tA[idx]
+    w_dV_edge = np.asarray(group["weight"], dtype=float) * dV_E
+    edge_counts = np.maximum(np.bincount(inv, minlength=n_cells), 1)
+    cell_dV = np.bincount(inv, weights=dV_E, minlength=n_cells) / edge_counts
+    cell_vol = group["cell_weight"] * cell_dV
+    cell_vol = np.where(cell_vol > 0.0, cell_vol, 1.0)
+    group["w_dV_edge"] = w_dV_edge
+    group["cell_vol"] = cell_vol
+    group["total_vol"] = float(np.sum(cell_vol))
+    group["N_initial_total"] = float(np.sum(cell_vol * group["N"]))
+    if group.get("diff_op") is not None:
+        diff_op, diff_solver = group["material"]._build_cell_diffusion_operator(
+            group["cells"], solver, float(solver.dt), cell_vol=cell_vol
+        )
+        group["diff_op"] = diff_op
+        group["diff_solver"] = diff_solver
 
 
 from .gain_semiconductor import SemiconductorGain, adiabatic_chirp  # noqa: E402, F401

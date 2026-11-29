@@ -168,3 +168,34 @@ def test_gap_stencil_reference():
     ref = case.reference
     # the stencil mean and the centre differ (the field is not uniform)
     assert 0.001 < abs(ref["enh"].max() / ref["enh_centre"].max() - 1) < 0.2
+
+
+def test_cartesian2d_bilinear_and_staggered_grids():
+    """Bilinear interpolation on staggered (xm, gy), (gx, ym), and (xm, ym) grids
+    embedded in an (Nx, Ny) array reconstructs a linear field exactly (mutation:
+    using len(xm) as the x-stride instead of Nx fails)."""
+    from wakis.benchmarks.arms.cartesian2d import bilinear
+
+    gx = np.linspace(-1.0, 1.0, 9)
+    gy = np.linspace(-0.8, 0.8, 7)
+    Nx, Ny = len(gx), len(gy)
+    xm = 0.5 * (gx[:-1] + gx[1:])
+    ym = 0.5 * (gy[:-1] + gy[1:])
+    pts = np.array([[-0.31, 0.22], [0.44, -0.19], [0.0, 0.0]])
+    exact = 2.0 * pts[:, 0] - 3.5 * pts[:, 1] + 1.25
+
+    for xs, ys in ((gx, gy), (xm, gy), (gx, ym), (xm, ym)):
+        arr = np.zeros((Nx, Ny))
+        X, Y = np.meshgrid(xs, ys, indexing="ij")
+        arr[: len(xs), : len(ys)] = 2.0 * X - 3.5 * Y + 1.25
+        flat = arr.ravel(order="F")
+        P = bilinear(xs, ys, pts, Nx, Ny)
+        assert P.shape == (len(pts), Nx * Ny)
+        assert np.allclose(P @ flat, exact, atol=1e-14)
+
+    # mutation: wrong x-stride len(xm) = Nx - 1 shifts column-major indices
+    arr_x = np.zeros((Nx, Ny))
+    Xm, Yn = np.meshgrid(xm, gy, indexing="ij")
+    arr_x[: len(xm), :] = 2.0 * Xm - 3.5 * Yn + 1.25
+    P_bad = bilinear(xm, gy, pts, len(xm), Ny)
+    assert not np.allclose(P_bad @ arr_x.ravel(order="F")[: P_bad.shape[1]], exact)

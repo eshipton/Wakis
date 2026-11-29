@@ -82,7 +82,9 @@ def check_supported(solver):
                 reasons.append(f"'{bc}' boundaries (use 'cpml' on the z faces)")
     if solver.use_sibc:
         reasons.append("SIBC")
-    if solver.source_type == "tfsf" and not solver.activate_cpml:
+    if solver.source_type == "tfsf" and not (
+        solver.activate_cpml or getattr(solver, "_global_cpml", False)
+    ):
         reasons.append("plane-wave TFSF injection without CPML")
     if reasons:
         raise NotImplementedError(
@@ -370,8 +372,14 @@ def install(solver, ops):
     faces = []
     for side, idx2, bH, cH, bE, cE in _cpml_faces(solver):
         faces.append(
-            (side, xp.asarray(idx2), xp.asarray(bH), xp.asarray(cH),
-             xp.asarray(bE), xp.asarray(cE))  # fmt: skip
+            (
+                side,
+                xp.asarray(idx2),
+                xp.asarray(bH),
+                xp.asarray(cH),
+                xp.asarray(bE),
+                xp.asarray(cE),
+            )  # fmt: skip
         )
         if not hasattr(solver, f"tete_psiH_{side}"):
             setattr(solver, f"tete_psiH_{side}", xp.zeros(idx2.size, solver.dtype))
@@ -402,7 +410,8 @@ def one_step(solver):
     """One TE/TM time step (see module docstring), in place."""
     s = solver
     if s.step_0:
-        s._set_ghosts_to_0()
+        if s.use_mpi:
+            s._set_ghosts_to_0()
         s.step_0 = False
         s._attrcleanup()
         s._tete_sigma = _sigma_parts(s)

@@ -66,8 +66,8 @@ def test_resolution_ladder_and_cells_across_feature_with_mutation():
                 build_solver=False,
                 nonuniform=t.get("nonuniform", False),
             )
-            assert sim.grid.Nz == 1
-            assert sim.n_cells == int(sim.grid.Nx) * int(sim.grid.Ny)
+            assert len(sim.grid.dz) == 1 and sim.grid.Nz == 2
+            assert sim.n_cells == int(len(sim.grid.dx)) * int(len(sim.grid.dy))
             assert np.isclose(sim.min_feature_nm, t["gap_nm"], rtol=1e-6)
 
             if t["is_demo"]:
@@ -137,7 +137,7 @@ def test_ring_geometry_and_eim_dispersion():
     assert len(sim.structures_3d) == 3
     assert len(sim.structures_3d[2].holes) == 1
     assert set(sim.port_map.keys()) == {"in", "through", "drop", "add"}
-    assert sim.grid.Nz == 1
+    assert len(sim.grid.dz) == 1 and sim.grid.Nz == 2
     assert sim.cells_across_feature >= 4.0
 
     # Verify FastRingPolySlab.fill() is bit-for-bit identical to PolySlab.fill()

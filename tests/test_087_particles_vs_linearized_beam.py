@@ -304,7 +304,9 @@ def _node1_deposit_deficit(dzeta: float, wall_stencil: str) -> float:
 
     def w2(d):
         d = np.abs(d)
-        return np.where(d < 0.5, 0.75 - d * d, np.where(d < 1.5, 0.5 * (1.5 - d) ** 2, 0.0))
+        return np.where(
+            d < 0.5, 0.75 - d * d, np.where(d < 1.5, 0.5 * (1.5 - d) ** 2, 0.0)
+        )
 
     s_img = {"masked": 0.0, "image": 1.0}[wall_stencil]
     return float(1.0 - dzeta * np.sum(w2(zj - 1.0) - s_img * w2(-zj - 1.0)))
@@ -348,10 +350,16 @@ def _entrance_first_cell_delta_bound(nx: int, nz: int, dt: float, params: dict) 
     a, b = TUNNEL_HALF_WIDTH_M, BEAM_HALF_THICKNESS_M
     dx, dz = 2.0 * a / nx, TUNNEL_LENGTH_M / nz
     n = nx - 1
-    lap = (np.diag(np.full(n, -2.0)) + np.diag(np.ones(n - 1), 1) + np.diag(np.ones(n - 1), -1)) / dx**2
+    lap = (
+        np.diag(np.full(n, -2.0))
+        + np.diag(np.ones(n - 1), 1)
+        + np.diag(np.ones(n - 1), -1)
+    ) / dx**2
     kap2, vecs = np.linalg.eigh(-lap)
     mu = kap2 * dz**2
-    lam = (2.0 + mu - np.sqrt(mu * (mu + 4.0))) / 2.0  # discrete axial decay per cell, root < 1
+    lam = (
+        2.0 + mu - np.sqrt(mu * (mu + 4.0))
+    ) / 2.0  # discrete axial decay per cell, root < 1
     w_mat = det["w_mat"]
     # params["u0"] is the injection *speed* v0 = c sqrt(1 - 1/gamma0^2) [m/s], not gamma0 v0:
     # dividing by gamma0 again would make dzeta 1.9 % and the bound 3.9 % too small.
@@ -373,7 +381,12 @@ def _entrance_first_cell_delta_bound(nx: int, nz: int, dt: float, params: dict) 
         ez_cases.append(ez)
     e0_l = np.max([np.abs(w_mat @ ez[:, 0]) for ez in ez_cases], axis=0)
     jump_l = np.max(
-        [np.abs(w_mat @ (2.0 * ea[:, 0] - eb[:, 1])) for ea in ez_cases for eb in ez_cases], axis=0
+        [
+            np.abs(w_mat @ (2.0 * ea[:, 0] - eb[:, 1]))
+            for ea in ez_cases
+            for eb in ez_cases
+        ],
+        axis=0,
     )
     qm = e_charge * params.get("qm_scale", 1.0) / (m_e * c_light**2)
     dgamma_l = qm * dz * dzeta**2 * (jump_l / 8.0 + e0_l / 8.0)
@@ -438,16 +451,24 @@ def _entrance_image_delta_bound(
     a, b = TUNNEL_HALF_WIDTH_M, BEAM_HALF_THICKNESS_M
     dx, dz = 2.0 * a / nx, TUNNEL_LENGTH_M / nz
     n = nx - 1
-    lap = (np.diag(np.full(n, -2.0)) + np.diag(np.ones(n - 1), 1) + np.diag(np.ones(n - 1), -1)) / dx**2
+    lap = (
+        np.diag(np.full(n, -2.0))
+        + np.diag(np.ones(n - 1), 1)
+        + np.diag(np.ones(n - 1), -1)
+    ) / dx**2
     kap2, vecs = np.linalg.eigh(-lap)
     mu = kap2 * dz**2
     lam = (2.0 + mu - np.sqrt(mu * (mu + 4.0))) / 2.0
     w_mat = det["w_mat"]
-    v0 = float(params["u0"])  # injection speed [m/s] (params["u0"] is v0, not gamma0 v0)
+    v0 = float(
+        params["u0"]
+    )  # injection speed [m/s] (params["u0"] is v0, not gamma0 v0)
     dzeta = v0 * float(dt) / dz
     d1 = _node1_deposit_deficit(dzeta, "image")
     kk = np.arange(n_edges + 1)[None, :]
-    axial = 1.0 - lam[:, None] ** kk - d1 * mu[:, None] * lam[:, None] ** kk * (kk >= 1)  # see masked helper
+    axial = (
+        1.0 - lam[:, None] ** kk - d1 * mu[:, None] * lam[:, None] ** kk * (kk >= 1)
+    )  # see masked helper
     first_c, inter_c, pn_c = [], [], []
     for rho_case in (det["rho_l"], det["rho_l"] * params["u0"] / det["u_l"]):
         src = np.sum(rho_case[:, None] * w_mat, axis=0) * (2.0 * b / dx)
@@ -457,11 +478,22 @@ def _entrance_image_delta_bound(
         ez[1:-1] = (phi_k[:, 1:] - phi_k[:, :-1]) / dz
         ez_l = w_mat @ ez
         first_c.append(np.abs(ez_l[:, 1] - ez_l[:, 0]))
-        inter_c.append(np.sum(np.abs(ez_l[:, 2:] - 2.0 * ez_l[:, 1:-1] + ez_l[:, :-2]), axis=1))
-        jumps = np.concatenate(
-            [(ez_l[:, 1] - ez_l[:, 0])[:, None], ez_l[:, 2:] - 2.0 * ez_l[:, 1:-1] + ez_l[:, :-2]], axis=1
+        inter_c.append(
+            np.sum(np.abs(ez_l[:, 2:] - 2.0 * ez_l[:, 1:-1] + ez_l[:, :-2]), axis=1)
         )
-        pn_c.append(np.maximum(np.clip(jumps, 0.0, None).sum(axis=1), np.clip(-jumps, 0.0, None).sum(axis=1)))
+        jumps = np.concatenate(
+            [
+                (ez_l[:, 1] - ez_l[:, 0])[:, None],
+                ez_l[:, 2:] - 2.0 * ez_l[:, 1:-1] + ez_l[:, :-2],
+            ],
+            axis=1,
+        )
+        pn_c.append(
+            np.maximum(
+                np.clip(jumps, 0.0, None).sum(axis=1),
+                np.clip(-jumps, 0.0, None).sum(axis=1),
+            )
+        )
     first_l = np.max(first_c, axis=0)
     inter_l = np.max(inter_c, axis=0)
     pn_l = np.max(pn_c, axis=0)
@@ -474,7 +506,9 @@ def _entrance_image_delta_bound(
         return 1.0 - np.sum(det["rho_l"]) / (params["u0"] * np.sum(det["rho_l"] / u))
 
     bound = float(abs(_delta(det["gamma_l"] + dgamma_l) - _delta(det["gamma_l"])))
-    bound_abs_sum = float(abs(_delta(det["gamma_l"] + dgamma_abs_sum_l) - _delta(det["gamma_l"])))
+    bound_abs_sum = float(
+        abs(_delta(det["gamma_l"] + dgamma_abs_sum_l) - _delta(det["gamma_l"]))
+    )
     return {
         "bound_delta": bound,
         "bound_delta_abs_sum": bound_abs_sum,
@@ -634,7 +668,9 @@ def test_injected_sheet_geometry():
     print(flush=True)
     profile_slices: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
     for profile in ("sheet_lattice", "sheet"):
-        grid = GridFIT3D(-a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0)
+        grid = GridFIT3D(
+            -a, a, -0.5 * ly, 0.5 * ly, 0.0, lz, nx + 1, ny + 1, nz + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=CFL_NUMBER,
@@ -877,9 +913,9 @@ def test_discrete_modal_operator_unit():
         0.5 * PERIODIC_LY_M,
         0.0,
         TUNNEL_LENGTH_M,
-        10,
-        1,
-        8,
+        10 + 1,
+        2,
+        8 + 1,
         verbose=0,
     )
     solver_10 = SolverFIT3D(
@@ -1411,9 +1447,9 @@ def test_shape1_identity_and_wall_stencil_bounds(monkeypatch):
             0.5 * PERIODIC_LY_M,
             0.0,
             lz,
-            int(nx),
-            1,
-            8,
+            int(nx) + 1,
+            2,
+            8 + 1,
             verbose=0,
         )
         solver_tmp = SolverFIT3D(
@@ -1756,15 +1792,25 @@ def test_mutation_shape1_vs_shape2_prediction_exceeds_slack(monkeypatch):
 
     dt_c, _ = _integer_period_dt(
         GridFIT3D(
-            -TUNNEL_HALF_WIDTH_M, TUNNEL_HALF_WIDTH_M, -0.5 * PERIODIC_LY_M, 0.5 * PERIODIC_LY_M,
-            0.0, TUNNEL_LENGTH_M, nx, 1, nz, verbose=0,
+            -TUNNEL_HALF_WIDTH_M,
+            TUNNEL_HALF_WIDTH_M,
+            -0.5 * PERIODIC_LY_M,
+            0.5 * PERIODIC_LY_M,
+            0.0,
+            TUNNEL_LENGTH_M,
+            nx + 1,
+            2,
+            nz + 1,
+            verbose=0,
         ),
         cfln=CFL_NUMBER,
     )
     entr = _entrance_first_cell_delta_bound(nx, nz, dt_c, params)
     assert entr["bound_delta"] > 0.0
     params_rho = dict(params, rho0=1.01 * params["rho0"])
-    delta_chg_rho = float(compute_discrete_dc_depression(nx, params_rho, weighting="charge"))
+    delta_chg_rho = float(
+        compute_discrete_dc_depression(nx, params_rho, weighting="charge")
+    )
     print(
         f"NEGCTRL_DEP rho0x1.01 shift={abs(delta_chg_rho - delta_chg_c):.6e} "
         f"entrance_bound={entr['bound_delta']:.6e} dzeta={entr['dzeta']:.6f}",
@@ -1772,7 +1818,14 @@ def test_mutation_shape1_vs_shape2_prediction_exceeds_slack(monkeypatch):
     )
     with pytest.raises(AssertionError):
         _extrapolate_and_check_dc_depression(
-            "coarse", params["u0"], uz_m, uz_m2, delta_chg_rho, tcrit_dep, sem_dep, entr["bound_delta"]
+            "coarse",
+            params["u0"],
+            uz_m,
+            uz_m2,
+            delta_chg_rho,
+            tcrit_dep,
+            sem_dep,
+            entr["bound_delta"],
         )
 
     orig_dc_dep = scw_mod.compute_discrete_dc_depression
@@ -2435,8 +2488,16 @@ def test_entrance_bounds_dzeta_and_node1_deficit():
     for nx, _ny, nz in (COARSE_GRID, FINE_GRID):
         dt, _ = _integer_period_dt(
             GridFIT3D(
-                -TUNNEL_HALF_WIDTH_M, TUNNEL_HALF_WIDTH_M, -0.5 * PERIODIC_LY_M, 0.5 * PERIODIC_LY_M,
-                0.0, TUNNEL_LENGTH_M, nx, 1, nz, verbose=0,
+                -TUNNEL_HALF_WIDTH_M,
+                TUNNEL_HALF_WIDTH_M,
+                -0.5 * PERIODIC_LY_M,
+                0.5 * PERIODIC_LY_M,
+                0.0,
+                TUNNEL_LENGTH_M,
+                nx + 1,
+                2,
+                nz + 1,
+                verbose=0,
             ),
             cfln=CFL_NUMBER,
         )
@@ -2457,7 +2518,9 @@ def test_entrance_bounds_dzeta_and_node1_deficit():
         d1_msk_em = 1.0 / 48.0 + dzeta_ref / 16.0 - dzeta_ref**2 / 24.0
         assert abs(b_msk["deficit1"] - d1_msk_em) < tol
         assert abs(b_img["deficit1"] - 2.0 / 48.0) < tol
-        assert abs(_node1_deposit_deficit(dzeta_ref, "masked") - b_msk["deficit1"]) < 1e-15
+        assert (
+            abs(_node1_deposit_deficit(dzeta_ref, "masked") - b_msk["deficit1"]) < 1e-15
+        )
 
 
 def test_image_entrance_bound_resolves_charge_vs_flux_weighting():
@@ -2478,8 +2541,16 @@ def test_image_entrance_bound_resolves_charge_vs_flux_weighting():
     for label, (nx, _ny, nz) in (("coarse", COARSE_GRID), ("fine", FINE_GRID)):
         dt, _ = _integer_period_dt(
             GridFIT3D(
-                -TUNNEL_HALF_WIDTH_M, TUNNEL_HALF_WIDTH_M, -0.5 * PERIODIC_LY_M, 0.5 * PERIODIC_LY_M,
-                0.0, TUNNEL_LENGTH_M, nx, 1, nz, verbose=0,
+                -TUNNEL_HALF_WIDTH_M,
+                TUNNEL_HALF_WIDTH_M,
+                -0.5 * PERIODIC_LY_M,
+                0.5 * PERIODIC_LY_M,
+                0.0,
+                TUNNEL_LENGTH_M,
+                nx + 1,
+                2,
+                nz + 1,
+                verbose=0,
             ),
             cfln=CFL_NUMBER,
         )
@@ -2499,24 +2570,44 @@ def test_image_entrance_bound_resolves_charge_vs_flux_weighting():
         assert b_img["bound_delta"] < b_msk["bound_delta"] / 3.0
         # P = N (telescoping): the signed-jump bound is half the sum-of-|J| bound; fails if the
         # first-cell and interior knots were allowed to add (bound_delta == bound_delta_abs_sum).
-        assert b_img["bound_delta"] == pytest.approx(0.5 * b_img["bound_delta_abs_sum"], rel=1e-6)
-        u_meas = params["u0"] * (1.0 - d_chg)  # exact charge-weighted measurement at m and m/2
+        assert b_img["bound_delta"] == pytest.approx(
+            0.5 * b_img["bound_delta_abs_sum"], rel=1e-6
+        )
+        u_meas = params["u0"] * (
+            1.0 - d_chg
+        )  # exact charge-weighted measurement at m and m/2
         # passes against the right model
         _extrapolate_and_check_dc_depression(
             label, params["u0"], u_meas, u_meas, d_chg, tcrit, sem, b_img["bound_delta"]
         )
         # (i) 1 % rho0 error in the model is rejected
         d_rho = float(
-            compute_discrete_dc_depression(nx, dict(params, rho0=1.01 * params["rho0"]), weighting="charge")
+            compute_discrete_dc_depression(
+                nx, dict(params, rho0=1.01 * params["rho0"]), weighting="charge"
+            )
         )
         with pytest.raises(AssertionError):
             _extrapolate_and_check_dc_depression(
-                label, params["u0"], u_meas, u_meas, d_rho, tcrit, sem, b_img["bound_delta"]
+                label,
+                params["u0"],
+                u_meas,
+                u_meas,
+                d_rho,
+                tcrit,
+                sem,
+                b_img["bound_delta"],
             )
         # (ii) flux weighting is rejected with the image bound ...
         with pytest.raises(AssertionError):
             _extrapolate_and_check_dc_depression(
-                label, params["u0"], u_meas, u_meas, d_flx, tcrit, sem, b_img["bound_delta"]
+                label,
+                params["u0"],
+                u_meas,
+                u_meas,
+                d_flx,
+                tcrit,
+                sem,
+                b_img["bound_delta"],
             )
         # ... but not with the masked bound
         _extrapolate_and_check_dc_depression(
@@ -2528,11 +2619,25 @@ def test_image_entrance_bound_resolves_charge_vs_flux_weighting():
         gap_mid = noise_b + 0.75 * b_img["bound_delta_abs_sum"]
         u_gap = params["u0"] * (1.0 - (d_chg + gap_mid))
         _extrapolate_and_check_dc_depression(
-            label, params["u0"], u_gap, u_gap, d_chg, tcrit, sem, b_img["bound_delta_abs_sum"]
+            label,
+            params["u0"],
+            u_gap,
+            u_gap,
+            d_chg,
+            tcrit,
+            sem,
+            b_img["bound_delta_abs_sum"],
         )
         with pytest.raises(AssertionError):
             _extrapolate_and_check_dc_depression(
-                label, params["u0"], u_gap, u_gap, d_chg, tcrit, sem, b_img["bound_delta"]
+                label,
+                params["u0"],
+                u_gap,
+                u_gap,
+                d_chg,
+                tcrit,
+                sem,
+                b_img["bound_delta"],
             )
 
 
@@ -2550,13 +2655,20 @@ def test_dc_depression_image_wall_stencil():
     for label, (nx, _ny, nz) in (("coarse", COARSE_GRID), ("fine", FINE_GRID)):
         runs = {
             mf: cached_particle_drift(
-                nx, nz, profile="sheet_lattice", seed=42, m_mod=mf * MODULATION_INDEX,
-                qm_scale=1.0, wall_stencil="image",
+                nx,
+                nz,
+                profile="sheet_lattice",
+                seed=42,
+                m_mod=mf * MODULATION_INDEX,
+                qm_scale=1.0,
+                wall_stencil="image",
             )
             for mf in (1.0, 0.5)
         }
         noise = measure_empirical_noise((nx, 1, nz))
-        bnd = _entrance_image_delta_bound(nx, nz, runs[1.0]["dt"], params)["bound_delta"]
+        bnd = _entrance_image_delta_bound(nx, nz, runs[1.0]["dt"], params)[
+            "bound_delta"
+        ]
         det = compute_discrete_dc_depression(
             nx, params, weighting="charge", return_details=True, shape=PARTICLE_SHAPE
         )
@@ -2564,8 +2676,14 @@ def test_dc_depression_image_wall_stencil():
         tols = derived_tolerances(nx, nz, params)
         try:
             res = _extrapolate_and_check_dc_depression(
-                label + "_image", params["u0"], runs[1.0]["u_z_mean"], runs[0.5]["u_z_mean"],
-                tols["delta_disc_charge"], noise["tcrit"], noise["delta_sem"], bnd,
+                label + "_image",
+                params["u0"],
+                runs[1.0]["u_z_mean"],
+                runs[0.5]["u_z_mean"],
+                tols["delta_disc_charge"],
+                noise["tcrit"],
+                noise["delta_sem"],
+                bnd,
             )
             gap_flux = abs(res["delta0"] - d_flx)
             print(
@@ -2575,16 +2693,30 @@ def test_dc_depression_image_wall_stencil():
             )
             with pytest.raises(AssertionError):
                 _extrapolate_and_check_dc_depression(
-                    label + "_image_flux", params["u0"], runs[1.0]["u_z_mean"], runs[0.5]["u_z_mean"],
-                    d_flx, noise["tcrit"], noise["delta_sem"], bnd,
+                    label + "_image_flux",
+                    params["u0"],
+                    runs[1.0]["u_z_mean"],
+                    runs[0.5]["u_z_mean"],
+                    d_flx,
+                    noise["tcrit"],
+                    noise["delta_sem"],
+                    bnd,
                 )
             d_rho = float(
-                compute_discrete_dc_depression(nx, dict(params, rho0=1.01 * params["rho0"]), weighting="charge")
+                compute_discrete_dc_depression(
+                    nx, dict(params, rho0=1.01 * params["rho0"]), weighting="charge"
+                )
             )
             with pytest.raises(AssertionError):
                 _extrapolate_and_check_dc_depression(
-                    label + "_image_rho", params["u0"], runs[1.0]["u_z_mean"], runs[0.5]["u_z_mean"],
-                    d_rho, noise["tcrit"], noise["delta_sem"], bnd,
+                    label + "_image_rho",
+                    params["u0"],
+                    runs[1.0]["u_z_mean"],
+                    runs[0.5]["u_z_mean"],
+                    d_rho,
+                    noise["tcrit"],
+                    noise["delta_sem"],
+                    bnd,
                 )
         except (AssertionError, pytest.fail.Exception) as exc:
             if first_exc is None:
@@ -3136,10 +3268,12 @@ def test_two_resolution_convergence_and_sheet_ensemble():
     # with bound t * SEM_propagated + 1e-12, where SEM_propagated = hypot(SEM / 3, 4 * SEM / 3).
     # Derived first-cell entrance term (m-independent; enters both delta checks once).
     entrance_bounds = {
-        "fine": _entrance_first_cell_delta_bound(FINE_GRID[0], FINE_GRID[2], part_f["dt"], params)["bound_delta"],
-        "coarse": _entrance_first_cell_delta_bound(COARSE_GRID[0], COARSE_GRID[2], part_c["dt"], params)[
-            "bound_delta"
-        ],
+        "fine": _entrance_first_cell_delta_bound(
+            FINE_GRID[0], FINE_GRID[2], part_f["dt"], params
+        )["bound_delta"],
+        "coarse": _entrance_first_cell_delta_bound(
+            COARSE_GRID[0], COARSE_GRID[2], part_c["dt"], params
+        )["bound_delta"],
     }
     for label, part_m_res, part_m2_res, noise, tols in (
         ("fine", part_f, part_m2_f, noise_f, tols_f),
@@ -3172,7 +3306,9 @@ def test_two_resolution_convergence_and_sheet_ensemble():
         shift_m = float(d_lat - d0_lat)
         err_ens = abs(noise["delta_mean"] - shift_m - noise["delta_disc_charge"])
         bound_ens = float(
-            noise["tcrit"] * np.hypot(noise["delta_sem"], sem_prop_dep) + entrance_bounds[label] + 1e-12
+            noise["tcrit"] * np.hypot(noise["delta_sem"], sem_prop_dep)
+            + entrance_bounds[label]
+            + 1e-12
         )
         print(
             f"DEPENS grid={label} delta_mean={noise['delta_mean']:.6e} shift_m={shift_m:.6e} "

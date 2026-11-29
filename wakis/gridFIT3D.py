@@ -8,7 +8,6 @@ import time
 import h5py
 import numpy as np
 import pyvista as pv
-from scipy.ndimage import gaussian_filter
 from scipy.optimize import least_squares
 
 from .field import Field
@@ -34,8 +33,12 @@ def _nearest(positions, x):
 
 class GridFIT3D(PlotMixin):
     """
-    Class holding the grid information and
-    stl importing handling using PyVista
+    Store symmetric FIT grid geometry and handle STL solids using PyVista.
+
+    Each axis includes both physical boundary nodes. Computational cell counts
+    equal the numbers of primal nodes; the final computational cell has zero
+    primal extent along that axis. Thus, an axis with ``Nx`` computational
+    cells contains ``Nx - 1`` physical cells.
     """
 
     def __init__(
@@ -67,12 +70,7 @@ class GridFIT3D(PlotMixin):
         stl_colors=None,
         stl_tol=1e-3,
         stl_method="legacy",
-        subpixel_smoothing=False,
-        subpixel_smoothing_factor=4,
-        subpixel_smoothing_threshold=0.3,
-        subpixel_smoothing_bool=True,
         load_from_h5=None,
-        boundary_at_domain_edge=True,
         conformal=False,
         conformal_subsamples=4,
         sheets=None,
@@ -87,12 +85,20 @@ class GridFIT3D(PlotMixin):
         xmin, xmax, ymin, ymax, zmin, zmax : float, optional
             Extent of the simulation domain. If None, must provide x, y, z arrays.
         Nx, Ny, Nz : int, optional
-            Number of cells per direction. If None, must provide x, y, z arrays.
+            Number of computational cells (primal nodes) per direction,
+            including both domain boundaries. The numbers of physical cells
+            are Nx - 1, Ny - 1, and Nz - 1. Each count must be at least 2.
+            If None, must provide x, y, z arrays.
         x, y, z : array_like, optional
-            Custom grid axis arrays to be used in the meshgrid generation.
+            Primal node coordinates, including both domain boundaries.
+            Their lengths define Nx, Ny, and Nz and must each be at least 2.
             Non-uniform grids are supported.
         use_mpi : bool, optional
             Enable MPI domain decomposition in the z direction. Default is False.
+            Requires more than one MPI rank. Uniform-grid Nz is rounded up to
+            a multiple of the rank count before the z coordinates are built.
+            Explicit z arrays must already have a length divisible by the rank
+            count; their coordinates are preserved.
         use_mesh_refinement : bool, optional
             Enable mesh refinement based on snap points extracted from the STL solids.
             Default is False.
@@ -126,36 +132,13 @@ class GridFIT3D(PlotMixin):
             Tolerance factor for STL import, used in grid.select_enclosed_points.
             Default is 1e-3.
         stl_method : str, optional
-            Method for marking cells inside STL solids. Options are "legacy" (default),
-            "interior_points", "implicit_distance", or "voxelize_rectilinear".
-        subpixel_smoothing : bool, optional
-            Whether to apply subpixel smoothing to the STL masks after voxelization. Default is False.
-        subpixel_smoothing_factor : int, optional
-            Factor by which to increase the resolution for subpixel smoothing. Default is 4.
-            Memory usage increases with the cube of this factor, so use with caution!
-        subpixel_smoothing_threshold : float, optional
-            Threshold value (0–1) for classifying smoothed cells as inside/outside the solid.
-            Default is 0.3. A lower value includes more boundary cells; typical choice is
-            ``1/(subpixel_smoothing_factor**3)``.
-        subpixel_smoothing_bool : bool, optional
-            If True, convert the smoothed mask to a boolean array after thresholding.
-            Default is True.
+            Electric material classification: "legacy" (default) or
+            "voxelize_rectilinear". Both sample nodes and interval midpoints
+            and store packed Fields in primal_masks and dual_masks. Voxelization
+            requires uniform axes; legacy also supports nonuniform axes.
+            Scalar cell masks are not generated.
         load_from_h5 : str, optional
             Load grid from an h5 file previously saved with `save_to_h5`.
-        boundary_at_domain_edge : bool, optional
-            If True (default), a domain [min, max] meshed with N cells has its
-            non-periodic boundaries (PEC, PMC, ABC, CPML) on the planes min and
-            max: one ghost cell is appended beyond max along every axis, so
-            the field arrays hold N + 1 samples (``Nx = N + 1``) and the last
-            index is the boundary node at max. `SolverFIT3D` removes the ghost
-            cell again on periodic/Bloch axes. Dual lengths are centred on the
-            primary nodes. If False, the legacy convention is kept: N samples
-            per axis, the last index is a ghost layer and the high-side
-            boundaries sit on the node max - d_last (one cell inside the
-            domain), with dual lengths shifted by one node on non-uniform
-            meshes. Use False only to reproduce results obtained with earlier
-            Wakis versions.
-            See "Grid conventions" in the physics guide.
         conformal : bool or {'pec', 'all', 'tensor'}, optional
             Conformal FIT instead of staircased STL solids (applied by
             `SolverFIT3D`). 'pec': PEC solids (and a PEC background around
@@ -190,13 +173,39 @@ class GridFIT3D(PlotMixin):
         Attributes
         ----------
         x, y, z : ndarray
-            Grid axis arrays.
+            Primal node coordinates, including both domain boundaries, with
+            lengths Nx, Ny, and Nz.
         Nx, Ny, Nz : int
-            Number of cells in each direction.
+            Computational cell counts, equal to the primal node counts.
+            Physical cell counts are Nx - 1, Ny - 1, and Nz - 1.
         dx, dy, dz : ndarray
-            Cell sizes in each direction.
+            Physical cell widths, with lengths Nx - 1, Ny - 1, and Nz - 1.
+        tx, ty, tz : ndarray
+            Dual grid coordinates: the domain boundaries and the intervening
+            primal cell midpoints, with lengths Nx + 1, Ny + 1, and Nz + 1.
         grid : pyvista.StructuredGrid
-            PyVista grid object.
+            Computational primal grid, including zero-extent high-side cells.
+        L, iA : Field
+            Primal edge lengths and inverse face areas on the computational
+            grid. Edge lengths vanish along the corresponding high-side
+            boundary axis; inverse areas are zero for zero-area faces.
+        tL, itA : Field
+            Dual edge lengths and inverse face areas on the same computational
+            index space. Dual edges initially have half-cell lengths at both
+            boundaries; a periodic solver combines them at the low boundary.
+        primal_coords, dual_coords : dict
+            Physical component sample axes [m], keyed by 'x', 'y', 'z'. Each
+            value is an (x, y, z) tuple. Primal coordinates locate E/J and
+            electric material coefficients; dual coordinates locate H and
+            magnetic coefficients. Midpoint axes omit inactive terminal edges.
+            Axes are shared by reference and rebuilt from primal nodes on load.
+        primal_masks, dual_masks : dict of Field
+            Binary material masks for both supported methods, including vacuum.
+            Each boolean Field has 3*Nx*Ny*Nz entries in component ordering.
+            Primal masks sample electric edge midpoints and dual masks sample
+            magnetic face centres, with matching coordinate metadata.
+            Inactive terminal storage planes are false. Subpixel smoothing
+            is not yet supported.
         stl_solids, stl_materials, stl_colors : dict
             STL solid file paths, materials, and colors.
         (...)
@@ -206,41 +215,51 @@ class GridFIT3D(PlotMixin):
         self.logger = Logger()
         self.verbose = verbose
         self.use_mpi = use_mpi
-        self.boundary_at_domain_edge = bool(boundary_at_domain_edge)
-        # 1 along an axis whose last sample index is a ghost cell beyond max
-        self.edge_ghosts = [0, 0, 0]
 
         # Grid data
         # generate from file
         if load_from_h5 is not None:
+            if self.use_mpi:
+                raise NotImplementedError(
+                    "MPI decomposition of loaded HDF5 grids is not supported."
+                )
             self.load_from_h5(load_from_h5)
             return  # TODO: support MPI decomposition
 
         # generate from custom x,y,z arrays
         elif x is not None and y is not None and z is not None:
             # allow user to set the grid axis manually
-            self._custom_xyz = True
-            self.x = np.asarray(x, dtype=float).copy()
-            self.y = np.asarray(y, dtype=float).copy()
-            self.z = np.asarray(z, dtype=float).copy()
-            self.Nx = len(self.x) - 1
-            self.Ny = len(self.y) - 1
-            self.Nz = len(self.z) - 1
+            self.x = np.asarray(x)
+            self.y = np.asarray(y)
+            self.z = np.asarray(z)
+            self.Nx = len(self.x)
+            self.Ny = len(self.y)
+            self.Nz = len(self.z)
             self.xmin, self.xmax = self.x[0], self.x[-1]
             self.ymin, self.ymax = self.y[0], self.y[-1]
             self.zmin, self.zmax = self.z[0], self.z[-1]
+            if self.use_mpi:
+                self._setup_mpi()
+                if self.Nz % self.size:
+                    raise ValueError(
+                        f"Custom z has {self.Nz} nodes, which is not divisible "
+                        f"by the number of MPI ranks ({self.size})."
+                    )
 
         # generate from domain extents and number of cells [LEGACY]
         elif all(v is not None for v in [xmin, xmax, ymin, ymax, zmin, zmax]):
             # uniform grid from domain extents and number of cells
-            self._custom_xyz = False
             self.xmin, self.xmax = xmin, xmax
             self.ymin, self.ymax = ymin, ymax
             self.zmin, self.zmax = zmin, zmax
             self.Nx, self.Ny, self.Nz = Nx, Ny, Nz
-            self.x = np.linspace(self.xmin, self.xmax, self.Nx + 1)
-            self.y = np.linspace(self.ymin, self.ymax, self.Ny + 1)
-            self.z = np.linspace(self.zmin, self.zmax, self.Nz + 1)
+            if self.use_mpi:
+                self._setup_mpi()
+                self.Nz = self._adjust_Nz_for_mpi()
+
+            self.x = np.linspace(self.xmin, self.xmax, self.Nx)
+            self.y = np.linspace(self.ymin, self.ymax, self.Ny)
+            self.z = np.linspace(self.zmin, self.zmax, self.Nz)
 
         else:
             raise ValueError(
@@ -251,7 +270,10 @@ class GridFIT3D(PlotMixin):
                 "  - OR load from a HDF5 file using load_from_h5"
             )
 
-        # TODO: allow non uniform dx, dy, dz
+        if any(n is None or n < 2 for n in (self.Nx, self.Ny, self.Nz)):
+            raise ValueError("Nx, Ny, and Nz must each be at least 2 primal nodes.")
+
+        # TODO: allow non uniform dx, dy, dz from input
         self.dx = np.diff(self.x)
         self.dy = np.diff(self.y)
         self.dz = np.diff(self.z)
@@ -276,8 +298,16 @@ class GridFIT3D(PlotMixin):
         self.conformal = "all" if conformal is True else conformal
         if self.conformal not in (False, "pec", "all", "tensor"):
             raise ValueError("conformal must be False, True, 'pec', 'all' or 'tensor'.")
+        if (
+            isinstance(conformal_subsamples, bool)
+            or not isinstance(conformal_subsamples, (int, np.integer))
+            or conformal_subsamples < 1
+        ):
+            raise ValueError("conformal_subsamples must be a positive integer.")
         self.conformal_subsamples = int(conformal_subsamples)
-        self.sheet_edge_correction = bool(sheet_edge_correction)
+        if not isinstance(sheet_edge_correction, bool):
+            raise ValueError("sheet_edge_correction must be a bool.")
+        self.sheet_edge_correction = sheet_edge_correction
         self.sheets = {
             k: pv.read(v) if isinstance(v, str) else v
             for k, v in (sheets or {}).items()
@@ -300,15 +330,16 @@ class GridFIT3D(PlotMixin):
             if self.snap_points is None and stl_solids is not None:
                 self._compute_snap_points(snap_solids=snap_solids, snap_tol=snap_tol)
             self._refine_xyz_axis(method=refinement_method, tol=refinement_tol)
+            self.update_logger(["Nx", "Ny", "Nz", "dx", "dy", "dz"])
 
         if verbose:
             print(f"Generating grid with {self.Nx * self.Ny * self.Nz} mesh cells...")
         if verbose > 1:
             print(
                 f"    * Simulation domain bounds: \n\
-                x:[{xmin:.3f}, {xmax:.3f}],\n\
-                y:[{ymin:.3f}, {ymax:.3f}],\n\
-                z:[{zmin:.3f}, {zmax:.3f}]"
+                x:[{self.xmin:.3f}, {self.xmax:.3f}],\n\
+                y:[{self.ymin:.3f}, {self.ymax:.3f}],\n\
+                z:[{self.zmin:.3f}, {self.zmax:.3f}]"
             )
             print(
                 "    * Minimum cell sizes: dx={:.3e}, dy={:.3e}, dz={:.3e}".format(
@@ -322,18 +353,9 @@ class GridFIT3D(PlotMixin):
             self.ZMAX = None
             self.NZ = None
             self.Z = None
-            if imported_mpi:
-                self._mpi_initialize()
-                if self.verbose:
-                    print(f"MPI initialized for {self.rank} of {self.size}")
-            else:
-                raise ImportError(
-                    "[!] mpi4py is required when use_mpi=True but was not found"
-                )
-
-        # Ghost cells beyond max: the boundary node max gets its own samples
-        if self.boundary_at_domain_edge:
-            self._add_edge_ghosts(axes="xy" if self.use_mpi else "xyz")
+            self._partition_mpi_grid()
+            if self.verbose:
+                print(f"MPI grid partitioned for rank {self.rank} of {self.size}")
 
         # grid G and tilde grid ~G, lengths and inverse areas
         self._compute_grid()
@@ -343,12 +365,8 @@ class GridFIT3D(PlotMixin):
             print("Importing STL solids...")
         self.stl_tol = stl_tol
         self.stl_method = stl_method
-        self.use_subpixel_smoothing = subpixel_smoothing
-        self.subpixel_smoothing_factor = subpixel_smoothing_factor
-        self.subpixel_smoothing_threshold = subpixel_smoothing_threshold
-        self.subpixel_smoothing_bool = subpixel_smoothing_bool
-        if self.subpixel_smoothing_threshold is None:
-            self.subpixel_smoothing_threshold = 1 / (self.subpixel_smoothing_factor**3)
+        self.primal_masks = {}
+        self.dual_masks = {}
         if stl_solids is not None:
             self._mark_cells_in_stl(method=self.stl_method)
 
@@ -362,138 +380,79 @@ class GridFIT3D(PlotMixin):
         """
         Compute the PyVista grid and related geometric quantities.
 
-        Sets up the structured grid, cell lengths, inverse areas, and tilde grid.
+        Build primal and dual metrics on the same computational index space.
+
+        Primal coordinates are defined at cell vertices.
+        The high-side primal coordinate is repeated to retain the boundary node
+        in a zero-extent computational cell at the high-boundary (ghost cell).
+
+        Dual coordinates span from the low boundary through primal cell midpoints
+        to the high boundary, giving half-cell dual lengths at both ends.
+        All metric fields have shape (Nx, Ny, Nz) per component.
         """
-        X, Y, Z = np.meshgrid(self.x, self.y, self.z, indexing="ij")
+
+        # === Primal grid G ===
+
+        # Extend the grid to account for ghost cell node
+        x = np.append(self.x, self.x[-1])
+        y = np.append(self.y, self.y[-1])
+        z = np.append(self.z, self.z[-1])
+        X, Y, Z = np.meshgrid(x, y, z, indexing="ij")
         self.grid = pv.StructuredGrid(X.transpose(), Y.transpose(), Z.transpose())
 
+        # Values outside of physical domain are 0
         self.L = Field(self.Nx, self.Ny, self.Nz)
         self.L.field_x = X[1:, 1:, 1:] - X[:-1, :-1, :-1]
         self.L.field_y = Y[1:, 1:, 1:] - Y[:-1, :-1, :-1]
         self.L.field_z = Z[1:, 1:, 1:] - Z[:-1, :-1, :-1]
 
         self.iA = Field(self.Nx, self.Ny, self.Nz)
-        self.iA.field_x = np.divide(1.0, self.L.field_y * self.L.field_z)
-        self.iA.field_y = np.divide(1.0, self.L.field_x * self.L.field_z)
-        self.iA.field_z = np.divide(1.0, self.L.field_x * self.L.field_y)
+        aux = self.L.field_y * self.L.field_z
+        self.iA.field_x = np.divide(1.0, aux, out=np.zeros_like(aux), where=aux != 0)
+        aux = self.L.field_x * self.L.field_z
+        self.iA.field_y = np.divide(1.0, aux, out=np.zeros_like(aux), where=aux != 0)
+        aux = self.L.field_x * self.L.field_y
+        self.iA.field_z = np.divide(1.0, aux, out=np.zeros_like(aux), where=aux != 0)
+        del aux
 
-        if self.boundary_at_domain_edge:
-            self._compute_dual_lengths()
-            return
+        # === Tilde grid ~G ===
 
-        # Legacy tilde grid ~G: tL[i] = tx[i+1] - tx[i] is centred on node
-        # i+1 (not on node i, where E_y, E_z and H_x sit) and is zero at the
-        # last index, which freezes the tangential E there
-        self.tx = (self.x[1:] + self.x[:-1]) / 2
-        self.ty = (self.y[1:] + self.y[:-1]) / 2
-        self.tz = (self.z[1:] + self.z[:-1]) / 2
-
-        self.tx = np.append(self.tx, self.tx[-1])
-        self.ty = np.append(self.ty, self.ty[-1])
-        self.tz = np.append(self.tz, self.tz[-1])
-
+        # Append domain boundaries to the tilde grid coordinates
+        self.tx = np.r_[self.x[0], (self.x[1:] + self.x[:-1]) / 2, self.x[-1]]
+        self.ty = np.r_[self.y[0], (self.y[1:] + self.y[:-1]) / 2, self.y[-1]]
+        self.tz = np.r_[self.z[0], (self.z[1:] + self.z[:-1]) / 2, self.z[-1]]
+        # Physical field locations; terminal midpoint storage is excluded.
+        mx, my, mz = self.tx[1:-1], self.ty[1:-1], self.tz[1:-1]
+        self.primal_coords = {
+            "x": (mx, self.y, self.z),
+            "y": (self.x, my, self.z),
+            "z": (self.x, self.y, mz),
+        }
+        self.dual_coords = {
+            "x": (self.x, my, mz),
+            "y": (mx, self.y, mz),
+            "z": (mx, my, self.z),
+        }
         tX, tY, tZ = np.meshgrid(self.tx, self.ty, self.tz, indexing="ij")
 
+        # No values are 0, just snapped to physical domain boundaries
         self.tL = Field(self.Nx, self.Ny, self.Nz)
         self.tL.field_x = tX[1:, 1:, 1:] - tX[:-1, :-1, :-1]
         self.tL.field_y = tY[1:, 1:, 1:] - tY[:-1, :-1, :-1]
         self.tL.field_z = tZ[1:, 1:, 1:] - tZ[:-1, :-1, :-1]
 
         self.itA = Field(self.Nx, self.Ny, self.Nz)
-        aux = self.tL.field_y * self.tL.field_z
-        self.itA.field_x = np.divide(1.0, aux, out=np.zeros_like(aux), where=aux != 0)
-        aux = self.tL.field_x * self.tL.field_z
-        self.itA.field_y = np.divide(1.0, aux, out=np.zeros_like(aux), where=aux != 0)
-        aux = self.tL.field_x * self.tL.field_y
-        self.itA.field_z = np.divide(1.0, aux, out=np.zeros_like(aux), where=aux != 0)
-        del aux
+        self.itA.field_x = np.divide(1.0, self.tL.field_y * self.tL.field_z)
+        self.itA.field_y = np.divide(1.0, self.tL.field_x * self.tL.field_z)
+        self.itA.field_z = np.divide(1.0, self.tL.field_x * self.tL.field_y)
 
-    def _add_edge_ghosts(self, axes="xyz"):
-        """
-        Append one ghost cell beyond the max end of each axis in `axes`.
-
-        The appended cell copies the size of the last cell. The new last node
-        index is then the boundary node at max, and the samples at the edge
-        midpoints of the ghost cell are never coupled to the domain.
-        """
-        for a in axes:
-            nodes = getattr(self, a)
-            nodes = np.append(nodes, 2 * nodes[-1] - nodes[-2])
-            setattr(self, a, nodes)
-            setattr(self, "N" + a, len(nodes) - 1)
-            setattr(self, "d" + a, np.diff(nodes))
-            self.edge_ghosts["xyz".index(a)] = 1
-
-    def remove_edge_ghost(self, axis):
-        """
-        Remove the domain-edge ghost cell along a periodic axis.
-
-        Called by `SolverFIT3D` for periodic and Bloch axes, whose period is
-        exactly the domain length, so that their field arrays keep one sample
-        per cell. The axis arrays, metrics and the STL cell masks are trimmed
-        in place; the grid can then only be used with that axis periodic.
-
-        Parameters
-        ----------
-        axis : int
-            0, 1 or 2 for x, y or z.
-        """
-        if not self.edge_ghosts[axis]:
-            return
-        shape = (self.Nx, self.Ny, self.Nz)
-        cells = {}
-        for key in self.grid.cell_data.keys():
-            # Cell data are ordered with z fastest (C order over x, y, z)
-            data = np.reshape(np.asarray(self.grid.cell_data[key]), shape)
-            cells[key] = np.take(data, range(shape[axis] - 1), axis=axis).ravel()
-        a = "xyz"[axis]
-        nodes = getattr(self, a)[:-1]
-        setattr(self, a, nodes)
-        setattr(self, "N" + a, len(nodes) - 1)
-        setattr(self, "d" + a, np.diff(nodes))
-        self.edge_ghosts[axis] = 0
-        self._compute_grid()
-        for key, data in cells.items():
-            self.grid.cell_data[key] = data
-
-    def _compute_dual_lengths(self):
-        """
-        Dual lengths centred on the primary nodes and the inverse dual areas.
-
-        The dual edge through node i spans the midpoints of the primary cells
-        i-1 and i: tL[i] = (L[i-1] + L[i]) / 2. The first node and the
-        boundary node at max (before the ghost cell) get half a cell, L[0] / 2
-        and L[N-1] / 2: the dual cell of a boundary node ends on the boundary.
-        Periodic axes overwrite the first node with the length across the
-        seam (see `_apply_bc_to_C`).
-        """
-        tl = []
-        for nodes, ghost in zip((self.x, self.y, self.z), self.edge_ghosts):
-            L = np.diff(nodes)
-            prev = np.concatenate([[0.0], L[:-1]])
-            this = L.copy()
-            if ghost:  # the ghost cell lies outside the domain
-                this[-1] = 0.0
-            tl.append(0.5 * (prev + this))
-        shape = (self.Nx, self.Ny, self.Nz)
-        self.tL = Field(self.Nx, self.Ny, self.Nz)
-        self.tL.field_x = np.broadcast_to(tl[0][:, None, None], shape)
-        self.tL.field_y = np.broadcast_to(tl[1][None, :, None], shape)
-        self.tL.field_z = np.broadcast_to(tl[2][None, None, :], shape)
-
-        self.itA = Field(self.Nx, self.Ny, self.Nz)
-        self.itA.field_x = 1.0 / (self.tL.field_y * self.tL.field_z)
-        self.itA.field_y = 1.0 / (self.tL.field_x * self.tL.field_z)
-        self.itA.field_z = 1.0 / (self.tL.field_x * self.tL.field_y)
-
-    def _mpi_initialize(self):
-        """
-        Initialize MPI domain decomposition in the z direction.
-
-        Sets up MPI communicator, rank, size, and subdomain grid quantities.
-        """
-        comm = MPI.COMM_WORLD  # Get MPI communicator
-        self.comm = comm
+    def _setup_mpi(self):
+        """Initialize and validate the communicator for grid decomposition."""
+        if not imported_mpi:
+            raise ImportError(
+                "[!] mpi4py is required when use_mpi=True but was not found"
+            )
+        self.comm = MPI.COMM_WORLD
         self.rank = self.comm.Get_rank()
         self.size = self.comm.Get_size()
         shm_comm = self.comm.Split_type(MPI.COMM_TYPE_SHARED)
@@ -502,115 +461,61 @@ class GridFIT3D(PlotMixin):
             self.local_size = shm_comm.Get_size()
         finally:
             shm_comm.Free()
-
-        # Error handling for Nz < size
+        if self.size == 1:
+            raise ValueError(
+                "use_mpi=True requires more than one MPI rank. "
+                "Launch with mpiexec -n 2 (or more), or set use_mpi=False."
+            )
         if self.Nz < self.size:
             raise ValueError(
-                f"Nz ({self.Nz}) must be greater than or equal to the number of \
-                MPI processes ({self.size})."
+                f"Nz ({self.Nz}) must be greater than or equal to the "
+                f"number of MPI processes ({self.size})."
+            )
+
+    def _adjust_Nz_for_mpi(self):
+        """Round a uniform grid's global node count before creating its z axis."""
+        nz = self.Nz
+        self._Nz_input = int(nz)  # requested count, before MPI rounding
+        if nz % self.size == 0:
+            return nz
+
+        adjusted_nz = nz + self.size - nz % self.size
+        if self.rank == 0:
+            print(
+                f"\033[33m[!] MPI increased Nz from {nz} to {adjusted_nz} "
+                f"for {self.size} ranks; longitudinal spacing changed.\033[0m"
+            )
+        return adjusted_nz
+
+    def _partition_mpi_grid(self):
+        """Partition the global z nodes after the MPI communicator is set up."""
+        if self.Nz % self.size:
+            raise ValueError(
+                "Mesh refinement produced an Nz that is not divisible by "
+                f"the number of MPI ranks ({self.size})."
             )
 
         # global z quantities [ALLCAPS]
         self.ZMIN = self.zmin
         self.ZMAX = self.zmax
-        self._Nz_input = int(self.Nz)
-        self.NZ = self.Nz - self.Nz % (self.size)  # ensure multiple of MPI size
-        self.NZ_samples = self.NZ + int(self.boundary_at_domain_edge)
+        self.NZ = self.Nz
+        self.Z = self.z.copy()
+
+        # Partition computational nodes, retaining one neighboring node for
+        # each MPI exchange. Only the final rank owns the high boundary node.
+        nz = self.NZ // self.size
         self.n_ghosts = 1
-        nz_own = self.NZ // self.size
-        self.k_own_start = self.n_ghosts if self.rank > 0 else 0
-        self.k_own_end = self.k_own_start + nz_own
-
-        if getattr(self, "_custom_xyz", False):
-            Z_nodes = np.asarray(self.z, dtype=float)[: self.NZ + 1].copy()
-            self.Z_nodes = Z_nodes
-            self.ZMIN = float(Z_nodes[0])
-            self.ZMAX = float(Z_nodes[-1])
-            self.Z = 0.5 * (Z_nodes[:-1] + Z_nodes[1:])
-            if self.boundary_at_domain_edge:
-                self.Z = np.append(
-                    self.Z, Z_nodes[-1] + 0.5 * (Z_nodes[-1] - Z_nodes[-2])
-                )
-            if self.verbose and self.rank == 0:
-                print(
-                    f" * Global grid ZMIN={self.ZMIN}, ZMAX={self.ZMAX}, NZ={self.NZ}"
-                )
-            self.z_own_min = float(Z_nodes[self.rank * nz_own])
-            self.z_own_max = float(Z_nodes[(self.rank + 1) * nz_own])
-            k0 = self.rank * nz_own - (self.n_ghosts if self.rank > 0 else 0)
-            k1 = (self.rank + 1) * nz_own + (
-                self.n_ghosts if self.rank < self.size - 1 else 0
-            )
-            z_local = Z_nodes[k0 : k1 + 1].copy()
-            self.Nz = k1 - k0
-            self.zmin = float(z_local[0])
-            self.zmax = float(z_local[-1])
-            if self.verbose:
-                print(
-                    f"MPI rank {self.rank} of {self.size} initialized with "
-                    f"zmin={self.zmin}, zmax={self.zmax}, Nz={self.Nz}"
-                )
-            if self.boundary_at_domain_edge and self.rank == self.size - 1:
-                dz_last = float(z_local[-1] - z_local[-2])
-                z_local = np.append(z_local, z_local[-1] + dz_last)
-                self.zmax = float(z_local[-1])
-                self.Nz += 1
-                self.edge_ghosts[2] = 1
-            elif (
-                not self.boundary_at_domain_edge
-                and self.rank == 0
-                and self.size == 1
-            ):
-                dz_last = float(z_local[-1] - z_local[-2])
-                z_local = np.append(z_local, z_local[-1] + self.n_ghosts * dz_last)
-                self.zmax = float(z_local[-1])
-                self.Nz += self.n_ghosts
-            self.z = z_local
-            self.dz = np.diff(self.z)
-            return
-
-        self.Z_nodes = np.linspace(self.ZMIN, self.ZMAX, self.NZ + 1)
-        self.Z = np.linspace(self.ZMIN, self.ZMAX, self.NZ + 1)[:-1]
-        self.Z += (self.ZMAX - self.ZMIN) / (2 * self.NZ)
-        if self.boundary_at_domain_edge:
-            self.Z = np.append(self.Z, self.Z[-1] + (self.ZMAX - self.ZMIN) / self.NZ)
-
-        if self.verbose and self.rank == 0:
-            print(f" * Global grid ZMIN={self.ZMIN}, ZMAX={self.ZMAX}, NZ={self.NZ}")
-
-        # MPI subdomain quantities: slice global Z_nodes so local z nodes match
-        # the serial grid bit-for-bit without per-rank linspace round-off drift.
-        self.dz = (self.ZMAX - self.ZMIN) / self.NZ
-        self.z_own_min = float(self.Z_nodes[self.rank * nz_own])
-        self.z_own_max = float(self.Z_nodes[(self.rank + 1) * nz_own])
-        k0 = self.rank * nz_own - (self.n_ghosts if self.rank > 0 else 0)
-        k1 = (self.rank + 1) * nz_own + (
-            self.n_ghosts if self.rank < self.size - 1 else 0
+        k_own_start = self.rank * nz
+        k_own_stop = (
+            (self.NZ - 1) if self.rank == self.size - 1 else (self.rank + 1) * nz
         )
-        z_local = self.Z_nodes[k0 : k1 + 1].copy()
-        self.Nz = k1 - k0
-        self.zmin = float(z_local[0])
-        self.zmax = float(z_local[-1])
-
-        if self.verbose:
-            print(
-                f"MPI rank {self.rank} of {self.size} initialized with \
-                        zmin={self.zmin}, zmax={self.zmax}, Nz={self.Nz}"
-            )
-
-        # Domain-edge ghost cell beyond ZMAX on the last rank (legacy: only
-        # for a single rank, so the wall position depended on the rank count)
-        if self.boundary_at_domain_edge and self.rank == self.size - 1:
-            z_local = np.append(z_local, z_local[-1] + self.dz)
-            self.zmax = float(z_local[-1])
-            self.Nz += 1
-            self.edge_ghosts[2] = 1
-        elif not self.boundary_at_domain_edge and self.rank == 0 and self.size == 1:
-            z_local = np.append(z_local, z_local[-1] + self.n_ghosts * self.dz)
-            self.zmax = float(z_local[-1])
-            self.Nz += self.n_ghosts
-
-        self.z = z_local
+        self.z_own_min = float(self.Z[k_own_start])
+        self.z_own_max = float(self.Z[k_own_stop])
+        start = self.rank * nz - (self.rank > 0)
+        stop = (self.rank + 1) * nz + (self.rank < self.size - 1)
+        self.z = self.Z[start:stop].copy()
+        self.Nz = len(self.z)
+        self.zmin, self.zmax = self.z[0], self.z[-1]
         self.dz = np.diff(self.z)
 
     def mpi_gather_asGrid(self):
@@ -625,33 +530,10 @@ class GridFIT3D(PlotMixin):
         _grid = None
         if self.rank == 0:
             print(f"Generating global grid from {self.ZMIN} to {self.ZMAX}")
-            custom_xyz = getattr(self, "_custom_xyz", False)
-            x_nodes = (
-                (self.x[:-1] if self.edge_ghosts[0] else self.x)
-                if custom_xyz
-                else None
-            )
-            y_nodes = (
-                (self.y[:-1] if self.edge_ghosts[1] else self.y)
-                if custom_xyz
-                else None
-            )
-            z_nodes = self.Z_nodes if custom_xyz else None
-            nx_phys = self.Nx - int(self.edge_ghosts[0])
-            ny_phys = self.Ny - int(self.edge_ghosts[1])
             _grid = GridFIT3D(
-                self.xmin,
-                self.xmax,
-                self.ymin,
-                self.ymax,
-                self.ZMIN,
-                self.ZMAX,
-                nx_phys,
-                ny_phys,
-                self.NZ,
-                x=x_nodes,
-                y=y_nodes,
-                z=z_nodes,
+                x=self.x,
+                y=self.y,
+                z=self.Z,
                 use_mpi=False,
                 stl_solids=self.stl_solids,
                 stl_materials=self.stl_materials,
@@ -661,11 +543,7 @@ class GridFIT3D(PlotMixin):
                 stl_colors=self.stl_colors,
                 verbose=self.verbose,
                 stl_tol=self.stl_tol,
-                boundary_at_domain_edge=self.boundary_at_domain_edge,
             )
-            for ax in (0, 1):
-                if not self.edge_ghosts[ax] and _grid.edge_ghosts[ax]:
-                    _grid.remove_edge_ghost(ax)
         return _grid
 
     def _prepare_stl_dicts(self):
@@ -734,40 +612,67 @@ class GridFIT3D(PlotMixin):
                 )
         # Material library lookup and conversion to [eps, mu, sigma] format
         for key in self.stl_solids.keys():
-            if str(self.stl_materials[key]).lower() == "sheet":
+            mat_val = self.stl_materials[key]
+            if str(mat_val).lower() == "sheet":
                 self.stl_materials[key] = "sheet"
-            elif type(self.stl_materials[key]) is str:
-                mat_key = self.stl_materials[key].lower()
+            elif type(mat_val) is str:
+                mat_key = mat_val.lower()
                 mat = material_lib[mat_key]
                 self.stl_materials[key] = [
                     mat[0],
                     mat[1],
                     mat[2] if len(mat) == 3 else 0.0,
                 ]
-            elif len(self.stl_materials[key]) == 2:
-                self.stl_materials[key].append(0.0)
+            elif hasattr(mat_val, "__len__"):
+                if len(mat_val) == 2:
+                    self.stl_materials[key].append(0.0)
+            elif getattr(mat_val, "is_gain", False) or getattr(
+                mat_val, "is_nonlinear", False
+            ):
+                self.stl_materials[key] = [
+                    float(mat_val.eps_inf),
+                    1.0,
+                    float(getattr(mat_val, "sigma", 0.0)),
+                ]
+            elif getattr(mat_val, "is_time_varying", False):
+                self.stl_materials[key] = [
+                    float(mat_val.eps_at(0.0)),
+                    float(mat_val.mu_at(0.0)),
+                    float(mat_val.sigma_at(0.0)),
+                ]
+            elif hasattr(mat_val, "eps_inf") and hasattr(mat_val, "poles"):
+                self.stl_materials[key] = [
+                    float(mat_val.eps_inf),
+                    float(getattr(mat_val, "mu_inf", 1.0)),
+                    float(getattr(mat_val, "sigma", 0.0)),
+                ]
 
     def _move_sheets_from_stl(self):
         """Treat STL solids with material 'sheet' as zero-thickness PEC sheets."""
-        for key in [k for k, m in self.stl_materials.items() if isinstance(m, str)]:
+        for key in [
+            k
+            for k, m in self.stl_materials.items()
+            if isinstance(m, str)
+            or getattr(m, "is_sheet", False)
+            or getattr(m, "is_wire", False)
+        ]:
             self.sheets[key] = self.read_stl(key)
             del self.stl_solids[key], self.stl_materials[key]
 
     def _mark_cells_in_stl(self, method):
+        """Classify primal and dual locations on a shared node/midpoint grid.
+
+        Voxelization uses a uniform half-spacing ImageData reference volume.
+        Legacy uses select_interior_points on an interleaved rectilinear grid,
+        including nonuniform axes. Both store boolean Fields in primal_masks and dual_masks.
         """
-        Mark grid cells that are inside each STL solid.
-
-        Uses PyVista's select_interior_points as default (equivalent to the deprecated select_enclosed_points),
-        and otherwise input method either compute_implicit_distance or voxelize_rectilinear,
-        to create boolean masks for each solid.
-
-        See also the PyVista documentation:
-        ----------------------------------
-        "interior_points": https://docs.pyvista.org/api/core/_autosummary/pyvista.datasetfilters.select_interior_points
-        "implicit_distance": https://docs.pyvista.org/api/core/_autosummary/pyvista.datasetfilters.compute_implicit_distance
-        "voxelize_rectilinear" : https://docs.pyvista.org/api/core/_autosummary/pyvista.datasetfilters.voxelize_rectilinear
-
-        """
+        if method.lower() in ("interior_points", "implicit_distance"):
+            raise NotImplementedError(
+                f"stl_method={method!r} was deprecated in v0.9.0; use 'voxelize_rectilinear' "
+                "for uniform grids or 'legacy' for non-uniform grids."
+            )
+        if method.lower() not in ("legacy", "voxelize_rectilinear"):
+            raise ValueError("stl_method must be 'legacy' or 'voxelize_rectilinear'.")
         # Obtain masks with grid cells inside each stl solid
         stl_tolerance = (
             np.min([np.min(self.dx), np.min(self.dy), np.min(self.dz)]) * self.stl_tol
@@ -776,6 +681,31 @@ class GridFIT3D(PlotMixin):
         if self.verbose > 1:
             progress_bar = True
 
+        # Voxelize rectilinear 2x reference grid for material allocation
+        if method.lower() == "voxelize_rectilinear":
+            widths = (self.dx, self.dy, self.dz)
+            if any(not np.allclose(axis, axis[0], atol=0) for axis in widths):
+                raise ValueError(
+                    "voxelize_rectilinear requires a uniform grid; "
+                    "use legacy for nonuniform grids."
+                )
+            # 2x grid: even indices are nodes, odd ones midpoints.
+            reference_volume = pv.ImageData(
+                dimensions=tuple(2 * n - 1 for n in (self.Nx, self.Ny, self.Nz)),
+                origin=(self.xmin, self.ymin, self.zmin),
+                spacing=tuple(axis[0] / 2 for axis in widths),
+            )
+
+        elif method.lower() == "legacy":
+            # Preserve nonuniform intervals by inserting their actual midpoints.
+            refined_axes = []
+            for nodes in (self.x, self.y, self.z):
+                refined = np.empty(2 * len(nodes) - 1)
+                refined[::2] = nodes
+                refined[1::2] = (nodes[:-1] + nodes[1:]) / 2
+                refined_axes.append(refined)
+            reference_volume = pv.RectilinearGrid(*refined_axes)
+
         for key in self.stl_solids.keys():
             surf = self.read_stl(key)
 
@@ -783,244 +713,90 @@ class GridFIT3D(PlotMixin):
                 print(f" * Marking cells inside STL solid '{key}'...")
 
             # mark cells in stl [True == in stl, False == out stl]
-            if method.lower() == "legacy":
+            if method.lower() == "voxelize_rectilinear":
+                # Perform solid voxelization and extract detected voxels mask
+                classified_grid = surf.voxelize_rectilinear(
+                    reference_volume=reference_volume, progress_bar=progress_bar
+                )
+                mask = np.asarray(classified_grid["mask"]).reshape(
+                    reference_volume.dimensions, order="F"
+                )
+
+            elif method.lower() == "legacy":
                 try:
-                    select = self.grid.select_interior_points(
+                    classified_grid = reference_volume.select_interior_points(
                         surf, method="cell_locator", locator_tolerance=stl_tolerance
                     )
-                    self.grid[key] = (
-                        select.point_data_to_cell_data()["selected_points"]
-                        > stl_tolerance
-                    )
-                except Exception:
-                    select = self.grid.select_interior_points(
+                except RuntimeError:
+                    classified_grid = reference_volume.select_interior_points(
                         surf,
                         method="cell_locator",
                         locator_tolerance=stl_tolerance,
                         check_surface=False,
                     )
-                    self.grid[key] = (
-                        select.point_data_to_cell_data()["selected_points"]
-                        > stl_tolerance
-                    )
                     if self.verbose > 1:
                         print(
                             f"[!] Warning: stl solid {key} may have issues with closed surfaces. Consider checking the STL file."
                         )
+                mask = np.asarray(
+                    classified_grid.point_data["selected_points"]
+                ).reshape(reference_volume.dimensions, order="F")
 
-            elif method.lower() == "interior_points":
-                try:
-                    select = self.grid.select_interior_points(
-                        surf, method="cell_locator", locator_tolerance=stl_tolerance
-                    )
-                    self.grid[key] = (
-                        select.point_data_to_cell_data()["selected_points"] > 0.5
-                    )
-                except Exception:
-                    select = self.grid.select_interior_points(
-                        surf,
-                        method="cell_locator",
-                        locator_tolerance=stl_tolerance,
-                        check_surface=False,
-                    )
-                    self.grid[key] = (
-                        select.point_data_to_cell_data()["selected_points"] > 0.5
-                    )
-                    if self.verbose > 1:
-                        print(
-                            f"[!] Warning: stl solid {key} may have issues with closed surfaces. Consider checking the STL file."
-                        )
+            # Unpack nodes and midpoints per x, y, z axis.
+            primal_mask = Field(
+                self.Nx,
+                self.Ny,
+                self.Nz,
+                dtype=bool,
+                coordinates=self.primal_coords,  # For ieps and sigma
+            )
+            primal_mask.to_matrix("x")[:-1, :, :] = mask[1::2, ::2, ::2]
+            primal_mask.to_matrix("y")[:, :-1, :] = mask[::2, 1::2, ::2]
+            primal_mask.to_matrix("z")[:, :, :-1] = mask[::2, ::2, 1::2]
+            self.primal_masks[key] = primal_mask
 
-            elif method.lower() == "implicit_distance":
-                # negative distance is inside, positive is outside
-                try:
-                    select = self.grid.compute_implicit_distance(surf)
-                    self.grid[key] = select.point_data_to_cell_data()[
-                        "implicit_distance"
-                    ] <= 0.5 * np.mean(
-                        [np.mean(self.dx), np.mean(self.dy), np.mean(self.dz)]
-                    )
-                except Exception:
-                    print(
-                        f"[!] Warning: Implicit distance computation for stl solid {key} failed."
-                    )
+            dual_mask = Field(
+                self.Nx,
+                self.Ny,
+                self.Nz,
+                dtype=bool,
+                coordinates=self.dual_coords,
+            )
+            dual_mask.to_matrix("x")[:, :-1, :-1] = mask[::2, 1::2, 1::2]
+            dual_mask.to_matrix("y")[:-1, :, :-1] = mask[1::2, ::2, 1::2]
+            dual_mask.to_matrix("z")[:-1, :-1, :] = mask[1::2, 1::2, ::2]
+            self.dual_masks[key] = dual_mask
 
-            elif method.lower() == "voxelize_rectilinear":
-                # Extent of the node arrays (includes domain-edge ghost cells)
-                dx, dy, dz = (
-                    (self.x[-1] - self.x[0]) / (self.Nx),
-                    (self.y[-1] - self.y[0]) / (self.Ny),
-                    (self.z[-1] - self.z[0]) / (self.Nz),
-                )
-                reference_vol = pv.ImageData(
-                    dimensions=(self.Nx, self.Ny, self.Nz),
-                    origin=(self.xmin, self.ymin, self.zmin),
-                    spacing=(dx, dy, dz),
-                )
+            self._check_thin_features(key, mask)
 
-                try:
-                    vox = surf.voxelize_rectilinear(
-                        reference_volume=reference_vol, progress_bar=progress_bar
-                    )
-                    mask = np.reshape(
-                        vox["mask"], (self.Nx, self.Ny, self.Nz), order="F"
-                    ).astype(bool)
+            solid_mask = primal_mask.array
+            del mask, classified_grid
 
-                    self.grid[key] = np.reshape(mask, (self.Nx * self.Ny * self.Nz))
-
-                    # Apply subpixel smoothing if enabled
-                    if self.use_subpixel_smoothing:
-                        self._apply_subpixel_smoothing(
-                            key,
-                            factor=self.subpixel_smoothing_factor,
-                            threshold=self.subpixel_smoothing_threshold,
-                            make_bool=self.subpixel_smoothing_bool,
-                        )
-
-                except Exception:
-                    print(
-                        f"[!] Warning: voxelization for stl solid {key} failed. Consider checking if the grid is uniform or using a different method."
-                    )
-            else:
-                raise ValueError(
-                    f"[!] Error: stl_method {method} not recognized. \
-                    Use 'interior_points', 'implicit_distance', or 'voxelize_rectilinear'."
-                )
-
-            if self.verbose and np.sum(self.grid[key]) == 0:
+            # Verbose output
+            if self.verbose and not np.any(solid_mask):
                 print(
-                    f"[!] Warning: no cells were marked inside stl solid {key}. Consider increasing the tolerance factor (currently {self.stl_tol})."
+                    f"[!] No samples were marked inside STL solid '{key}'. "
+                    "Check its position, scale, and the grid resolution."
                 )
-
             if self.verbose:
                 print(
-                    f"    * STL solid {key}: {np.sum(self.grid[key])} cells marked inside the solid."
+                    f"    * STL solid {key}: {np.sum(solid_mask)} samples marked inside the solid."
                 )
 
-    def _apply_subpixel_smoothing(
-        self,
-        key,
-        factor=4,
-        sigma=0.5,
-        make_bool=True,  # default is True
-        threshold=None,  # default is 1/(factor**3)
-    ):
-        """
-        Apply subpixel smoothing to the STL mask.
-
-        This method creates a higher resolution reference volume for voxelization,
-        applies the voxelization at this higher resolution, and then combines
-        the results to create a more accurate mask with the original grid resolution.
-
-        The smoothing is done by averaging the values from the higher resolution grid
-        and computing the gradient at mask edges, then applying a Gaussian filter.
-
-        Parameters
-        ----------
-        key : str
-            Key of the STL solid to smooth.
-        factor : int, optional
-            Factor by which to increase the resolution for subpixel smoothing. Default is 4.
-        sigma : float, optional
-            Standard deviation for Gaussian filter. Default is 0.5.
-        make_bool : bool, optional
-            Whether to convert the smoothed mask to boolean. Default is True.
-        threshold : float, optional
-            Threshold for converting the smoothed mask to boolean. Default is 0.1.
-        """
-
-        # Skip for vacuum solids
-        if (
-            self.stl_materials[key][0] == 1.0
-            and self.stl_materials[key][1] == 1.0
-            and self.stl_materials[key][2] == 0.0
-        ):
+    def _check_thin_features(self, key, mask):
+        """Report under-resolved solid features sampled only at edge midpoints."""
+        if not self.verbose:
             return
-
-        if self.verbose > 1:
-            print(f"    * Applying subpixel smoothing with factor {factor}...")
-
-        surface = self.read_stl(key)
-
-        # Create a higher resolution reference volume for voxelization
-        Nx, Ny, Nz = self.Nx * factor, self.Ny * factor, self.Nz * factor
-        # Extent of the node arrays (includes domain-edge ghost cells)
-        dx = (self.x[-1] - self.x[0]) / (Nx)
-        dy = (self.y[-1] - self.y[0]) / (Ny)
-        dz = (self.z[-1] - self.z[0]) / (Nz)
-
-        reference_vol = pv.ImageData(
-            dimensions=(Nx, Ny, Nz),
-            origin=(self.xmin, self.ymin, self.zmin),
-            spacing=(dx, dy, dz),
-        )
-        vox = surface.voxelize_rectilinear(
-            reference_volume=reference_vol,
-        )
-        mask_ref = np.reshape(vox["mask"], (Nx, Ny, Nz), order="F")
-
-        # Combine the higher resolution mask back to the original grid resolution
-        mask = np.zeros((self.Nx, self.Ny, self.Nz)).astype(float)
-        for i in range(factor):
-            for j in range(factor):
-                for k in range(factor):
-                    sub_mask = mask_ref[i::factor, j::factor, k::factor].astype(float)
-                    sub_mask += np.sqrt(sum(g**2 for g in np.gradient(sub_mask)))
-                    mask += gaussian_filter(np.clip(sub_mask, 0, 1), sigma=sigma)
-
-        # Overwrite the previous binary/boolean mask in the PyVista grid
-        mask = np.clip(mask, 0, factor**3) / factor**3  # Normalize to [0, 1]
-        mask = np.where(mask < threshold, 0 * mask, mask)  # clip below threshold
-        if make_bool:
-            mask = mask > threshold
-
-        self.grid[key] = np.reshape(mask, (self.Nx * self.Ny * self.Nz))
-
-    def check_stl_masks_overlap(self):
-        """
-        Check for overlapping STL masks in the grid
-        and print warnings if overlaps are found.
-
-        This method computes the sum of all STL masks and identifies cells
-        that are marked as inside more than one solid.
-        """
-        mask_sum = np.zeros(self.Nx * self.Ny * self.Nz, dtype=int)
-        for key in self.stl_solids.keys():
-            mask_sum += self.grid[key].astype(int)
-
-        overlap_mask = mask_sum > 1
-        num_overlaps = np.sum(overlap_mask)
-
-        if num_overlaps > 0 and self.verbose > 1:
+        outside = ~mask[::2, ::2, ::2].astype(bool)
+        count = 0
+        for axis in range(3):
+            midpoints = np.moveaxis(mask, axis, 0)[1::2, ::2, ::2]
+            endpoints = np.moveaxis(outside, axis, 0)
+            count += np.count_nonzero(midpoints & endpoints[:-1] & endpoints[1:])
+        if count:
             print(
-                f"[!] Warning: {num_overlaps} cells are marked as inside multiple STL solids. \
-                Consider checking for overlapping geometries."
+                f"[!] STL '{key}': {count} midpoint-only edges, thin features may not be well resolved"
             )
-
-    def _get_background_mask(self):
-        # Get a mask for the background (cells not inside any STL solid)
-        bg_mask = np.ones(self.Nx * self.Ny * self.Nz, dtype=bool)
-        for key in self.stl_solids.keys():
-            bg_mask &= ~self.grid[key].astype(int).astype(bool)
-        return bg_mask
-
-    def _mark_cells_in_surface(self, key):
-        # Modify the STL mask to account only for the surface
-        # Needed for the SIBC boundary condition when conductivity > 1e3 S/m
-        grad = np.array(
-            self.grid.compute_derivative(scalars=key, gradient="gradient")["gradient"]
-        )
-
-        # Compute normals and transverse cell size dn
-        # grad_mag = np.linalg.norm(grad, axis=1)
-        # n = grad / (grad_mag[:, None] + 1e-14)
-        # dn = np.sqrt((n[mask,0]*self.dx)**2 + (n[mask,1]*self.dy)**2 + (n[mask,2]*self.dz)**2)
-
-        # Get boundary cells via gradient magnitude
-        grad = np.sqrt(grad[:, 0] ** 2 + grad[:, 1] ** 2 + grad[:, 2] ** 2)
-        mask = grad.astype(bool)  # TODO: subpixel smoothing
-
-        return mask
 
     def read_stl(self, key):
         """
@@ -1201,41 +977,57 @@ class GridFIT3D(PlotMixin):
         c = "xyz".index(component)
         on_edge_mid = field.upper() in ("E", "J")
         nodes = (self.x, self.y, self.z)
+        coord_axes = (
+            self.primal_coords[component]
+            if on_edge_mid
+            else self.dual_coords[component]
+        )
         indices, coords = [], []
         for d in range(3):
             at_mid = (d == c) == on_edge_mid
-            pos = (nodes[d][:-1] + nodes[d][1:]) / 2 if at_mid else nodes[d][:-1]
+            pos = coord_axes[d]
 
-            owned = np.ones(pos.size, dtype=bool)
             if d == 2 and self.use_mpi:
-                if self.rank > 0:
-                    owned[: self.n_ghosts] = False
-                if self.rank < self.size - 1:
-                    owned[-self.n_ghosts :] = False
-
-            if size[d] == 0 and d == 2 and self.use_mpi:
-                # Pick the nearest sample on the global (uniform) z grid, so all
-                # ranks agree on it even at subdomain interfaces, then map it to
-                # the local index of the rank that owns it
-                dz = (self.ZMAX - self.ZMIN) / self.NZ
-                z_global = self.ZMIN + dz * (np.arange(self.NZ_samples) + 0.5 * at_mid)
-                g = _nearest(z_global, center[d])
-                local = g - self.rank * (self.NZ // self.size)
-                local += self.n_ghosts if self.rank > 0 else 0
-                inside = 0 <= local < pos.size and owned[local]
-                idx = np.array([local] if inside else [], dtype=int)
+                pos_global = (
+                    0.5 * (self.Z[:-1] + self.Z[1:]) if at_mid else self.Z
+                )
+                if size[d] == 0:
+                    g = _nearest(pos_global, center[d])
+                    start, stop = g, g + 1
+                else:
+                    tol = 1e-9 * (self.Z[-1] - self.Z[0])
+                    lo = center[d] - size[d] / 2 - tol
+                    hi = center[d] + size[d] / 2 + tol
+                    idx_g = np.flatnonzero((pos_global >= lo) & (pos_global <= hi))
+                    if idx_g.size == 0:
+                        raise ValueError(
+                            f"Region contains no {field}{component} samples along "
+                            f"{'xyz'[d]}; increase size or refine the mesh."
+                        )
+                    start, stop = int(idx_g[0]), int(idx_g[-1]) + 1
+                n_owned = self.NZ // self.size
+                own_start = self.rank * n_owned
+                if self.rank == self.size - 1:
+                    own_stop = (self.NZ - 1) if at_mid else self.NZ
+                else:
+                    own_stop = (self.rank + 1) * n_owned
+                offset = self.rank * n_owned - (
+                    self.n_ghosts if self.rank > 0 else 0
+                )
+                lo_loc = max(start, own_start) - offset
+                hi_loc = min(stop, own_stop) - offset
+                idx = np.arange(lo_loc, max(lo_loc, hi_loc), dtype=int)
             elif size[d] == 0:
-                idx = np.array([_nearest(pos, center[d])])
+                idx = np.array([_nearest(pos, center[d])], dtype=int)
             else:
                 tol = 1e-9 * (nodes[d][-1] - nodes[d][0])
                 lo, hi = center[d] - size[d] / 2 - tol, center[d] + size[d] / 2 + tol
                 idx = np.flatnonzero((pos >= lo) & (pos <= hi))
-                if idx.size == 0 and not self.use_mpi:
+                if idx.size == 0:
                     raise ValueError(
                         f"Region contains no {field}{component} samples along "
                         f"{'xyz'[d]}; increase size or refine the mesh."
                     )
-            idx = idx[owned[idx]]
             indices.append(idx)
             coords.append(pos[idx])
         return indices, coords
@@ -1353,7 +1145,7 @@ class GridFIT3D(PlotMixin):
         self.x = self.refine_axis(
             self.xmin,
             self.xmax,
-            self.Nx + 1,
+            self.Nx,
             self.x_snaps,
             method=method,
             tol=tol,
@@ -1364,7 +1156,7 @@ class GridFIT3D(PlotMixin):
         self.y = self.refine_axis(
             self.ymin,
             self.ymax,
-            self.Ny + 1,
+            self.Ny,
             self.y_snaps,
             method=method,
             tol=tol,
@@ -1375,15 +1167,15 @@ class GridFIT3D(PlotMixin):
         self.z = self.refine_axis(
             self.zmin,
             self.zmax,
-            self.Nz + 1,
+            self.Nz,
             self.z_snaps,
             method=method,
             tol=tol,
         )
 
-        self.Nx = len(self.x) - 1
-        self.Ny = len(self.y) - 1
-        self.Nz = len(self.z) - 1
+        self.Nx = len(self.x)
+        self.Ny = len(self.y)
+        self.Nz = len(self.z)
         self.dx = np.diff(self.x)
         self.dy = np.diff(self.y)
         self.dz = np.diff(self.z)
@@ -1423,8 +1215,10 @@ class GridFIT3D(PlotMixin):
         """
         Save the generated grid and STL metadata to an HDF5 file.
 
-        The file contains axis arrays, STL masks suitable for ``grid.cell_data``,
-        and all ``stl_`` related variables (materials, colors, transforms).
+        The file contains primal node arrays and full-size computational-cell
+        STL masks, when present. Dual coordinates and FIT metrics are rebuilt
+        from the node arrays when loading. Packed electric masks are also saved
+        when available.
 
         Parameters
         ----------
@@ -1442,8 +1236,6 @@ class GridFIT3D(PlotMixin):
             hf.create_dataset("x", data=np.array(self.x))
             hf.create_dataset("y", data=np.array(self.y))
             hf.create_dataset("z", data=np.array(self.z))
-            hf.attrs["boundary_at_domain_edge"] = self.boundary_at_domain_edge
-            hf.attrs["edge_ghosts"] = np.array(self.edge_ghosts)
 
             # Save stl_ variables as groups
             for attr in [
@@ -1456,6 +1248,8 @@ class GridFIT3D(PlotMixin):
             ]:
                 grp = hf.create_group(attr)
                 dct = getattr(self, attr)
+                if dct is None or not isinstance(dct, dict):
+                    dct = {}
                 for key, val in dct.items():
                     # Use dtype='S' for strings, otherwise np.array
                     if isinstance(val, str):
@@ -1463,16 +1257,25 @@ class GridFIT3D(PlotMixin):
                     else:
                         grp.create_dataset(str(key), data=np.array(val))
 
-            for key in self.stl_solids.keys():
-                hf.create_dataset("grid_" + key, data=np.array(self.grid[key]))
+            for name in ("primal_masks", "dual_masks"):
+                masks = hf.create_group(name)
+                for key, mask in getattr(self, name).items():
+                    masks.create_dataset(key, data=mask.array)
+
+            for key in self.stl_solids or {}:
+                if key not in self.primal_masks:
+                    hf.create_dataset(
+                        "grid_" + key, data=np.asarray(self.grid.cell_data[key])
+                    )
 
     def load_from_h5(self, filename):
         """
         Load grid axis arrays and STL metadata from an HDF5 file.
 
-        The function restores axis arrays, recomputes grid metrics and fills
-        ``self.grid`` cell_data with imported STL masks saved previously by
-        ``save_to_h5``.
+        Restore primal node arrays and current-format STL masks. Dual
+        coordinates and all FIT metrics are recomputed from the node arrays.
+        Packed electric masks are restored when present; older files leave
+        primal_masks empty without querying the original STL files.
 
         Parameters
         ----------
@@ -1490,11 +1293,7 @@ class GridFIT3D(PlotMixin):
             self.x = hf["x"][()]
             self.y = hf["y"][()]
             self.z = hf["z"][()]
-            # Files written before the domain-edge convention hold legacy grids
-            self.boundary_at_domain_edge = bool(
-                hf.attrs.get("boundary_at_domain_edge", False)
-            )
-            self.edge_ghosts = [int(g) for g in hf.attrs.get("edge_ghosts", [0, 0, 0])]
+            self.Nx, self.Ny, self.Nz = len(self.x), len(self.y), len(self.z)
 
             # Load stl_ variables from groups
             for attr in [
@@ -1515,25 +1314,58 @@ class GridFIT3D(PlotMixin):
                     dct[key] = val
                 setattr(self, attr, dct)
 
-        # recompute dx, dy, dz, Nx, Ny, Nz
-        self.Nx = len(self.x) - 1
-        self.Ny = len(self.y) - 1
-        self.Nz = len(self.z) - 1
+        # recompute dx, dy, dz
         self.dx = np.diff(self.x)
         self.dy = np.diff(self.y)
         self.dz = np.diff(self.z)
-        gx, gy, gz = self.edge_ghosts
-        self.xmin, self.xmax = self.x[0], self.x[-1 - gx]
-        self.ymin, self.ymax = self.y[0], self.y[-1 - gy]
-        self.zmin, self.zmax = self.z[0], self.z[-1 - gz]
+        self.xmin, self.xmax = self.x[0], self.x[-1]
+        self.ymin, self.ymax = self.y[0], self.y[-1]
+        self.zmin, self.zmax = self.z[0], self.z[-1]
 
         # recommpute grid and L, iA, tL, itA
         self._compute_grid()
 
-        # asign masks to grid.cell_data
+        # Older files contain only scalar masks; do not reconstruct staggered
+        # samples from them because their original geometry information is lost.
+        self.primal_masks = {}
+        self.dual_masks = {}
+        # Current-format masks include the terminal computational planes.
         with h5py.File(filename, "r") as hf:
             for key in self.stl_solids.keys():
-                self.grid[key] = hf["grid_" + key][()]
+                if "primal_masks" in hf and key in hf["primal_masks"]:
+                    continue
+                mask = hf["grid_" + key][()]
+                if mask.shape != (self.grid.n_cells,):
+                    raise ValueError(
+                        f"STL mask '{key}' has shape {mask.shape}; "
+                        f"the current grid requires ({self.grid.n_cells},) "
+                        "including terminal storage cells. Recreate and save "
+                        "the grid with the current Wakis version."
+                    )
+                self.grid.cell_data[key] = mask
+
+            for name, coordinates in (
+                ("primal_masks", self.primal_coords),
+                ("dual_masks", self.dual_coords),
+            ):
+                if name not in hf:
+                    continue
+                for key, dataset in hf[name].items():
+                    mask = dataset[()]
+                    if mask.shape != (3 * self.grid.n_cells,) or mask.dtype != bool:
+                        raise ValueError(
+                            f"{name} entry '{key}' must be boolean "
+                            f"with shape ({3 * self.grid.n_cells},)."
+                        )
+                    material_mask = Field(
+                        self.Nx,
+                        self.Ny,
+                        self.Nz,
+                        dtype=bool,
+                        coordinates=coordinates,
+                    )
+                    material_mask.fromarray(mask)
+                    getattr(self, name)[key] = material_mask
 
         # add verbosity
         if self.verbose > 1:

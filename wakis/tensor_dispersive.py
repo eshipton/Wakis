@@ -40,13 +40,15 @@ and pole), so the scheme is passive and stable under the bound of
 `stability_bound`; see "Dispersive subpixel averaging" in the physics guide.
 """
 
+import inspect
 import types
+import warnings
 
 import numpy as np
 from scipy.constants import epsilon_0 as eps_0
 from scipy.sparse import coo_matrix
 
-from .dispersive import DispersiveMaterial, _ade_coefficients
+from .dispersive import DispersiveMaterial, DispersiveMixin, _ade_coefficients
 
 
 def _host(array):
@@ -442,8 +444,9 @@ def conformal_caps(solver):
     eps_bg = mix["eps_bg"] / eps_0
     f_disp = np.array([fs[i] for i in disp])
     ieps = _host(solver.ieps.toarray())
+    itA = _host(solver.itA.toarray())
     factor = np.asarray(getattr(solver, "conformal_ieps_factor", np.ones(ieps.size)))
-    sel = np.flatnonzero((f_disp.sum(0) > 0) & (ieps != 0))
+    sel = np.flatnonzero((f_disp.sum(0) > 0) & (ieps != 0) & (itA != 0))
     materials = [materials_all[keys[i]] for i in disp]
     f_static = np.array([f_bg[sel]] + [fs[i][sel] for i in static])
     eps_static = np.array([eps_bg] + [materials_all[keys[i]][0] for i in static])
@@ -496,3 +499,45 @@ def apply_conformal_dispersive(solver):
             )
     install(solver, net)
     return True
+
+
+def _apply_stl_dispersive_staggered(self):
+    """Attach ADE updates to STL solids using staggered primal/dual masks."""
+    conformal = getattr(self.grid, "conformal", False) in ("all", "tensor")
+    warned_mu = False
+    for key, material in self.grid.stl_materials.items():
+        if not isinstance(material, DispersiveMaterial) or not material.has_magnetic:
+            continue
+        if conformal and not warned_mu:
+            warnings.warn(
+                "Subpixel averaging of dispersive permeability (mu) is not "
+                "implemented; applying volume-fraction mapping on H.",
+                UserWarning,
+                stacklevel=2,
+            )
+            warned_mu = True
+        fraction = self.grid.dual_masks[key].toarray().astype(float)
+        idx = np.flatnonzero(fraction)
+        self._add_dispersive_h_edges(material, idx, fraction[idx], mu_bg=1.0)
+
+    if conformal:
+        if apply_conformal_dispersive(self):
+            return
+        if not any(
+            isinstance(m, DispersiveMaterial) and m.has_electric
+            for m in self.grid.stl_materials.values()
+        ):
+            return
+
+    for key, material in self.grid.stl_materials.items():
+        if not isinstance(material, DispersiveMaterial):
+            continue
+        if not (material.has_electric or not material.has_magnetic):
+            continue
+        fraction = self.grid.primal_masks[key].toarray().astype(float)
+        idx = np.flatnonzero(fraction)
+        self._add_dispersive_edges(material, idx, fraction[idx], eps_bg=1.0)
+
+
+if "self.grid.grid" in inspect.getsource(DispersiveMixin._apply_stl_dispersive):
+    DispersiveMixin._apply_stl_dispersive = _apply_stl_dispersive_staggered

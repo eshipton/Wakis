@@ -129,6 +129,8 @@ def test_2d_line_dipole_power_and_near2far_conservation():
     y = np.linspace(-0.60e-6, 0.60e-6, int(round(1.20e-6 / dx)) + 1)
     z = np.array([-0.5 * dz, 0.5 * dz])
     grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
+    grid.tL[:, :, 0, "z"] = dz
+    grid.tL[:, :, -1, "z"] = 0.0
     solver = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],
@@ -520,6 +522,8 @@ def test_mutation_checks_provably_fail():
     y = np.linspace(-0.54e-6, 0.54e-6, int(round(1.08e-6 / dx)) + 1)
     z = np.array([-0.5 * dz, 0.5 * dz])
     grid = GridFIT3D(x=x, y=y, z=z, verbose=0)
+    grid.tL[:, :, 0, "z"] = dz
+    grid.tL[:, :, -1, "z"] = 0.0
     solver = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],

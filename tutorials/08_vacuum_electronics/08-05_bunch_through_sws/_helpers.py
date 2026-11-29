@@ -1417,15 +1417,17 @@ def run_2d_karetnikova_beam_wake(
     # Also keep groove-adjacent tunnel-only planes for diagnostic comparison
     iz_in_tun = int(np.argmin(np.abs(solver_sws.z - (z_act_start + 0.5 * d))))
     iz_out_tun = int(np.argmin(np.abs(solver_sws.z - (z_act_end - 0.5 * d))))
-    tunnel_mask_y = np.abs(solver_sws.y) <= spec.half_tunnel_m
+    y_mid = 0.5 * (solver_sws.y[:-1] + solver_sws.y[1:])
+    z_mid = 0.5 * (solver_sws.z[:-1] + solver_sws.z[1:])
+    tunnel_mask_y = np.abs(y_mid) <= spec.half_tunnel_m
     dy_full = solver_sws.dy
     dy_tun = solver_sws.dy[tunnel_mask_y]
     width_x = float(x[-1] - x[0])
 
-    ey_in_full = np.zeros((nt, solver_sws.Ny)) if record_poynting_and_snapshots else None
-    hx_in_full = np.zeros((nt, solver_sws.Ny)) if record_poynting_and_snapshots else None
-    ey_out_full = np.zeros((nt, solver_sws.Ny)) if record_poynting_and_snapshots else None
-    hx_out_full = np.zeros((nt, solver_sws.Ny)) if record_poynting_and_snapshots else None
+    ey_in_full = np.zeros((nt, solver_sws.Ny - 1)) if record_poynting_and_snapshots else None
+    hx_in_full = np.zeros((nt, solver_sws.Ny - 1)) if record_poynting_and_snapshots else None
+    ey_out_full = np.zeros((nt, solver_sws.Ny - 1)) if record_poynting_and_snapshots else None
+    hx_out_full = np.zeros((nt, solver_sws.Ny - 1)) if record_poynting_and_snapshots else None
     poynting_in_tun = np.zeros(nt) if record_poynting_and_snapshots else None
     poynting_out_tun = np.zeros(nt) if record_poynting_and_snapshots else None
     snapshots: list[dict[str, Any]] = []
@@ -1449,33 +1451,33 @@ def run_2d_karetnikova_beam_wake(
 
         if record_poynting_and_snapshots:
             ey_in_full[n] = (
-                solver_sws.E[ix0, :, iz_in, "y"] - solver_ref.E[ix0, :, iz_in, "y"]
+                solver_sws.E[ix0, :-1, iz_in, "y"] - solver_ref.E[ix0, :-1, iz_in, "y"]
             )
             hx_in_full[n] = (
-                solver_sws.H[ix0, :, iz_in, "x"] - solver_ref.H[ix0, :, iz_in, "x"]
+                solver_sws.H[ix0, :-1, iz_in, "x"] - solver_ref.H[ix0, :-1, iz_in, "x"]
             )
             ey_out_full[n] = (
-                solver_sws.E[ix0, :, iz_out, "y"] - solver_ref.E[ix0, :, iz_out, "y"]
+                solver_sws.E[ix0, :-1, iz_out, "y"] - solver_ref.E[ix0, :-1, iz_out, "y"]
             )
             hx_out_full[n] = (
-                solver_sws.H[ix0, :, iz_out, "x"] - solver_ref.H[ix0, :, iz_out, "x"]
+                solver_sws.H[ix0, :-1, iz_out, "x"] - solver_ref.H[ix0, :-1, iz_out, "x"]
             )
 
             ey_in_t = (
-                solver_sws.E[ix0, tunnel_mask_y, iz_in_tun, "y"]
-                - solver_ref.E[ix0, tunnel_mask_y, iz_in_tun, "y"]
+                solver_sws.E[ix0, :-1, iz_in_tun, "y"][tunnel_mask_y]
+                - solver_ref.E[ix0, :-1, iz_in_tun, "y"][tunnel_mask_y]
             )
             hx_in_t = (
-                solver_sws.H[ix0, tunnel_mask_y, iz_in_tun, "x"]
-                - solver_ref.H[ix0, tunnel_mask_y, iz_in_tun, "x"]
+                solver_sws.H[ix0, :-1, iz_in_tun, "x"][tunnel_mask_y]
+                - solver_ref.H[ix0, :-1, iz_in_tun, "x"][tunnel_mask_y]
             )
             ey_out_t = (
-                solver_sws.E[ix0, tunnel_mask_y, iz_out_tun, "y"]
-                - solver_ref.E[ix0, tunnel_mask_y, iz_out_tun, "y"]
+                solver_sws.E[ix0, :-1, iz_out_tun, "y"][tunnel_mask_y]
+                - solver_ref.E[ix0, :-1, iz_out_tun, "y"][tunnel_mask_y]
             )
             hx_out_t = (
-                solver_sws.H[ix0, tunnel_mask_y, iz_out_tun, "x"]
-                - solver_ref.H[ix0, tunnel_mask_y, iz_out_tun, "x"]
+                solver_sws.H[ix0, :-1, iz_out_tun, "x"][tunnel_mask_y]
+                - solver_ref.H[ix0, :-1, iz_out_tun, "x"][tunnel_mask_y]
             )
             poynting_in_tun[n] = float(np.sum((-ey_in_t * hx_in_t) * dy_tun) * width_x)
             poynting_out_tun[n] = float(np.sum((-ey_out_t * hx_out_t) * dy_tun) * width_x)
@@ -1498,10 +1500,10 @@ def run_2d_karetnikova_beam_wake(
     Path(geom["stl_path"]).unlink(missing_ok=True)
 
     ez_scat = ez_sws - ez_ref
-    z_mask = (solver_sws.z >= z_act_start) & (solver_sws.z <= z_act_end)
-    z_int = solver_sws.z[z_mask]
+    z_mask = (z_mid >= z_act_start) & (z_mid <= z_act_end)
+    z_int = z_mid[z_mask]
     dz_int = solver_sws.dz[z_mask]
-    ez_int = ez_scat[:, z_mask]
+    ez_int = ez_scat[:, :-1][:, z_mask]
 
     dt = float(solver_sws.dt)
     s, wp, ti_loc = _integrate_synchronous_wake_potential(
@@ -1684,10 +1686,10 @@ def run_2d_karetnikova_beam_wake(
         e_rad_total = float(e_out - e_in)
 
         # Also compute total bunch energy loss across the entire gridded region between smooth ports
-        z_mask_tot = (solver_sws.z >= z_in_m) & (solver_sws.z <= z_out_m)
-        z_int_tot = solver_sws.z[z_mask_tot]
+        z_mask_tot = (z_mid >= z_in_m) & (z_mid <= z_out_m)
+        z_int_tot = z_mid[z_mask_tot]
         dz_int_tot = solver_sws.dz[z_mask_tot]
-        ez_int_tot = ez_scat[:, z_mask_tot]
+        ez_int_tot = ez_scat[:, :-1][:, z_mask_tot]
         s_tot, wp_tot, ti_loc_tot = _integrate_synchronous_wake_potential(
             t_arr,
             z_int_tot,
@@ -2016,10 +2018,11 @@ def run_3d_marosi_beam_wake(
     ez_scat = ez_sws - ez_ref
     z_act_start = geom["z_active_start_m"]
     z_act_end = geom["z_active_end_m"]
-    z_mask = (solver_sws.z >= z_act_start) & (solver_sws.z <= z_act_end)
-    z_int = solver_sws.z[z_mask]
+    z_mid = 0.5 * (solver_sws.z[:-1] + solver_sws.z[1:])
+    z_mask = (z_mid >= z_act_start) & (z_mid <= z_act_end)
+    z_int = z_mid[z_mask]
     dz_int = solver_sws.dz[z_mask]
-    ez_int = ez_scat[:, z_mask]
+    ez_int = ez_scat[:, :-1][:, z_mask]
 
     dt = float(solver_sws.dt)
     s, wp, ti_loc = _integrate_synchronous_wake_potential(

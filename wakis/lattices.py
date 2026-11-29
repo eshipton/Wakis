@@ -1460,7 +1460,7 @@ def fit_supercell_bands_at_k(
     lz = lx / float(nx)
     kx, ky, kz = lattice.bloch_wavevector(k)
 
-    grid = GridFIT3D(0.0, lx, 0.0, ly, 0.0, lz, nx, ny, 1, use_mpi=False, verbose=0)
+    grid = GridFIT3D(0.0, lx, 0.0, ly, 0.0, lz, nx + 1, ny + 1, 2, use_mpi=False, verbose=0)
     solver = SolverFIT3D(
         grid,
         bc_low=["bloch", "bloch", "periodic"],
@@ -1676,7 +1676,7 @@ def fit_berry_curvature_patch(
 
     for i, kx in enumerate(kx_grid):
         for j, ky in enumerate(ky_grid):
-            grid = GridFIT3D(0.0, lx, 0.0, ly, 0.0, lz, nx, ny, 1, use_mpi=False, verbose=0)
+            grid = GridFIT3D(0.0, lx, 0.0, ly, 0.0, lz, nx + 1, ny + 1, 2, use_mpi=False, verbose=0)
             solver = SolverFIT3D(
                 grid,
                 bc_low=["bloch", "bloch", "periodic"],
@@ -1720,10 +1720,10 @@ def fit_berry_curvature_patch(
                     m = n - nt_drive
                     t_now = (n + 1) * solver.dt
                     kern = win[m] * np.exp(-2j * np.pi * f0 * t_now)
-                    acc += kern * solver.E[:, :, 0, "z"]
+                    acc += kern * solver.E[:nx, :ny, 0, "z"]
 
             X, Y = np.meshgrid(grid.x[:nx], grid.y[:ny], indexing="ij")
-            u_env = acc * np.exp(-1j * (kx * X + ky * Y)) * np.sqrt(eps_eff)
+            u_env = acc * np.exp(-1j * (kx * X + ky * Y)) * np.sqrt(eps_eff[:nx, :ny])
             u_env = 0.5 * (u_env + translate_supercell_field(u_env, is_envelope=True))
             u_vec = u_env.ravel()
             norm_u = float(np.linalg.norm(u_vec))

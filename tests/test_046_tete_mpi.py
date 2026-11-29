@@ -23,7 +23,7 @@ def _pipe_wake(use_mpi, folder):
                                  0.035, 0.06)),
     }  # fmt: skip
     grid = wakis.GridFIT3D(
-        -a / 2, a / 2, -a / 2, a / 2, 0, zmax, 10, 10, nz,
+        -a / 2, a / 2, -a / 2, a / 2, 0, zmax, 11, 11, nz,
         stl_solids=solids, stl_materials={"pipe": "vacuum", "cavity": "vacuum"},
         verbose=0, **kw,
     )  # fmt: skip
@@ -52,4 +52,6 @@ def test_tete_mpi_matches_serial(tmp_path_factory):
         return
     wp_ser = _pipe_wake(False, folder + "/ser_")
     assert np.abs(wp_ser).max() > 1e-3
-    np.testing.assert_allclose(wp_mpi, wp_ser, rtol=0, atol=1e-10 * np.abs(wp_ser).max())
+    np.testing.assert_allclose(
+        wp_mpi, wp_ser, rtol=0, atol=1e-10 * np.abs(wp_ser).max()
+    )

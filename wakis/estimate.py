@@ -376,8 +376,9 @@ def estimate(
     step += edges * (da + db * n_poles) * factor
     sa, sb, sc = (_SETUP_GPU if backend == "gpu" else _SETUP)[mode or "plain"]
     setup = sa + sb * per_rank + sc * n_iface
-    time_steps = steps * (2.2 if adjoint else 1.0) + recompute
-    seconds = setup + time_steps * step
+    extra_solves = int(adjoint.get("extra_forward_solves", 0)) if adjoint else 0
+    time_steps = steps * ((2.2 + extra_solves) if adjoint else 1.0) + recompute
+    seconds = (1 + extra_solves) * setup + time_steps * step
     return Estimate(cells, host * safety, gpu * safety, seconds, breakdown, setup, step)
 
 

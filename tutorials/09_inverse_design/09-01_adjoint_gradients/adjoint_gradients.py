@@ -387,7 +387,7 @@ def make_bend_problem(
 
     def make_solver():
         grid = wakis.GridFIT3D(
-            -L / 2, L / 2, -L / 2, L / 2, -dz / 2, dz / 2, n_grid, n_grid, 1, verbose=0
+            -L / 2, L / 2, -L / 2, L / 2, -dz / 2, dz / 2, n_grid + 1, n_grid + 1, 2, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -456,7 +456,7 @@ def make_bend_problem(
 # %%
 def _build_dot_product_case(case: str) -> tuple[wakis.SolverFIT3D, list]:
     """Create a 3D solver and optional lumped elements for a given physics regime."""
-    grid = wakis.GridFIT3D(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 12, 10, 10, verbose=0)
+    grid = wakis.GridFIT3D(-0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 13, 11, 11, verbose=0)
     elements: list = []
     if case == "pec":
         solver = wakis.SolverFIT3D(
@@ -700,7 +700,7 @@ def run_task_1_fd_vcurve(cfg: dict) -> dict:
 
     def make_te_solver():
         grid = wakis.GridFIT3D(
-            -L_te / 2, L_te / 2, -L_te / 2, L_te / 2, -5 * dx, 5 * dx, n_grid, n_grid, 1, verbose=0
+            -L_te / 2, L_te / 2, -L_te / 2, L_te / 2, -5 * dx, 5 * dx, n_grid + 1, n_grid + 1, 2, verbose=0
         )
         return wakis.SolverFIT3D(
             grid,
@@ -860,7 +860,7 @@ def run_task_2_sensitivity_and_parametrization(cfg: dict) -> dict:
 
     def make_sub_solver():
         grid = wakis.GridFIT3D(
-            -L_sub / 2, L_sub / 2, -L_sub / 2, L_sub / 2, -5 * dx, 5 * dx, 28, 28, 1, verbose=0
+            -L_sub / 2, L_sub / 2, -L_sub / 2, L_sub / 2, -5 * dx, 5 * dx, 29, 29, 2, verbose=0
         )
         return wakis.SolverFIT3D(
             grid,
@@ -1122,7 +1122,7 @@ def run_task_4_toy_optimization(cfg: dict) -> dict:
 
     def make_straight_solver():
         grid = wakis.GridFIT3D(
-            -L / 2, L / 2, -L / 2, L / 2, -dz / 2, dz / 2, n_grid, n_grid, 1, verbose=0
+            -L / 2, L / 2, -L / 2, L / 2, -dz / 2, dz / 2, n_grid + 1, n_grid + 1, 2, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,

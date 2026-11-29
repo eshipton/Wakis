@@ -109,7 +109,16 @@ def _measure_2d_sheet_dispersion(
     Nx, Ny, Nz = 32, 32, 1
     dx = Lx / Nx
     grid = wakis.GridFIT3D(
-        0.0, Lx, -a_half, a_half, -0.5 * dx, 0.5 * dx, Nx, Ny, Nz, verbose=0
+        0.0,
+        Lx,
+        -a_half,
+        a_half,
+        -0.5 * dx,
+        0.5 * dx,
+        Nx + 1,
+        Ny + 1,
+        Nz + 1,
+        verbose=0,
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -216,7 +225,16 @@ def test_modulated_beam_spatial_beat_length_2d():
     Nx, Ny, Nz = 128, 16, 1
     dx = Lx / Nx
     grid = wakis.GridFIT3D(
-        0.0, Lx, -a_half, a_half, -0.5 * dx, 0.5 * dx, Nx, Ny, Nz, verbose=0
+        0.0,
+        Lx,
+        -a_half,
+        a_half,
+        -0.5 * dx,
+        0.5 * dx,
+        Nx + 1,
+        Ny + 1,
+        Nz + 1,
+        verbose=0,
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -299,7 +317,7 @@ def test_3d_beam_in_rectangular_pipe_dispersion():
     beta = 2.0 * np.pi / Lz
     Nx, Ny, Nz = 12, 12, 24
     grid = wakis.GridFIT3D(
-        -a_half, a_half, -a_half, a_half, 0.0, Lz, Nx, Ny, Nz, verbose=0
+        -a_half, a_half, -a_half, a_half, 0.0, Lz, Nx + 1, Ny + 1, Nz + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -372,7 +390,7 @@ def test_beam_transposed_step_dot_product(case):
     """
     if case == "2d-sheet-x":
         grid = wakis.GridFIT3D(
-            0.0, 0.12, -0.04, 0.04, -0.005, 0.005, 14, 10, 1, verbose=0
+            0.0, 0.12, -0.04, 0.04, -0.005, 0.005, 14 + 1, 10 + 1, 2, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -390,7 +408,7 @@ def test_beam_transposed_step_dot_product(case):
         )
     elif case == "3d-bloch-complex":
         grid = wakis.GridFIT3D(
-            -0.04, 0.04, -0.04, 0.04, 0.0, 0.10, 8, 8, 12, verbose=0
+            -0.04, 0.04, -0.04, 0.04, 0.0, 0.10, 8 + 1, 8 + 1, 12 + 1, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -410,7 +428,7 @@ def test_beam_transposed_step_dot_product(case):
         )
     elif case == "3d-cpml-ramp":
         grid = wakis.GridFIT3D(
-            -0.04, 0.04, -0.04, 0.04, 0.0, 0.16, 8, 8, 18, verbose=0
+            -0.04, 0.04, -0.04, 0.04, 0.0, 0.16, 8 + 1, 8 + 1, 18 + 1, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -427,13 +445,13 @@ def test_beam_transposed_step_dot_product(case):
             ramp_cells=3,
             solver=solver,
         )
-        # Verify that no active beam edges lie inside the CPML slabs [0..3] and [13..17]
+        # Verify that no active beam edges lie inside the CPML slabs [0..3] and [14..18]
         assert beam.k_indices[0] >= 4
         assert beam.k_indices[-1] <= 13
         assert beam.w_axial[-1] < 1.0
     else:
         grid = wakis.GridFIT3D(
-            -0.04, 0.04, -0.04, 0.04, 0.0, 0.12, 8, 8, 12, verbose=0
+            -0.04, 0.04, -0.04, 0.04, 0.0, 0.12, 8 + 1, 8 + 1, 12 + 1, verbose=0
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -454,12 +472,35 @@ def test_beam_transposed_step_dot_product(case):
 
     stepper = AdjointStepper(solver)
     xp = stepper.xp
+    if getattr(stepper, "cpml", False):
+        for op, faces in stepper.faces.items():
+            if not op.startswith("d") or op.startswith("dt"):
+                continue
+            d_ax = op[2]
+            stepper.faces[op] = [
+                (
+                    name,
+                    b_arr,
+                    c_arr,
+                    xp.asarray(getattr(solver, f"idx_H_{d_ax}_high"))
+                    if name.endswith("_high") and hasattr(solver, f"idx_H_{d_ax}_high")
+                    else idx_arr,
+                )
+                for name, b_arr, c_arr, idx_arr in faces
+            ]
     rng = np.random.default_rng(42)
     keys = list(stepper.zero_state().keys())
     beam_keys = [k for k in keys if k.startswith("beam")]
     assert len(beam_keys) == 2
 
     is_complex = np.iscomplexobj(solver.E.array)
+    node_mask = np.ones((solver.Nx, solver.Ny, solver.Nz), dtype=bool)
+    for ax in range(3):
+        if str(solver.bc_low[ax]).lower() in ("periodic", "bloch"):
+            sl_p = [slice(None), slice(None), slice(None)]
+            sl_p[ax] = -1
+            node_mask[tuple(sl_p)] = False
+    active_field_mask = xp.asarray(np.tile(node_mask.ravel(order="F"), 3))
 
     def random_state(support):
         out = {}
@@ -471,6 +512,8 @@ def test_beam_transposed_step_dot_product(case):
                 out[k] = xp.asarray(vals, dtype=v.dtype)
             else:
                 out[k] = xp.asarray(rng.standard_normal(v.shape), dtype=v.dtype)
+            if k in ("E", "H"):
+                out[k] = out[k] * active_field_mask
         return out
 
     supports = [(keys, keys), (beam_keys, keys), (keys, beam_keys)]
@@ -509,7 +552,16 @@ def test_beam_adjoint_simulation_finite_difference_gradient():
 
     def make_solver():
         grid = wakis.GridFIT3D(
-            -Lx / 2, Lx / 2, -Ly / 2, Ly / 2, -dx / 2, dx / 2, Nx, Ny, Nz, verbose=0
+            -Lx / 2,
+            Lx / 2,
+            -Ly / 2,
+            Ly / 2,
+            -dx / 2,
+            dx / 2,
+            Nx + 1,
+            Ny + 1,
+            Nz + 1,
+            verbose=0,
         )
         solver = wakis.SolverFIT3D(
             grid,
@@ -517,7 +569,7 @@ def test_beam_adjoint_simulation_finite_difference_gradient():
             bc_high=["pec", "pec", "periodic"],
             verbose=0,
         )
-        mask = np.zeros((Nx, Ny, Nz), dtype=bool)
+        mask = np.zeros((solver.Nx, solver.Ny, solver.Nz), dtype=bool)
         mask[:, 4:8, :] = True
         beam = LinearizedBeam(
             u0=0.32 * c_light,
@@ -640,7 +692,7 @@ def test_chu_poynting_energy_conservation_and_slow_wave_sign():
     a_half = 0.02
     Nz = 32
     grid = wakis.GridFIT3D(
-        -a_half, a_half, -a_half, a_half, 0.0, Lz, 4, 4, Nz, verbose=0
+        -a_half, a_half, -a_half, a_half, 0.0, Lz, 4 + 1, 4 + 1, Nz + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -652,13 +704,17 @@ def test_chu_poynting_energy_conservation_and_slow_wave_sign():
     _, gamma0 = relativistic_gamma(u0=u0)
     wp = 2.0 * np.pi * 1.5e9
     beam = LinearizedBeam(u0=u0, omega_p=wp, axis="z", solver=solver)
+    assert beam.M == solver.Nz - 1
+    assert beam.N_lines == (solver.Nx - 1) * (solver.Ny - 1)
+    assert np.all(beam.dA_perp > 0.0) and np.all(beam.dV > 0.0)
 
     k_mode = 2.0 * np.pi / Lz
     beam.v1[:] = (
         1e5 * np.sin(k_mode * beam.s_coords)[:, None] * np.ones((beam.M, beam.N_lines))
     )
 
-    tA_all = np.where(grid.itA.toarray() != 0, 1.0 / grid.itA.toarray(), 0.0)
+    itA_arr = solver.itA.toarray()
+    tA_all = np.divide(1.0, itA_arr, out=np.zeros_like(itA_arr), where=itA_arr != 0)
     dV_vec = grid.L.toarray() * tA_all
     eps_vec = 1.0 / solver.ieps.toarray()
     mu_vec = 1.0 / solver.imu.toarray()
@@ -686,6 +742,17 @@ def test_chu_poynting_energy_conservation_and_slow_wave_sign():
     assert swing > 0.0
     rel_drift = np.ptp(W_tot) / swing
     assert rel_drift < 1e-12, f"Relative Chu-Poynting drift {rel_drift:.3e} >= 1e-12"
+
+    # Mutation check: using unmerged grid.itA instead of solver.itA on periodic
+    # transverse axes corrupts dual areas on seam lines and breaks energy conservation
+    grid_itA = grid.itA.toarray()
+    grid_tA = np.divide(1.0, grid_itA, out=np.zeros_like(grid_itA), where=grid_itA != 0)
+    dV_unmerged = (grid.L.toarray() * grid_tA)[beam.flat_idx_2d]
+    scale_mut = float(np.sum(dV_unmerged) / np.sum(beam.dV))
+    rel_drift_mut = np.ptp(W_em_arr + scale_mut * W_k_arr) / swing
+    assert rel_drift_mut > 0.1, (
+        "Unmerged periodic dual-area mutation must fail conservation"
+    )
 
     # 3. Chu kinetic power sign of pure fast (+) vs pure slow (-) space-charge waves
     k_scw = 4.0 * np.pi / Lz
@@ -767,7 +834,7 @@ def test_mutations_fail_validation_and_u0_zero_matches_cold_plasma():
 
     # 2. Flipped coupling_sign=-1.0 causes exponential blow-up in a smooth guide
     grid = wakis.GridFIT3D(
-        -0.01, 0.01, -0.01, 0.01, 0.0, 0.08, 4, 4, 24, verbose=0
+        -0.01, 0.01, -0.01, 0.01, 0.0, 0.08, 4 + 1, 4 + 1, 24 + 1, verbose=0
     )
     solver_mut = wakis.SolverFIT3D(
         grid,

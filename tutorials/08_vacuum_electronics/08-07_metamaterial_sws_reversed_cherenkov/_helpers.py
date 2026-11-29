@@ -873,8 +873,7 @@ def project_floquet_space_harmonics(
     n_harm: int = 2,
 ) -> dict[str, np.ndarray]:
     """Project a 3D axial electric-field array onto Floquet space harmonics."""
-    edge_ghosts = getattr(grid, "edge_ghosts", [1, 1, 0])
-    nz = max(int(grid.Nz) - int(edge_ghosts[2]), 1)
+    nz = max(int(grid.Nz) - 1, 1)
     d_period = float(grid.zmax - grid.zmin)
     dz_vec = np.asarray(grid.dz[:nz], dtype=float)
     z_nodes = np.asarray(grid.z[: nz + 1], dtype=float)
@@ -1071,10 +1070,9 @@ def run_unit_cell_bloch_point(
         hy_raw, _ = dft.get_field("Hy")
         hz_raw, _ = dft.get_field("Hz")
 
-        eg = getattr(grid2, "edge_ghosts", [1, 1, 0])
-        nx = int(grid2.Nx) - int(eg[0])
-        ny = int(grid2.Ny) - int(eg[1])
-        nz = int(grid2.Nz) - int(eg[2])
+        nx = int(grid2.Nx) - 1
+        ny = int(grid2.Ny) - 1
+        nz = int(grid2.Nz) - 1
 
         # 1. Exact staggered FIT stored energy U_cell = U_E + U_H:
         # On the primary/dual FIT grid, time-averaged stored electric energy is
@@ -1783,7 +1781,8 @@ def build_matched_adiabatic_taper(
     """
     nz_f = int(grid.Nz)
     z_nodes = np.asarray(grid.z[:nz_f], dtype=float)
-    z_centers = 0.5 * (np.asarray(grid.z[:-1], dtype=float) + np.asarray(grid.z[1:], dtype=float))[:nz_f]
+    z_mid = 0.5 * (np.asarray(grid.z[:-1], dtype=float) + np.asarray(grid.z[1:], dtype=float))
+    z_centers = np.append(z_mid, float(grid.z[-1]))[:nz_f]
     L_buf_low = max(float(z_active_min - grid.z[0]), 1e-6)
     L_buf_high = max(float(grid.z[-1] - z_active_max), 1e-6)
 
@@ -2126,8 +2125,8 @@ def estimate_termination_reflection(
         spec=spec, n_cells=n_cells, n_slot=n_slot, n_buffer_cells=n_buffer
     )
     zc = 0.5 * (grid.z[:-1] + grid.z[1:])
-    xc = 0.5 * (grid.x[:-1] + grid.x[1:])
-    yc = 0.5 * (grid.y[:-1] + grid.y[1:])
+    xc = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    yc = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
     n_total = n_cells + 2 * n_buffer
     cell_z = np.array(
         [
@@ -2140,8 +2139,8 @@ def estimate_termination_reflection(
     # Assumed separable upper-channel transverse trial profile psi_xy(x, y)
     # = cos(pi * x / a) * exp(-(y - t/2) / (3 mm)) for y >= t/2 (analytic trial
     # weighting profile, not the numerical FIT eigenmode):
-    dx = np.diff(grid.x)
-    dy = np.diff(grid.y)
+    dx = np.append(np.diff(grid.x), 0.0)
+    dy = np.append(np.diff(grid.y), 0.0)
     da_xy = dx[:, None] * dy[None, :]
     da_flat = da_xy.ravel(order="F")
     psi_xy = (

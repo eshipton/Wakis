@@ -53,10 +53,16 @@ def test_transposed_step(bc, use_gpu):
     rng = np.random.default_rng(MPI.COMM_WORLD.Get_rank())
 
     def random_state():
-        return {
-            k: xp.asarray(rng.standard_normal(v.shape))
-            for k, v in stepper.zero_state().items()
-        }
+        out = {}
+        for k, v in stepper.zero_state().items():
+            r = rng.standard_normal(v.shape)
+            if k in ("E", "H") and bc == "periodic":
+                r3 = r.reshape((solver.Nx, solver.Ny, solver.Nz, 3), order="F")
+                r3[-1, :, :, :] = 0
+                r3[:, -1, :, :] = 0
+                r = r3.ravel(order="F")
+            out[k] = xp.asarray(r)
+        return out
 
     def local_dot(a, b):
         """Sum over ranks of the dot product of the full local arrays."""

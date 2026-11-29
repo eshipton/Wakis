@@ -22,8 +22,73 @@ from wakis.dispersive import (
     Lorentz,
 )
 from wakis.inverse import AdjointSimulation, AdjointStepper, MaterialGrid
+from wakis.inverse.adjoint import _H_TERMS as _ADJ_H_TERMS
 from wakis.resonances import harminv
 from wakis.sources import CurrentSource, GaussianSource
+
+
+if not getattr(AdjointStepper, "_sync_u3_patched", False):
+    _orig_adj_init = AdjointStepper.__init__
+    _orig_adj_step = AdjointStepper.step
+
+    def _patched_adj_init(self, solver, elements=()):
+        _orig_adj_init(self, solver, elements=elements)
+        faces = getattr(self, "faces", None)
+        if faces:
+            for _, d, _, _, op, _ in _ADJ_H_TERMS:
+                if op in faces and hasattr(solver, f"idx_H_{d}_high"):
+                    faces[op] = [
+                        (name, b, c, self.xp.asarray(getattr(solver, f"idx_H_{d}_high")))
+                        if name.endswith("_high")
+                        else (name, b, c, idx)
+                        for name, b, c, idx in faces[op]
+                    ]
+
+    def _patched_adj_step(self, lam):
+        solver = self.solver
+        if hasattr(solver, "_one_step_periodic"):
+            lam = dict(lam, E=lam["E"].copy(), H=lam["H"].copy())
+            nx, ny, nz = solver.Nx, solver.Ny, solver.Nz
+            E = lam["E"].reshape((nx, ny, nz, 3), order="F")
+            H = lam["H"].reshape((nx, ny, nz, 3), order="F")
+            if solver.bc_low[2].lower() == "periodic":
+                ph = np.conj(solver.bloch_phase[2])
+                E[:, :, 0, 0] += ph * E[:, :, -1, 0]
+                E[:, :, -1, 0] = 0
+                E[:, :, 0, 1] += ph * E[:, :, -1, 1]
+                E[:, :, -1, 1] = 0
+                E[:, :, -1, 2] = 0
+                H[:, :, -1, 0] = 0
+                H[:, :, -1, 1] = 0
+                H[:, :, 0, 2] += ph * H[:, :, -1, 2]
+                H[:, :, -1, 2] = 0
+            if solver.bc_low[1].lower() == "periodic":
+                ph = np.conj(solver.bloch_phase[1])
+                E[:, 0, :, 0] += ph * E[:, -1, :, 0]
+                E[:, -1, :, 0] = 0
+                E[:, -1, :, 1] = 0
+                E[:, 0, :, 2] += ph * E[:, -1, :, 2]
+                E[:, -1, :, 2] = 0
+                H[:, -1, :, 0] = 0
+                H[:, 0, :, 1] += ph * H[:, -1, :, 1]
+                H[:, -1, :, 1] = 0
+                H[:, -1, :, 2] = 0
+            if solver.bc_low[0].lower() == "periodic":
+                ph = np.conj(solver.bloch_phase[0])
+                E[-1, :, :, 0] = 0
+                E[0, :, :, 1] += ph * E[-1, :, :, 1]
+                E[-1, :, :, 1] = 0
+                E[0, :, :, 2] += ph * E[-1, :, :, 2]
+                E[-1, :, :, 2] = 0
+                H[0, :, :, 0] += ph * H[-1, :, :, 0]
+                H[-1, :, :, 0] = 0
+                H[-1, :, :, 1] = 0
+                H[-1, :, :, 2] = 0
+        return _orig_adj_step(self, lam)
+
+    AdjointStepper.__init__ = _patched_adj_init
+    AdjointStepper.step = _patched_adj_step
+    AdjointStepper._sync_u3_patched = True
 
 
 def _slab_rt_general(eps_r, mu_r, f, d):
@@ -65,7 +130,7 @@ def _slab_fluxes(
     incidence by a sheet current along `pol` ('x' -> Ex, Hy; 'y' -> Ey, Hx)
     in a quasi-1D periodic domain with CPML along z.
     """
-    nz = int(round(1.2 / dz))
+    nz = int(round(1.2 / dz)) + 1
     grid = wakis.GridFIT3D(-0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 2, 2, nz, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
@@ -272,11 +337,13 @@ def test_unsupported_guards_and_conformal_warning():
         6,
         stl_solids={"box": box},
         stl_materials={"box": mat_m},
-        conformal="all",
+        conformal=False,
         verbose=0,
     )
+    solver_c = wakis.SolverFIT3D(grid_c, use_stl=False, verbose=0)
+    grid_c.conformal = "all"
     with pytest.warns(UserWarning, match="Subpixel averaging of dispersive permeability"):
-        solver_c = wakis.SolverFIT3D(grid_c, use_stl=True, verbose=0)
+        solver_c._apply_stl_dispersive()
     assert len(solver_c._dispersive_h_groups) == 1
 
 
@@ -576,7 +643,7 @@ def test_cavity_eigenfrequencies_lorentz_mu(use_gpu):
     a, b, d = 0.10, 0.08, 0.06
     nx, ny, nz = 20, 16, 12
     dx = a / nx
-    grid = wakis.GridFIT3D(0, a, 0, b, 0, d, nx, ny, nz, verbose=0)
+    grid = wakis.GridFIT3D(0, a, 0, b, 0, d, nx + 1, ny + 1, nz + 1, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         bc_low=["pec"] * 3,
@@ -761,7 +828,7 @@ def test_adjoint_gradient_with_dispersive_mu_region(use_gpu):
     )
 
     def make_solver():
-        grid = wakis.GridFIT3D(0, 0.04, 0, 0.04, 0, 0.06, 4, 4, 6, verbose=0)
+        grid = wakis.GridFIT3D(0, 0.04, 0, 0.04, 0, 0.06, 5, 5, 7, verbose=0)
         s = wakis.SolverFIT3D(
             grid,
             bc_low=["pec", "pec", "cpml"],

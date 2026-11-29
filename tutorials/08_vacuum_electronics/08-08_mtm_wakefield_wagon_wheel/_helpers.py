@@ -1266,10 +1266,9 @@ def evaluate_bloch_unit_cell(
     hx_raw, _ = dft.get_field("Hx")
     hy_raw, _ = dft.get_field("Hy")
 
-    edge_ghosts = getattr(g2, "edge_ghosts", [1, 1, 0])
-    nx = max(int(g2.Nx) - int(edge_ghosts[0]), 1)
-    ny = max(int(g2.Ny) - int(edge_ghosts[1]), 1)
-    nz = max(int(g2.Nz) - int(edge_ghosts[2]), 1)
+    nx = max(int(g2.Nx) - 1, 1)
+    ny = max(int(g2.Ny) - 1, 1)
+    nz = max(int(g2.Nz) - 1, 1)
 
     dx_3d = np.asarray(g2.dx[:nx], dtype=float)[:, None, None]
     dy_3d = np.asarray(g2.dy[:ny], dtype=float)[None, :, None]
@@ -1510,7 +1509,7 @@ def measure_upstream_port_reflection(
             # normalization plane without exposing an unshielded beam gap in cell k = n_up - 1.
             blocks.append(make_annular_cylinder(r_b, r_pipe_wall, -0.2e-3, n_up * p, n_theta=96))
             blocks.append(
-                make_annular_cylinder(r_pipe_wall, r_wg + 0.4e-3, -0.2e-3, (n_up - 1) * p, n_theta=96)
+                make_annular_cylinder(r_pipe_wall, r_wg + 0.4e-3, -0.2e-3, (n_up - 2) * p, n_theta=96)
             )
         elif kind == "pec_cap":
             blocks.append(make_annular_cylinder(r_b, r_wg + 0.4e-3, -0.2e-3, n_up * p, n_theta=96))
@@ -1564,13 +1563,14 @@ def measure_upstream_port_reflection(
         beam = Beam(xsource=0.0, ysource=0.0, beta=beta, q=q_c, sigmaz=sigmaz, ti=ti)
         ix0 = int(np.argmin(np.abs(s.grid.x)))
         iy0 = int(np.argmin(np.abs(s.grid.y)))
-        cell_mask = (s.z >= 9.0 * p) & (s.z <= 10.0 * p)
+        z_mid = 0.5 * (s.z[:-1] + s.z[1:])
+        cell_mask = (z_mid >= 9.0 * p) & (z_mid <= 10.0 * p)
         ez_cell = np.zeros((nt, int(np.sum(cell_mask))))
         for n in range(nt):
             t = t_arr[n]
             beam.update(s, t)
             s.one_step()
-            ez_cell[n] = s.E[ix0, iy0, cell_mask, "z"]
+            ez_cell[n] = s.E[ix0, iy0, :-1, "z"][cell_mask]
         traces[kind] = (t_arr, ez_cell)
         wall_times[kind] = float(time.perf_counter() - t_start)
         del s, g, solid
@@ -1978,8 +1978,9 @@ def run_finite_mtm_wakefield(
         np.zeros((n_snaps, solver_sws.Ny, solver_sws.Nz), dtype=float) if record_2d_snapshots else None
     )
 
-    act_z_mask = (z_nodes >= z_act_start) & (z_nodes <= z_act_end)
-    cv_z_mask = (z_nodes >= z_nodes[iz_up]) & (z_nodes < z_nodes[iz_dn])
+    z_mid = 0.5 * (z_nodes[:-1] + z_nodes[1:])
+    act_z_mask = (z_mid >= z_act_start) & (z_mid <= z_act_end)
+    cv_z_mask = (z_mid >= z_nodes[iz_up]) & (z_mid < z_nodes[iz_dn])
 
     for n in range(nt + 1):
         t = n * dt
@@ -2358,9 +2359,9 @@ def run_finite_mtm_wakefield(
 
     # --- 3. Wake potential W_||(s) and Impedance Z_||(f) via WakeSolver ---
     ez_scat = ez_sws - ez_ref
-    z_int = z_nodes[act_z_mask]
+    z_int = z_mid[act_z_mask]
     dz_int = dz_nodes[act_z_mask]
-    ez_int = ez_scat[:, act_z_mask]
+    ez_int = ez_scat[:, :-1][:, act_z_mask]
 
     ds = u0 * dt
     ti_loc = ti + float(z_int[0]) / u0
@@ -2418,9 +2419,9 @@ def run_finite_mtm_wakefield(
     im_z = im_z_full[mask_save_f]
 
     # Also integrate 1D wake over the full control volume [iz_up, iz_dn)
-    z_cv_int = z_nodes[cv_z_mask]
+    z_cv_int = z_mid[cv_z_mask]
     dz_cv_int = dz_nodes[cv_z_mask]
-    ez_cv_int = ez_scat[:, cv_z_mask]
+    ez_cv_int = ez_scat[:, :-1][:, cv_z_mask]
     ti_cv_loc = ti + float(z_cv_int[0]) / u0
     s_cv = np.arange(-ti_cv_loc * u0, wake_len, ds)
     wp_cv = np.zeros_like(s_cv)

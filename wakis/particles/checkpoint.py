@@ -313,7 +313,7 @@ def _sample_points_3d(solver) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     grid = solver.grid
     x_arr = np.asarray(grid.x, dtype=np.float64)
     y_arr = np.asarray(grid.y, dtype=np.float64)
-    z_nodes = getattr(grid, "Z_nodes", None)
+    z_nodes = getattr(grid, "Z", None)
     z_arr = np.asarray(z_nodes if z_nodes is not None else grid.z, dtype=np.float64)
     xs = x_arr[0] + (x_arr[-1] - x_arr[0]) * np.array([0.25, 0.75])
     ys = y_arr[0] + (y_arr[-1] - y_arr[0]) * np.array([0.25, 0.75])
@@ -1260,7 +1260,9 @@ def _validate_rank_archive(
             _require_header("fw_E_prev", exp_fw_shape, np.float64)
             _require_header("fw_pending", (1,), np.int64)
             _require_header("fw_dt", (1,), np.float64)
-            if "cl_work_vec" in files:  # optional: absent in pre-wall-closure checkpoints
+            if (
+                "cl_work_vec" in files
+            ):  # optional: absent in pre-wall-closure checkpoints
                 _require_header("cl_work_vec", exp_fw_shape, np.float64)
                 _require_header("cl_J", exp_fw_shape, np.float64)
                 _require_header("cl_pending", (1,), np.int64)

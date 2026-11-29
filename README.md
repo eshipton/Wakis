@@ -374,6 +374,8 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 - [x] Broadband constant-angle oblique incidence and Floquet-mode ports with S-matrices (`wakis.floquet`), validated against Fresnel, Brewster, total internal reflection and fmmax
 - [x] Incoherent dipole ensembles and emission computed as absorption by reciprocity (`wakis.subgrid.emitters`)
 - [x] Publication figure style and labelled simulation-setup schematics drawn from the solver objects (`wakis.figstyle`, `wakis.schematic`)
+- [x] Adaptive stopping of time-domain S-parameter runs by ring-down extrapolation (`wakis.ringdown`): validated pole fit, analytic tail, energy guard; 1.8–13.9× less wall time than plain truncation at equal accuracy on a loaded cavity, saving ∝ Q ([guide](docs/physicsguide_sections/td_extrapolation.md))
+- [x] Passive rational macromodels by relaxed vector fitting with Hamiltonian passivity enforcement and Touchstone export (`wakis.vectorfit`, [guide](docs/physicsguide_sections/vectorfit_macromodel.md))
 
 **Ports, materials and boundaries**
 - [x] Lumped R/L/C elements, discrete ports, S-parameters, Touchstone export, energy-decay stopping
@@ -391,6 +393,8 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 - [x] Kerr (χ⁽³⁾) and Raman nonlinear media with a FIT-informed LLE microcomb solver (`wakis.nonlinear`)
 - [x] Triangular/honeycomb lattices, band unfolding and Berry curvature (`wakis.lattices`)
 - [x] Time-varying materials: ε(t), σ(t), time-varying Drude media (`wakis.time_varying`)
+- [ ] Gerber/Excellon PCB import with stackup → 3D model
+- [ ] Circuit schematic ↔ 3D layout (lumped parts, transmission lines, S-parameter blocks of solved 3D designs)
 
 **Meshes and time stepping**
 - [x] Unstructured triangular/tetrahedral FIT, phase 1 (`wakis.unstructured`)
@@ -419,6 +423,8 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 - [x] CAD-projected Steiner repair of non-Delaunay faces next to locked CAD curves (`flip_to_delaunay`, `split_projector`): with a CAD projector the layered pillbox reaches 0 negative faces; without a projector 2 faces stay stuck ([guide](docs/physicsguide_sections/unstructured_cadmesh.md), [study](studies/unstructured-cadmesh))
 - [x] Curvilinear-hex 3D diagnostics: wall-normal residual and perturbed-box error decomposition ([guide](docs/physicsguide_sections/curvilinear3d.md), [studies/curvilinear3d](studies/curvilinear3d))
 - [x] Local time stepping on tetrahedral meshes in 3D (`wakis.unstructured.lts3d`): 1.53–4.05× faster stepping than global leapfrog at equal error, but the stability certificate makes setup dominate runs under ~1 µs simulated, so the automatic mode is 5–12× slower end to end; a fixed 1.5–2× step gains 1.15–1.19× on a graded box. Faster certification is next; [guide](docs/physicsguide_sections/unstructured_lts3d.md), [studies/unstructured-lts3d](studies/unstructured-lts3d))
+- [x] S-parameter-driven adaptive refinement for driven tetrahedral FIT (`wakis.unstructured.adapt_driven`, frequency-domain Whitney solve `wakis.unstructured.freqdomain`): 3.1× lower S error than uniform refinement at 2.3e5 DOFs on a WR-90 iris; the remeshing-noise hypothesis is still unresolved ([guide](docs/physicsguide_sections/unstructured_adapt_driven.md))
+- [ ] Adaptive refinement for time-domain runs (error-driven `subgrid3d` patch placement)
 
 **Inverse design**
 - [x] Exact discrete adjoint with a JAX wrapper (`wakis.inverse`) for all features above, on CPU, GPU and MPI
@@ -427,6 +433,8 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 - [x] Differentiable subpixel smoothing for density designs (`MaterialGrid(smoothing='tensor')`)
 - [x] Subpixel-smoothed projection (Hammond et al. 2025): differentiable at β = ∞, evaluated per E edge (`MaterialGrid(projection_beta=...)`, `smoothed_projection`) ([studies/ssp](studies/ssp))
 - [ ] Differentiable layer thickness
+- [x] Shape derivatives by mesh morphing and live derivative tuning on tetrahedral FIT (`wakis.unstructured.shape`, `.tuning`): exact adjoint/direct agreement, reduced model tracks a resonance over ±2 linewidths, ~500× faster than re-solving ([guide](docs/physicsguide_sections/unstructured_shape_tuning.md))
+- [x] MCP server for AI assistants (`pip install wakis[mcp]`, `wakis-mcp`): build, preflight, run and plot template designs with hard budgets ([docs](docs/mcp.md))
 
 **Core fixes and performance**
 - [x] High-side boundaries on the domain edge and node-centred dual lengths (2nd order on non-uniform meshes)
@@ -468,6 +476,7 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 - [x] ~30 Meep-inspired validation tests (Purcell factor, Fresnel, Bragg mirror, Poynting balance, CPML convergence, line source, ...)
 - [x] Mesh-comparison study: Cartesian, conformal, nonorthogonal, triangular and tensor-averaged FIT ([studies/mesh-comparison](studies/mesh-comparison))
 - [x] Shared benchmark suite B1–B5 (`wakis.benchmarks`, [studies/benchmarks](studies/benchmarks)): multi-cylinder T-matrix reference, dispersive scattered-field source for triangles, and Hallén thin-wire reference; run windows checked (B1 at 3000 fs, B2/B3 changes < 1e-5)
+- [x] Cross-solver RF benchmark suite, milestone 1 (`wakis.benchmarks.rf`, [studies/rf-bench](studies/rf-bench)): PEC sphere RCS vs Mie, WR-90 slab and post vs exact references, one score per machine; conformal FIT passes all gates, staircase fails the sphere ([guide](docs/physicsguide_sections/rf_bench.md))
 
 **Contributions to upstream Wakis**
 - [x] Merged: [PR #109](https://github.com/ImpedanCEI/Wakis/pull/109): combine PEC/PMC face masks for mixed boundary types
@@ -484,6 +493,8 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 - [ ] Feature proposals via issues (harmonic inversion, conformal PEC, dispersion-free wake, soft sources, monitors, ports, estimator, dispersive materials)
 
 ### Corrections
+
+- **2026-11-29 (staircase baselines after the upstream sync):** This fork now uses upstream Wakis's grid layout (PR #115) and per-component material masks (PR #117). Non-conformal ("staircase") geometry is now marked by sampling each edge midpoint instead of the old rule that zeroed every edge of a cell with any corner inside a solid. Staircase runs are therefore more accurate than the staircase baselines published earlier (examples: plasma-wake staircase error at r = 3a/4 0.23 → 0.084; dispersive-rod and Debye-slab staircase errors 3-10× smaller). Conformal results are unchanged. The test references were re-measured; the staircase column of the plasma-wake table in the physics guide and the 24-cell staircase probe in `tests/test_037_plasma_wake.py` (which now reads a dead node) are still from the old masks and are being re-measured.
 
 - **2026-11-15 (tetrahedral `improve_dt`):** The released README said `improve_dt` "repairs non-Delaunay gmsh output". Node relocation alone does not always do so: at 10 cells/λ it leaves 4 solver-refused faces on the layered pillbox and 1 on the muon cavity (of 17315 and 3992 faces; [`repair.json`](studies/unstructured-cadmesh/results/repair.json)). The topological flip repair (`improve_dt(repair=True)`, wave 3) removes them on these meshes, with a stable Δt 0.945–1.054× that of relocation alone. On the layered-pillbox test mesh 2 faces next to locked CAD curves remain ([guide](docs/physicsguide_sections/unstructured_cadmesh.md)).
 - **2026-11-14 (tetrahedral spherical CFS-PML):** The released README and physics guide stated that the 10-layer tetrahedral PML reflects $4.5\times 10^{-4}$ and is "300–500× better than first-order Silver–Müller". The $4.5\times 10^{-4}$ floor was the vacuum reference shell (fixed: $3.0\times 10^{-4}$ / $7.0\times 10^{-5}$ / $1.7\times 10^{-5}$ at 10/16/24 layers), and the tetrahedra → prism-shell transition reflects $1.3\text{–}2.3\times 10^{-2}$ (16/8 cells/$\lambda$), so the whole open boundary is $\sim 1.7\times$ better than Silver–Müller at study resolution; the 300–500× factor applies to the layer alone ([`docs/physicsguide_sections/unstructured_pml3d.md`](docs/physicsguide_sections/unstructured_pml3d.md)).
@@ -571,12 +582,6 @@ Check 🌐📁 [`SWAN_tutorial/`](https://github.com/ImpedanCEI/SWAN_tutorial) f
 [<img class="open_in_swan" data-path="your_submodule_name" alt="Open this Gallery in SWAN" src="https://swanserver.web.cern.ch/swanserver/images/badge_swan_white_150.png">][gallery_url]
 
 [gallery_url]:https://cern.ch/swanserver/cgi-bin/go?projurl=https://github.com/ImpedanCEI/SWAN_tutorial.git
-
-Check 🌐📁 [`wakis-benchmarks/`](https://github.com/ImpedanCEI/wakis-benchmarks) for beam-coupling impedance calculations & comparisons to the commercial tool *CST® Wakefield solver*:
-* PEC cubic cavity below cutoff (mm) and above cutoff (cm)
-* Conductive cubic cavity below cutoff
-* Lossy pillbox cavity (cylindrical) above cutoff
-* Simulations using beams with different relativistic $\beta$
 
 Check 🌐📁 [`BE-Seminar-demo/`](https://github.com/ImpedanCEI/BE-Seminar-demo) for a complete live demonstration of Wakis usage.
 

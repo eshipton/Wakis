@@ -14,7 +14,7 @@ def _solver_2d(half, n_pml, dx, use_gpu=False, dt=None):
     """
     h = half + n_pml * dx
     N = round(2 * h / dx)
-    grid = wakis.GridFIT3D(-h, h, -h, h, 0, 10 * dx, N, N, 1, verbose=0)
+    grid = wakis.GridFIT3D(-h, h, -h, h, 0, 10 * dx, N + 1, N + 1, 2, verbose=0)
     return wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,

@@ -53,10 +53,12 @@ def _set_grating(solver):
     walls and the layer interfaces.
     """
     grid, d = solver.grid, 1e-6 * LAM
-    nodes = (grid.x[:-1], grid.y[:-1], grid.z[:-1])
+    nodes = (grid.x, grid.y, grid.z)
     for ci, comp in enumerate("xyz"):
-        pos = [(n + np.diff(g) / 2) if k == ci else n for k, (n, g) in
-               enumerate(zip(nodes, (grid.x, grid.y, grid.z)))]  # fmt: skip
+        pos = [
+            np.append(0.5 * (g[:-1] + g[1:]), g[-1]) if k == ci else g
+            for k, g in enumerate(nodes)
+        ]
         X, _, Z = np.meshgrid(*pos, indexing="ij")
         offsets = [(ox, oz) for ox in ((0.0,) if ci == 0 else (-d, d))
                    for oz in ((0.0,) if ci == 2 else (-d, d))]  # fmt: skip
@@ -77,7 +79,7 @@ def _grating_run(n_per_period, pol, theta_deg=0.0, use_gpu=False):
     zlo = -1.0 * LAM - n_pml * dx
     nz = int(round((2.5 * LAM + 2 * n_pml * dx) / dx))
     grid = wakis.GridFIT3D(
-        0, P, 0, dx, zlo, zlo + nz * dx, n_per_period, 1, nz, verbose=0
+        0, P, 0, dx, zlo, zlo + nz * dx, n_per_period + 1, 2, nz + 1, verbose=0
     )
     k_par = 2 * np.pi / LAM * np.sqrt(EPS_SUB) * np.sin(np.radians(theta_deg))
     bloch = theta_deg != 0
@@ -159,7 +161,7 @@ def test_slab_orders(use_gpu):
     """
     period, width, d = 0.45, 0.02, 0.01
     eps_r, thickness = 2.25, 0.1
-    grid = wakis.GridFIT3D(0, period, 0, width, -0.6, 0.6, 45, 2, 120, verbose=0)
+    grid = wakis.GridFIT3D(0, period, 0, width, -0.6, 0.6, 46, 3, 121, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         bc_low=["periodic", "periodic", "cpml"],
@@ -168,7 +170,7 @@ def test_slab_orders(use_gpu):
         use_gpu=use_gpu,
         verbose=0,
     )
-    z, tol = grid.z[:-1], 1e-6 * d
+    z, tol = grid.z, 1e-6 * d
     for comp in "xy":
         solver.ieps[:, :, (z > tol) & (z < thickness - tol), comp] = 1 / (
             epsilon_0 * eps_r
@@ -176,8 +178,9 @@ def test_slab_orders(use_gpu):
         solver.ieps[:, :, (np.abs(z) < tol) | (np.abs(z - thickness) < tol), comp] = (
             2 / (epsilon_0 * (1 + eps_r))
         )
-    solver.ieps[:, :, (solver.z > 0) & (solver.z < thickness), "z"] = 1 / (
-        epsilon_0 * eps_r
+    zc = 0.5 * (grid.z[:-1] + grid.z[1:])
+    solver.ieps[:, :, :-1, "z"] = np.where(
+        (zc > 0) & (zc < thickness), 1 / (epsilon_0 * eps_r), 1 / epsilon_0
     )
 
     f = np.array([0.6e9, 0.8e9, 1.0e9, 1.2e9])
@@ -220,6 +223,7 @@ def test_slab_orders(use_gpu):
         np.testing.assert_allclose(
             power["net"].sum(axis=(1, 2)), flux.get_flux(), rtol=1e-10
         )
+        np.testing.assert_allclose(monitor.get_flux(), flux.get_flux(), rtol=1e-12)
         prop = monitor.propagating
         np.testing.assert_allclose(
             (power["up"] - power["down"])[prop], power["net"][prop], rtol=1e-10
@@ -326,7 +330,7 @@ def test_circular_half_wave_plate(use_gpu):
     n_x, n_y = 1.5, 1.2
     thickness = lam / (2 * (n_x - n_y))
     nz = int(round(1.8 / dz))
-    grid = wakis.GridFIT3D(0, 2 * dz, 0, 2 * dz, -0.6, 1.2, 2, 2, nz, verbose=0)
+    grid = wakis.GridFIT3D(0, 2 * dz, 0, 2 * dz, -0.6, 1.2, 3, 3, nz + 1, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         bc_low=["bloch", "bloch", "cpml"],
@@ -337,7 +341,7 @@ def test_circular_half_wave_plate(use_gpu):
         use_gpu=use_gpu,
         verbose=0,
     )
-    z, tol = grid.z[:-1], 1e-6 * dz
+    z, tol = grid.z, 1e-6 * dz
     for comp, n in (("x", n_x), ("y", n_y)):
         eps = n**2
         solver.ieps[:, :, (z > tol) & (z < thickness - tol), comp] = 1 / (
@@ -407,7 +411,7 @@ def _adjoint_case(bloch):
     k_bloch = 3.0 if bloch else 0.0
 
     def make_solver():
-        grid = wakis.GridFIT3D(0, P, 0, dx, -0.3, 0.3, 24, 1, 32, verbose=0)
+        grid = wakis.GridFIT3D(0, P, 0, dx, -0.3, 0.3, 25, 2, 33, verbose=0)
         bc = ["bloch" if bloch else "periodic", "periodic", "cpml"]
         return wakis.SolverFIT3D(
             grid,

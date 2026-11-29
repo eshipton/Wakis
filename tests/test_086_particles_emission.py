@@ -461,7 +461,7 @@ def test_emitter_patches_and_space_charge_capping(monkeypatch):
     ``E_pull <= 0`` everywhere, and ``space_charge_limit=True`` capping on
     ``ThermionicEmitter`` and ``FowlerNordheimEmitter``.
     """
-    grid = GridFIT3D(-0.02, 0.02, -0.02, 0.02, 0.0, 0.01, 4, 4, 4)
+    grid = GridFIT3D(-0.02, 0.02, -0.02, 0.02, 0.0, 0.01, 4 + 1, 4 + 1, 4 + 1)
     solver = SolverFIT3D(
         grid,
         cfln=0.5,
@@ -923,7 +923,9 @@ def test_gpu_emission_matches_cpu_and_no_host_sync(emitter_kind, monkeypatch):
     """
 
     def _build_pair(use_gpu: bool):
-        grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, 0.0, 0.008, 4, 4, 8, verbose=0)
+        grid = GridFIT3D(
+            -0.01, 0.01, -0.01, 0.01, 0.0, 0.008, 4 + 1, 4 + 1, 8 + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -1129,7 +1131,9 @@ def test_voltage_clamp_and_constructor_cpu_gpu_equivalence(monkeypatch):
        ``injected_charge``, and ``voltage_source_work``.
     """
     for use_gpu in (False, True):
-        grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2, 2, 8, verbose=0)
+        grid = GridFIT3D(
+            -0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2 + 1, 2 + 1, 8 + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -1156,7 +1160,9 @@ def test_voltage_clamp_and_constructor_cpu_gpu_equivalence(monkeypatch):
         assert abs(ez_1 - 0.0) <= 1e-12
 
     # Non-periodic transverse BC must raise ValueError when maintain_voltage=True
-    grid_bad = GridFIT3D(-0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2, 2, 8, verbose=0)
+    grid_bad = GridFIT3D(
+        -0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2 + 1, 2 + 1, 8 + 1, verbose=0
+    )
     solver_bad = SolverFIT3D(
         grid_bad,
         cfln=0.5,
@@ -1172,7 +1178,9 @@ def test_voltage_clamp_and_constructor_cpu_gpu_equivalence(monkeypatch):
         )
 
     # SHOULD-7: STL solids, solid conductors, or internal PEC edges must raise ValueError
-    grid_c = GridFIT3D(-0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2, 2, 8, verbose=0)
+    grid_c = GridFIT3D(
+        -0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2 + 1, 2 + 1, 8 + 1, verbose=0
+    )
     solver_c = SolverFIT3D(
         grid_c,
         cfln=0.5,
@@ -1255,7 +1263,9 @@ def test_voltage_clamp_and_constructor_cpu_gpu_equivalence(monkeypatch):
     # Compare CPU and GPU with maintain_voltage=True over 5 steps
     pair = []
     for use_gpu in (False, True):
-        grid = GridFIT3D(-0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2, 2, 8, verbose=0)
+        grid = GridFIT3D(
+            -0.01, 0.01, -0.01, 0.01, 0.0, 0.005, 2 + 1, 2 + 1, 8 + 1, verbose=0
+        )
         solver = SolverFIT3D(
             grid,
             cfln=0.5,
@@ -1521,7 +1531,7 @@ def _run_v6_planar_diode(
     thermal_u = 0.0  # [m/s]
 
     grid = GridFIT3D(
-        -0.5 * Lx, 0.5 * Lx, -0.5 * Ly, 0.5 * Ly, 0.0, gap_d, 1, 1, Nz, verbose=0
+        -0.5 * Lx, 0.5 * Lx, -0.5 * Ly, 0.5 * Ly, 0.0, gap_d, 2, 2, Nz + 1, verbose=0
     )
     solver = SolverFIT3D(
         grid,

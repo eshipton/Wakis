@@ -1377,7 +1377,7 @@ def generate_all_figures(data_dir=DATA_DIR, fig_dir=FIG_DIR):
         ),
     ]:
         slv = circuit_m.solver
-        iz = slv.Nz // 2
+        iz = (slv.Nz - 1) // 2
         ieps_y = slv.ieps.to_matrix("y")[:, :, iz]
         if hasattr(ieps_y, "get"):
             ieps_y = ieps_y.get()
@@ -1392,7 +1392,7 @@ def generate_all_figures(data_dir=DATA_DIR, fig_dir=FIG_DIR):
         im_m = ax.pcolormesh(
             xe,
             ye,
-            eps_y[: slv.Nx, : slv.Ny].T,
+            eps_y[: slv.Nx - 1, : slv.Ny - 1].T,
             cmap="viridis",
             vmin=1.0,
             vmax=float(n_to_eps(circuit_m.n_eff_slab)) * 1.02,

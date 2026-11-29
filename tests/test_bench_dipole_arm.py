@@ -22,14 +22,13 @@ def _build(conformal):
 def _axis_pec(conformal):
     case, grid, solver = _build(conformal)
     N = solver.Nx * solver.Ny * solver.Nz
-    i = int(np.argmin(np.abs(grid.x[: solver.Nx])))
-    j = int(np.argmin(np.abs(grid.y[: solver.Ny])))
+    i = int(np.argmin(np.abs(grid.x)))
+    j = int(np.argmin(np.abs(grid.y)))
     ie = np.asarray(solver.ieps.toarray())
-    k = np.arange(solver.Nz)
-    zmid = 0.5 * (grid.z[k] + grid.z[k + 1])
+    k = np.arange(solver.Nz - 1)
+    zmid = 0.5 * (grid.z[:-1] + grid.z[1:])
     pec = ie[2 * N + i + solver.Nx * j + solver.Nx * solver.Ny * k] == 0
-    # the last z sample lies outside the domain (boundary), drop it
-    return case, zmid[:-1], pec[:-1]
+    return case, zmid, pec
 
 
 def _pec_zedges_in_plane(conformal, z0=7e-3):
@@ -50,13 +49,15 @@ def test_edgewise_staircase_wire_and_gap():
 
 
 def test_legacy_stl_masks_thicken_the_wire():
-    # a = 0.5 mm on 0.5 mm cells: edge-wise PEC = the 5 nodes with r <= a;
-    # legacy cell masks (any node inside) zero the edges of every touched
-    # cell, a 4x4 block
+    # a = 0.5 mm on 0.5 mm cells: both edge-wise PEC (`assign_materials`) and
+    # staggered edge-midpoint STL `primal_masks` mark the 5 nodes with r <= a
+    # (the pre-#117 8-corner cell mask thickened this to a 4x4 block). The full
+    # axis is not compared: STL point classification is affected by upstream
+    # issue #129 (uninitialized VTK random pool) on some runs.
     n_edges = _pec_zedges_in_plane("edges")
-    n_legacy = _pec_zedges_in_plane(False)
+    n_stl = _pec_zedges_in_plane(False)
     assert n_edges == 5
-    assert n_legacy > 2 * n_edges
+    assert n_stl == n_edges
     case, zmid, pec = _axis_pec(False)
     assert not np.any(pec[np.abs(zmid) < case.gap / 2])  # the gap stays free
 
@@ -69,8 +70,8 @@ def test_sheet_port_edges_inside_wire():
     grid, solver, port, _, info = arm.build(case, case.radius / 2)
     s = float(np.max(grid.x[grid.x <= case.radius / np.sqrt(2) + 1e-12]))
     assert np.isclose(s, info["port_s"]) and s > 0
-    nx = int(np.sum(np.abs(grid.x[:-1]) <= s + 1e-12))
-    ny = int(np.sum(np.abs(grid.y[:-1]) <= s + 1e-12))
+    nx = int(np.sum(np.abs(grid.x) <= s + 1e-12))
+    ny = int(np.sum(np.abs(grid.y) <= s + 1e-12))
     assert port.flat_idx.size == nx * ny == 9
     (ix, iy, iz), (cx, cy, _) = grid.region_indices("E", "z", port.center, port.size)
     assert np.all(np.hypot(cx[:, None], cy[None, :]) <= case.radius + 1e-12)
@@ -97,11 +98,11 @@ def _pec_z_profile(ends):
     ie = np.asarray(solver.ieps.toarray())[2 * solver.N : 3 * solver.N].reshape(
         (solver.Nx, solver.Ny, solver.Nz), order="F"
     )
-    i0 = int(np.argmin(np.abs(grid.x[: solver.Nx])))
-    ir = int(np.argmin(np.abs(grid.x[: solver.Nx] - 0.9 * case.radius)))
-    j0 = int(np.argmin(np.abs(grid.y[: solver.Ny])))
+    i0 = int(np.argmin(np.abs(grid.x)))
+    ir = int(np.argmin(np.abs(grid.x - 0.9 * case.radius)))
+    j0 = int(np.argmin(np.abs(grid.y)))
     assert np.isclose(grid.x[ir], 0.9 * case.radius)
-    zmid = 0.5 * (grid.z[:-1] + grid.z[1:])[:-1]
+    zmid = 0.5 * (grid.z[:-1] + grid.z[1:])
     return case, info["hz"], zmid, ie[i0, j0, :-1] == 0, ie[ir, j0, :-1] == 0
 
 

@@ -149,16 +149,21 @@ class SolverFIT3D(
             condition F(r + L) = F(r) exp(1j k_bloch L) with the domain length
             L along that axis; see ``k_bloch``.
         use_stl : bool, optional
-            If True, apply solids and materials provided in the ``grid`` object.
+            If True, assign permittivity/conductivity from grid.primal_masks
+            and permeability from grid.dual_masks. Later solids take precedence
+            in overlaps. TF/SF initialization additionally completes PEC edges
+            between conductor nodes.
         use_conductors : bool, optional
             [LEGACY] will be removed in future releases.
             If True, import conductor geometry from ``conductors.py`` masks.
         use_sibc : bool, optional
-            Enable surface impedance boundary condition for high-conductivity solids.
+            [LEGACY] will be removed in future releases.
+            True raises NotImplementedError; default False.
         fmax : float, optional
-            Maximum frequency for SIBC calculations, used to determine the
-            conductivity threshold for applying SIBC instead of explicit conductivity.
-            Default is 1 GHz if not set and a wakeSolver object is not provided.
+            [LEGACY] will be removed in future releases.
+            Nominal frequency of interest [Hz], stored as metadata; it does not
+            restrict the simulated spectrum. Defaults to 1 GHz, or wake.fmax
+            when a wake is supplied and the default value is retained.
         use_gpu : bool, optional
             Enable GPU acceleration via ``cupyx`` (if available).
         use_mpi : bool, optional
@@ -169,7 +174,8 @@ class SolverFIT3D(
             for Bloch boundaries with nonzero ``k_bloch``. Material tensors and
             the timestep always use the matching real precision.
         n_pml : int, optional
-            Number of PML cells for PML boundary regions.
+            Number of physical cells in each PML or CPML boundary layer.
+            CPML magnetic corrections exclude the terminal storage plane.
         kappa_max : float, optional
             Maximum kappa value for CPML boundaries.
         alpha_max : float, optional
@@ -212,18 +218,40 @@ class SolverFIT3D(
         ----------
         E, H, J : wakis.Field
             Electric field, magnetic field and current density containers.
+            E/J carry grid.primal_coords; H carries grid.dual_coords.
             Access components via labels 'x','y','z'. Example:
             ``solver.E[:, :, n, 'z']`` gives Ez at z-index n.
         ieps, imu, sigma : wakis.Field
             Material tensors (inverse permittivity, inverse permeability and
-            conductivity) stored per field component.
+            conductivity) stored per field component. ieps/sigma carry primal
+            coordinates and imu carries dual coordinates.
         grid : GridFIT3D
-            Reference to the input grid object.
+            Reference to the input grid object, which owns the primal and dual
+            metric fields (L, iA, tL, itA). Boundary corrections use
+            solver-owned copies of the dual metrics, leaving this grid unchanged.
+        L, iA : wakis.Field
+            Aliases of the grid's primal edge lengths and inverse face areas.
+        tL, itA : wakis.Field
+            Solver-owned dual edge lengths and inverse dual face areas,
+            including periodic boundary corrections.
+        x, y, z : ndarray
+            Aliases of the grid's primal node coordinates.
+        tx, ty, tz : ndarray
+            Aliases of the grid's dual node coordinates.
+        dx, dy, dz : ndarray
+            Aliases of the grid's primal cell widths.
+        tdx, tdy, tdz : ndarray
+            Dual cell widths along each axis, including boundary half-cells.
         dt : float
             Time-step used for time integration.
         cfln : float
             CFL number used when computing dt from grid spacing.
         """
+
+        if use_sibc:
+            raise NotImplementedError(
+                "Surface impedance boundary conditions are not implemented."
+            )
 
         if verbose:
             print("Initializing Electromagnetic solver...")
@@ -239,8 +267,8 @@ class SolverFIT3D(
         self.use_stl = use_stl
         self.use_gpu = use_gpu
         self.use_mpi = use_mpi
-        self.use_sibc = use_sibc  # surface impedance boundary condition
-        self.fmax = fmax  # maximum frequency for SIBC
+        self.use_sibc = use_sibc
+        self.fmax = fmax  # nominal frequency of interest [Hz]
         self.activate_abc = False  # Will turn true if abc BCs are chosen
         self.activate_pml = False  # Will turn true if pml BCs are chosen
         self.activate_cpml = False  # Will turn true if cpml BCs are chosen
@@ -262,26 +290,19 @@ class SolverFIT3D(
 
         # Grid
         self.grid = grid
-        if grid.boundary_at_domain_edge:
-            self._match_grid_to_periodic_axes(bc_low, bc_high)
+        self.L = grid.L
+        self.iA = grid.iA
+        self.tL = grid.tL.copy()  # will change with periodic BCs
+        self.itA = grid.itA.copy()  # will change with periodic BCs
         self.background = bg
         self.Nx = self.grid.Nx
         self.Ny = self.grid.Ny
         self.Nz = self.grid.Nz
         self.N = self.Nx * self.Ny * self.Nz
 
-        self.dx = self.grid.dx
-        self.dy = self.grid.dy
-        self.dz = self.grid.dz
-
-        self.x = self.grid.x[:-1] + self.dx / 2
-        self.y = self.grid.y[:-1] + self.dy / 2
-        self.z = self.grid.z[:-1] + self.dz / 2
-
-        self.L = self.grid.L
-        self.iA = self.grid.iA
-        self.tL = self.grid.tL
-        self.itA = self.grid.itA
+        self.dx, self.dy, self.dz = self.grid.dx, self.grid.dy, self.grid.dz
+        self.x, self.y, self.z = self.grid.x, self.grid.y, self.grid.z
+        self.tx, self.ty, self.tz = self.grid.tx, self.grid.ty, self.grid.tz
         self.update_logger(["grid", "background"])
 
         # Wake computation
@@ -320,74 +341,96 @@ class SolverFIT3D(
         # Fields
         self.dtype = dtype
         self.E = Field(
-            self.Nx, self.Ny, self.Nz, use_gpu=self.use_gpu, dtype=self.dtype
+            self.Nx,
+            self.Ny,
+            self.Nz,
+            use_gpu=self.use_gpu,
+            dtype=self.dtype,
+            coordinates=self.grid.primal_coords,
         )
         self.H = Field(
-            self.Nx, self.Ny, self.Nz, use_gpu=self.use_gpu, dtype=self.dtype
+            self.Nx,
+            self.Ny,
+            self.Nz,
+            use_gpu=self.use_gpu,
+            dtype=self.dtype,
+            coordinates=self.grid.dual_coords,
         )
         self.J = Field(
-            self.Nx, self.Ny, self.Nz, use_gpu=self.use_gpu, dtype=self.dtype
+            self.Nx,
+            self.Ny,
+            self.Nz,
+            use_gpu=self.use_gpu,
+            dtype=self.dtype,
+            coordinates=self.grid.primal_coords,
         )
         # Impressed magnetic current density [V/m^2], allocated by magnetic sources
         self.M = None
         # Off-diagonal permittivity couplings (wakis.tensor_averaging)
         self.tensor_operator = None
 
-        # Matrices
+        # Curl operator
         if verbose:
             print("Assembling operator matrices...")
-        N = self.N
-        self.Px = diags([-1, 1], [0, 1], shape=(N, N), dtype=np.int8)
-        self.Py = diags([-1, 1], [0, self.Nx], shape=(N, N), dtype=np.int8)
-        self.Pz = diags([-1, 1], [0, self.Nx * self.Ny], shape=(N, N), dtype=np.int8)
-        if self.grid.boundary_at_domain_edge:
-            # The forward difference of the last sample of an x (y) line must
-            # not reach the first sample of the next line: beyond the last
-            # index the field is zero (periodic axes are rewired later)
-            flat = np.arange(N - 1)
-            last_x = flat % self.Nx == self.Nx - 1
-            self.Px = diags(
-                [-1, np.where(last_x, 0, 1)], [0, 1], shape=(N, N), dtype=np.int8
-            )
-            last_y = (flat[: N - self.Nx] // self.Nx) % self.Ny == self.Ny - 1
-            self.Py = diags(
-                [-1, np.where(last_y, 0, 1)], [0, self.Nx], shape=(N, N), dtype=np.int8
-            )
 
-        # original grid
-        self.Ds = _dia_view(self.L.toarray(), self.dtype)
-        self.iDa = _dia_view(self.iA.toarray(), self.dtype)
+        # Incidence matrices Px Py Pz
+        # Terminal nodes have no forward primal edge on their respective axis.
+        # Keep DIA storage for the precomputed CPML derivatives used each step.
+        rows = np.arange(self.N)
+        active_x = (rows % self.Nx != self.Nx - 1).astype(np.int8)
+        self.Px = diags(
+            [-active_x, active_x[:-1]],
+            [0, 1],
+            shape=(self.N, self.N),
+            dtype=np.int8,
+            format="dia",
+        )
 
-        # tilde grid
-        self.tDs = _dia_view(self.tL.toarray(), self.dtype)
-        self.itDa = _dia_view(self.itA.toarray(), self.dtype)
+        active_y = ((rows // self.Nx) % self.Ny != self.Ny - 1).astype(np.int8)
+        self.Py = diags(
+            [-active_y, active_y[: -self.Nx]],
+            [0, self.Nx],
+            shape=(self.N, self.N),
+            dtype=np.int8,
+            format="dia",
+        )
+
+        active_z = ((rows // (self.Nx * self.Ny)) % self.Nz != self.Nz - 1).astype(
+            np.int8
+        )
+        self.Pz = diags(
+            [-active_z, active_z[: (-self.Nx * self.Ny)]],
+            [0, (self.Nx * self.Ny)],
+            shape=(self.N, self.N),
+            dtype=np.int8,
+            format="dia",
+        )
 
         # Boundaries
         self.bc_low = ["Periodic"] * 3 if bc_low is None else bc_low
         self.bc_high = ["Periodic"] * 3 if bc_high is None else bc_high
         self.update_logger(["bc_low", "bc_high"])
+        self._global_pml = any(
+            str(x).lower() == "pml" for x in (*self.bc_low, *self.bc_high)
+        )
+        self._global_cpml = any(
+            str(x).lower() == "cpml" for x in (*self.bc_low, *self.bc_high)
+        )
         self.k_bloch = np.zeros(3) if k_bloch is None else np.asarray(k_bloch, float)
         if self.k_bloch.shape != (3,):
             raise ValueError("k_bloch must have three components (kx, ky, kz).")
 
-        # Curl matrix (deferred to _apply_bc_to_C when any axis is periodic/Bloch)
-        if self.use_mpi and (
-            self.bc_low[2].lower() in ("periodic", "bloch")
-            or self.bc_high[2].lower() in ("periodic", "bloch")
-        ):
-            raise NotImplementedError(
-                "Longitudinal periodic MPI requires cyclic ghost exchange."
-            )
-        if any(x.lower() in ("periodic", "bloch") for x in self.bc_low):
-            self.C = None
-        else:
-            from .boundaries import _assemble_curl
-
-            self.C = _assemble_curl(self.Px, self.Py, self.Pz)
-
+        # Boundaries to C
         if verbose:
             print("Applying boundary conditions...")
         self._apply_bc_to_C()
+
+        # Diagonal matrices for grid metrics
+        self.Ds = _dia_view(self.L.toarray(), self.dtype)
+        self.iDa = _dia_view(self.iA.toarray(), self.dtype)
+
+        self.tDs = _dia_view(self.tL.toarray(), self.dtype)
+        self.itDa = _dia_view(self.itA.toarray(), self.dtype)
 
         # Materials
         if verbose:
@@ -418,20 +461,30 @@ class SolverFIT3D(
 
         # Materials and dt stay real for complex (Bloch) fields
         real_dtype = np.finfo(self.dtype).dtype.type
-        # fmt: off
-        self.ieps = (
-            Field(self.Nx, self.Ny, self.Nz, use_ones=True, dtype=real_dtype)
-            * (1.0 / self.eps_bg)
+        self.ieps = Field(
+            self.Nx,
+            self.Ny,
+            self.Nz,
+            dtype=real_dtype,
+            coordinates=self.grid.primal_coords,
         )
-        self.imu = (
-            Field(self.Nx, self.Ny, self.Nz, use_ones=True, dtype=real_dtype)
-            * (1.0 / self.mu_bg)
+        self.ieps.array.fill(1.0 / self.eps_bg)
+        self.imu = Field(
+            self.Nx,
+            self.Ny,
+            self.Nz,
+            dtype=real_dtype,
+            coordinates=self.grid.dual_coords,
         )
-        self.sigma = (
-            Field(self.Nx, self.Ny, self.Nz, use_ones=True, dtype=real_dtype)
-            * self.sigma_bg
+        self.imu.array.fill(1.0 / self.mu_bg)
+        self.sigma = Field(
+            self.Nx,
+            self.Ny,
+            self.Nz,
+            dtype=real_dtype,
+            coordinates=self.grid.primal_coords,
         )
-        # fmt: on
+        self.sigma.array.fill(self.sigma_bg)
 
         if self.use_stl:
             self._apply_stl_materials()
@@ -465,6 +518,11 @@ class SolverFIT3D(
             self.update_logger(["n_pml"])
             if verbose > 1:
                 print(f"    * PML thickness: {self.n_pml} cells")
+        elif self._global_pml:
+            if self.source_type != "tfsf":
+                self.source_type = "tfsf"
+                self.update_logger(["source_type"])
+            self.n_pml = n_pml
 
         # Fill PML BCs
         if self.activate_cpml:
@@ -472,9 +530,7 @@ class SolverFIT3D(
                 print("Filling CPML parameters...")
             self.one_step = self._one_step_cpml
             if self.source_type != "tfsf":
-                self.source_type = (
-                    "tfsf"  # Force Total-Field/Scattered-Field injection for CPML
-                )
+                self.source_type = "tfsf"  # Forced for CPML
                 if verbose:
                     print(
                         "[!] CPML requires Total-Field/Scattered-Field injection, setting source_type='tfsf'"
@@ -491,6 +547,15 @@ class SolverFIT3D(
             )
             if verbose > 1:
                 print(f"    * CPML thickness: {self.n_pml} cells")
+        elif self._global_cpml:
+            if self.source_type != "tfsf":
+                self.source_type = "tfsf"
+                self.update_logger(["source_type"])
+            self.n_pml = n_pml
+
+        # TF/SF PEC constraints must precede material-dependent precomputation.
+        if self.source_type == "tfsf":
+            self._initialize_tfsf()
 
         # Timestep calculation
         if verbose:
@@ -502,15 +567,15 @@ class SolverFIT3D(
             self.dt = tete.magic_dt(self)
         elif dt is None:
             dz_all = (
-                np.diff(self.grid.Z_nodes)
-                if getattr(self.grid, "Z_nodes", None) is not None
-                else self.grid.dz
+                np.diff(self.grid.Z)
+                if getattr(self.grid, "Z", None) is not None
+                else self.dz
             )
             self.dt = cfln / (
                 c_light
                 * np.sqrt(
-                    1 / np.min(self.grid.dx) ** 2
-                    + 1 / np.min(self.grid.dy) ** 2
+                    1 / np.min(self.dx) ** 2
+                    + 1 / np.min(self.dy) ** 2
                     + 1 / np.min(dz_all) ** 2
                 )
             )
@@ -548,9 +613,6 @@ class SolverFIT3D(
             print(
                 f"    * Total number of timesteps for wakelength={wakelength} m: Nt={int(tmax / self.dt)}"
             )
-
-        if self.grid.boundary_at_domain_edge:
-            self._isolate_edge_ghosts()
 
         if use_conformal and self.scheme == "yee":  # stable conformal time step
             conformal.apply_conformal_timestep(self, dt_given=dt is not None)
@@ -599,15 +661,25 @@ class SolverFIT3D(
 
         if self.source_type.lower() == "tfsf":
             self.E_trans = Field(
-                self.Nx, self.Ny, self.Nz, dtype=self.dtype, use_gpu=self.use_gpu
+                self.Nx,
+                self.Ny,
+                self.Nz,
+                dtype=self.dtype,
+                use_gpu=self.use_gpu,
+                coordinates=self.grid.primal_coords,
             )
             self.H_trans = Field(
-                self.Nx, self.Ny, self.Nz, dtype=self.dtype, use_gpu=self.use_gpu
+                self.Nx,
+                self.Ny,
+                self.Nz,
+                dtype=self.dtype,
+                use_gpu=self.use_gpu,
+                coordinates=self.grid.dual_coords,
             )
             self.injection_done = True
-            self._initialize_tfsf()
         self.tdx = self.tL[:, 0, 0, "x"]
         self.tdy = self.tL[0, :, 0, "y"]
+        self.tdz = self.tL[0, 0, :, "z"]
 
         if self.scheme == "tete":
             self._setup_tete(dt_given=dt is not None)
@@ -676,14 +748,18 @@ class SolverFIT3D(
             if self.tensor_operator is not None:  # no couplings to ADE edges
                 self.tensor_operator.install(self)
 
-        if verbose:
-            print(f"Total solver initialization time: {time.time() - t0} s")
-
         if self.scheme == "tete":
             tete.check_supported_late(self)
             if self.activate_abc:  # pragma: no cover - rejected earlier
                 raise NotImplementedError("scheme='tete' does not support ABC.")
             self.one_step = self._one_step_tete
+
+        if any(bc.lower() == "periodic" for bc in self.bc_low):
+            self._one_step_periodic = self.one_step
+            self.one_step = self._one_step_with_periodic
+
+        if verbose:
+            print(f"Total solver initialization time: {time.time() - t0} s")
 
         self.solverInitializationTime = time.time() - t0
         self.update_logger(["solverInitializationTime"])
@@ -703,32 +779,6 @@ class SolverFIT3D(
         self._fused_step = FusedStep(self)
         self.one_step = self._fused_step
         self.fused = True
-
-    def _match_grid_to_periodic_axes(self, bc_low, bc_high):
-        """
-        Drop the domain-edge ghost cell of periodic (and Bloch) axes.
-
-        The period of such an axis is the domain length, so it needs one
-        sample per cell and no boundary node at max. The grid is trimmed in
-        place (see `GridFIT3D.remove_edge_ghost`); reusing it with a
-        non-periodic face on that axis is rejected.
-        """
-        bc_low = ["periodic"] * 3 if bc_low is None else bc_low
-        bc_high = ["periodic"] * 3 if bc_high is None else bc_high
-        for axis in range(3):
-            periodic = str(bc_low[axis]).lower() in ("periodic", "bloch") or str(
-                bc_high[axis]
-            ).lower() in ("periodic", "bloch")
-            if periodic:
-                self.grid.remove_edge_ghost(axis)
-            elif not self.grid.edge_ghosts[axis] and not (
-                axis == 2 and self.grid.use_mpi
-            ):
-                raise ValueError(
-                    f"The {'xyz'[axis]} axis of this grid was trimmed for a "
-                    "periodic solver; create a new GridFIT3D for non-periodic "
-                    f"{'xyz'[axis]} boundaries."
-                )
 
     def _move_CPML_to_mkl(self):
         self.dxy = mkl_sparse_mat(self.dxy)
@@ -800,6 +850,7 @@ class SolverFIT3D(
             self.pml_c_E_x_high = cp.asarray(self.pml_c_E_x_high)
             self.pml_c_H_x_high = cp.asarray(self.pml_c_H_x_high)
             self.idx_x_high = cp.asarray(self.idx_x_high)
+            self.idx_H_x_high = cp.asarray(self.idx_H_x_high)
         if self.bc_high[1].lower() == "cpml":
             self.psiHa_x_high = cp.asarray(self.psiHa_x_high)
             self.psiHb_z_high = cp.asarray(self.psiHb_z_high)
@@ -810,6 +861,7 @@ class SolverFIT3D(
             self.pml_c_E_y_high = cp.asarray(self.pml_c_E_y_high)
             self.pml_c_H_y_high = cp.asarray(self.pml_c_H_y_high)
             self.idx_y_high = cp.asarray(self.idx_y_high)
+            self.idx_H_y_high = cp.asarray(self.idx_H_y_high)
         if self.bc_high[2].lower() == "cpml":
             self.psiHa_y_high = cp.asarray(self.psiHa_y_high)
             self.psiHb_x_high = cp.asarray(self.psiHb_x_high)
@@ -820,6 +872,7 @@ class SolverFIT3D(
             self.pml_c_E_z_high = cp.asarray(self.pml_c_E_z_high)
             self.pml_c_H_z_high = cp.asarray(self.pml_c_H_z_high)
             self.idx_z_high = cp.asarray(self.idx_z_high)
+            self.idx_H_z_high = cp.asarray(self.idx_H_z_high)
 
     def _move_tfsf_to_mkl(self):
         self.tf_dxz = mkl_sparse_mat(self.tf_dxz)
@@ -855,39 +908,15 @@ class SolverFIT3D(
             print(f'Re-computing tensor "{tensor}"...')
 
         if tensor == "ieps":
-            self.iDeps = diags(
-                self.ieps.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=self.dtype,
-            )
+            self.iDeps = _dia_view(self.ieps.toarray(), self.dtype)
         elif tensor == "imu":
-            self.iDmu = diags(
-                self.imu.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=self.dtype,
-            )
+            self.iDmu = _dia_view(self.imu.toarray(), self.dtype)
         elif tensor == "sigma":
-            self.Dsigma = diags(
-                self.sigma.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=self.dtype,
-            )
+            self.Dsigma = _dia_view(self.sigma.toarray(), self.dtype)
         elif tensor == "all":
-            self.iDeps = diags(
-                self.ieps.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=self.dtype,
-            )
-            self.iDmu = diags(
-                self.imu.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=self.dtype,
-            )
-            self.Dsigma = diags(
-                self.sigma.toarray(),
-                shape=(3 * self.N, 3 * self.N),
-                dtype=self.dtype,
-            )
+            self.iDeps = _dia_view(self.ieps.toarray(), self.dtype)
+            self.iDmu = _dia_view(self.imu.toarray(), self.dtype)
+            self.Dsigma = _dia_view(self.sigma.toarray(), self.dtype)
 
         if self.verbose:
             print("Re-Pre-computing ...")
@@ -926,99 +955,46 @@ class SolverFIT3D(
         self.step_0 = False
 
     def _apply_stl_materials(self):
-        """
-        Mask STL solids in the grid and assign user-defined materials.
+        """Assign material coefficients from primal and dual staggered masks.
 
-        Iterates over STL solids imported in the grid and updates ``ieps``,
-        ``imu`` and ``sigma`` according to the material provided for each
-        solid. Materials may be referenced by a library key (string) or given
-        as explicit tuples (eps_r, mu_r[, sigma]). Inverse permittivity and
-        inverse permeability values are stored in the corresponding Fields.
+        Solid order determines overlap precedence: later solids overwrite
+        earlier ones. Unoccupied and inactive terminal entries retain the
+        background coefficients. Primal masks locate ieps/sigma; dual masks
+        locate imu. TF/SF-specific PEC constraints are applied separately during
+        boundary initialization.
 
-        Notes
-        -----
-        - STL material values must be relative (eps_r, mu_r).
-        - Supply conductivity explicitly to enable conductive behaviour.
+        Raises
+        ------
+        ValueError
+            If a solid lacks a packed primal or dual mask (for example, an old grid
+            restored from a scalar-mask HDF5 file).
         """
-        grid = self.grid.grid
         self.stl_solids = self.grid.stl_solids
         self.stl_materials = self.grid.stl_materials
         self.stl_colors = self.grid.stl_colors
 
-        for key in self.stl_solids.keys():
-            # Retrieve mask and materials from grid
-            mask = np.reshape(grid[key], (self.Nx, self.Ny, self.Nz))
+        for key in self.stl_solids:
+            if key not in self.grid.primal_masks or key not in self.grid.dual_masks:
+                raise ValueError(
+                    f"Solid '{key}' has no material mask. "
+                    "Recreate the grid using legacy or voxelize_rectilinear."
+                )
+            mask = self.grid.primal_masks[key].array
             eps = self.stl_materials[key][0] * eps_0
             mu = self.stl_materials[key][1] * mu_0
             sigma = self.stl_materials[key][2]
-
-            # Boolean mask: any cell with non-zero subpixel fraction
-            occupied = mask.astype(bool)
-
-            # # Subpixel smoothing: arithmetic mean of ε and μ over the cell volume
-            # # ε_eff = f·ε + (1-f)·ε_bg  →  ieps = 1/ε_eff)
-            # TODO smooth to background / overlapping masks
-            if np.isinf(eps):
-                # Avoid 0 * inf outside PEC cells, which would make the
-                # inverse-permittivity tensor and all fields NaN.
-                eps_eff = np.where(occupied, eps, eps_0)
-            else:
-                eps_eff = mask * eps + (1.0 - mask) * eps_0
-            mu_eff = mask * mu + (1.0 - mask) * mu_0
-
-            # Conductivity of bulk material
             if sigma > 0.0:
-                if self.use_sibc:  # bulk material is PEC
-                    eps_eff = np.inf
-                    sigma = 0.0
-                else:
-                    if sigma > 10 * eps / eps_0:
-                        print(
-                            f"[!] Warning: High conductivity sigma={sigma} S/m "
-                            f"for solid '{key}' with low permittivity epsilon_r={eps / eps_0} "
-                            f"will considerably reduce the maximal stable timestep.\n"
-                            f"Consider enabling SIBC approximation `use_sibc=True`"
-                        )
+                if self.verbose and sigma > 10 * eps / eps_0:
+                    print(
+                        f"[!] High conductivity in solid '{key}' may reduce the "
+                        "simulation timestep."
+                    )
                 self.use_conductivity = True
 
-            # Update sigma tensor: arithmetic mean (σ_bg = 0)
-            sigma_eff = mask * sigma
-            self.sigma += self.sigma * (-1.0 * occupied)
-            self.sigma += occupied * sigma_eff
-
-            # Update ieps and imu tensors with subpixel-smoothed values
-            self.ieps += self.ieps * (-1.0 * occupied)
-            self.imu += self.imu * (-1.0 * occupied)
-            self.ieps += occupied * (1.0 / eps_eff)
-            self.imu += occupied * (1.0 / mu_eff)
-
-            # Apply SIBC if enabled
-            if self.stl_materials[key][2] > 0.0 and self.use_sibc:
-                self._apply_SIBC(key)
-
-    def _apply_SIBC(self, key):
-        eps = self.stl_materials[key][0] * eps_0
-        mu = self.stl_materials[key][1] * mu_0
-        sigma = self.stl_materials[key][2]
-
-        # Mark surface cells for SIBC if conductivity is high
-        if self.verbose > 1:
-            print(f'    * Applying SIBC for solid "{key}" with sigma={sigma} S/m')
-
-        # Retrieve surface mask
-        surface_mask = self.grid._mark_cells_in_surface(key)
-        mask = np.reshape(surface_mask, (self.Nx, self.Ny, self.Nz)).astype(int)
-
-        # Calculate effective surface impedance and update tensors at the surface
-        Z_s = np.sqrt(np.pi * self.fmax * mu / sigma)
-        sigma_eff = 1 / Z_s  # SIBC surface conductivity [S]
-        eps_eff = (1 / Z_s - 1) * eps_0 + eps
-
-        # Update tensors
-        self.sigma += self.sigma * (-1.0 * mask)
-        self.sigma += mask * sigma_eff
-        self.ieps += self.ieps * (-1.0 * mask)
-        self.ieps += mask * 1.0 / eps_eff
+            # Direct assignment avoids inf*0 for PEC and preserves background values
+            self.imu.array[self.grid.dual_masks[key].array] = 1.0 / mu
+            self.ieps.array[mask] = 1.0 / eps
+            self.sigma.array[mask] = sigma
 
     def _setup_tete(self, dt_given):
         """
@@ -1195,6 +1171,43 @@ class SolverFIT3D(
                 else:
                     fn()
 
+    def _one_step_with_periodic(self):
+        """Advance independent periodic samples, then fill boundary copies."""
+        self._one_step_periodic()
+        ex = self.E.to_matrix("x")
+        ey = self.E.to_matrix("y")
+        ez = self.E.to_matrix("z")
+        hx = self.H.to_matrix("x")
+        hy = self.H.to_matrix("y")
+        hz = self.H.to_matrix("z")
+
+        if self.bc_low[0].lower() == "periodic":
+            phase = self.bloch_phase[0]
+            ex[-1, :, :] = 0
+            ey[-1, :, :] = phase * ey[0, :, :]
+            ez[-1, :, :] = phase * ez[0, :, :]
+            hx[-1, :, :] = phase * hx[0, :, :]
+            hy[-1, :, :] = 0
+            hz[-1, :, :] = 0
+
+        if self.bc_low[1].lower() == "periodic":
+            phase = self.bloch_phase[1]
+            ex[:, -1, :] = phase * ex[:, 0, :]
+            ey[:, -1, :] = 0
+            ez[:, -1, :] = phase * ez[:, 0, :]
+            hx[:, -1, :] = 0
+            hy[:, -1, :] = phase * hy[:, 0, :]
+            hz[:, -1, :] = 0
+
+        if self.bc_low[2].lower() == "periodic":
+            phase = self.bloch_phase[2]
+            ex[:, :, -1] = phase * ex[:, :, 0]
+            ey[:, :, -1] = phase * ey[:, :, 0]
+            ez[:, :, -1] = 0
+            hx[:, :, -1] = 0
+            hy[:, :, -1] = 0
+            hz[:, :, -1] = phase * hz[:, :, 0]
+
     def _one_step(self):
         if self.step_0:
             self._set_ghosts_to_0()
@@ -1296,29 +1309,29 @@ class SolverFIT3D(
         if self.bc_high[0].lower() == "cpml":
             self.psiHa_z_high = (
                 self.pml_b_H_x_high * self.psiHa_z_high
-                + self.pml_c_H_x_high * dzxEy[self.idx_x_high]
+                + self.pml_c_H_x_high * dzxEy[self.idx_H_x_high]
             )
             self.psiHb_y_high = (
                 self.pml_b_H_x_high * self.psiHb_y_high
-                + self.pml_c_H_x_high * dyxEz[self.idx_x_high]
+                + self.pml_c_H_x_high * dyxEz[self.idx_H_x_high]
             )
         if self.bc_high[1].lower() == "cpml":
             self.psiHa_x_high = (
                 self.pml_b_H_y_high * self.psiHa_x_high
-                + self.pml_c_H_y_high * dxyEz[self.idx_y_high]
+                + self.pml_c_H_y_high * dxyEz[self.idx_H_y_high]
             )
             self.psiHb_z_high = (
                 self.pml_b_H_y_high * self.psiHb_z_high
-                + self.pml_c_H_y_high * dzyEx[self.idx_y_high]
+                + self.pml_c_H_y_high * dzyEx[self.idx_H_y_high]
             )
         if self.bc_high[2].lower() == "cpml":
             self.psiHa_y_high = (
                 self.pml_b_H_z_high * self.psiHa_y_high
-                + self.pml_c_H_z_high * dyzEx[self.idx_z_high]
+                + self.pml_c_H_z_high * dyzEx[self.idx_H_z_high]
             )
             self.psiHb_x_high = (
                 self.pml_b_H_z_high * self.psiHb_x_high
-                + self.pml_c_H_z_high * dxzEy[self.idx_z_high]
+                + self.pml_c_H_z_high * dxzEy[self.idx_H_z_high]
             )
 
         # Update the magnetic field components using the curl of E
@@ -1351,25 +1364,25 @@ class SolverFIT3D(
                 self.dt * self.imu.field_y[self.idx_z_low] * self.psiHa_y_low
             )
         if self.bc_high[0].lower() == "cpml":
-            self.H.field_y[self.idx_x_high] -= (
-                self.dt * self.imu.field_y[self.idx_x_high] * -self.psiHb_y_high
+            self.H.field_y[self.idx_H_x_high] -= (
+                self.dt * self.imu.field_y[self.idx_H_x_high] * -self.psiHb_y_high
             )
-            self.H.field_z[self.idx_x_high] -= (
-                self.dt * self.imu.field_z[self.idx_x_high] * self.psiHa_z_high
+            self.H.field_z[self.idx_H_x_high] -= (
+                self.dt * self.imu.field_z[self.idx_H_x_high] * self.psiHa_z_high
             )
         if self.bc_high[1].lower() == "cpml":
-            self.H.field_x[self.idx_y_high] -= (
-                self.dt * self.imu.field_x[self.idx_y_high] * self.psiHa_x_high
+            self.H.field_x[self.idx_H_y_high] -= (
+                self.dt * self.imu.field_x[self.idx_H_y_high] * self.psiHa_x_high
             )
-            self.H.field_z[self.idx_y_high] -= (
-                self.dt * self.imu.field_z[self.idx_y_high] * -self.psiHb_z_high
+            self.H.field_z[self.idx_H_y_high] -= (
+                self.dt * self.imu.field_z[self.idx_H_y_high] * -self.psiHb_z_high
             )
         if self.bc_high[2].lower() == "cpml":
-            self.H.field_x[self.idx_z_high] -= (
-                self.dt * self.imu.field_x[self.idx_z_high] * -self.psiHb_x_high
+            self.H.field_x[self.idx_H_z_high] -= (
+                self.dt * self.imu.field_x[self.idx_H_z_high] * -self.psiHb_x_high
             )
-            self.H.field_y[self.idx_z_high] -= (
-                self.dt * self.imu.field_y[self.idx_z_high] * self.psiHa_y_high
+            self.H.field_y[self.idx_H_z_high] -= (
+                self.dt * self.imu.field_y[self.idx_H_z_high] * self.psiHa_y_high
             )
 
         self._add_magnetic_current()
@@ -1386,7 +1399,7 @@ class SolverFIT3D(
             self.J_old = Jtemp
 
         # Exchange J on every rank, as `_mpi_one_step` does: interior ranks
-        # without CPML faces step with it, and the collective calls must match
+        # without CPML faces step with it, and the exchanges must match.
         if self.use_mpi:
             self._mpi_communicate(self.J)
 
@@ -1641,29 +1654,29 @@ class SolverFIT3D(
         if self.bc_high[0].lower() == "cpml":
             self.psiHa_z_high = (
                 self.pml_b_H_x_high * self.psiHa_z_high
-                + self.pml_c_H_x_high * dzxEy[self.idx_x_high]
+                + self.pml_c_H_x_high * dzxEy[self.idx_H_x_high]
             )
             self.psiHb_y_high = (
                 self.pml_b_H_x_high * self.psiHb_y_high
-                + self.pml_c_H_x_high * dyxEz[self.idx_x_high]
+                + self.pml_c_H_x_high * dyxEz[self.idx_H_x_high]
             )
         if self.bc_high[1].lower() == "cpml":
             self.psiHa_x_high = (
                 self.pml_b_H_y_high * self.psiHa_x_high
-                + self.pml_c_H_y_high * dxyEz[self.idx_y_high]
+                + self.pml_c_H_y_high * dxyEz[self.idx_H_y_high]
             )
             self.psiHb_z_high = (
                 self.pml_b_H_y_high * self.psiHb_z_high
-                + self.pml_c_H_y_high * dzyEx[self.idx_y_high]
+                + self.pml_c_H_y_high * dzyEx[self.idx_H_y_high]
             )
         if self.bc_high[2].lower() == "cpml":
             self.psiHa_y_high = (
                 self.pml_b_H_z_high * self.psiHa_y_high
-                + self.pml_c_H_z_high * dyzEx[self.idx_z_high]
+                + self.pml_c_H_z_high * dyzEx[self.idx_H_z_high]
             )
             self.psiHb_x_high = (
                 self.pml_b_H_z_high * self.psiHb_x_high
-                + self.pml_c_H_z_high * dxzEy[self.idx_z_high]
+                + self.pml_c_H_z_high * dxzEy[self.idx_H_z_high]
             )
 
         # Update the magnetic field components using the curl of E
@@ -1696,25 +1709,25 @@ class SolverFIT3D(
                 self.dt * self.imu.field_y[self.idx_z_low] * self.psiHa_y_low
             )
         if self.bc_high[0].lower() == "cpml":
-            self.H.field_y[self.idx_x_high] -= (
-                self.dt * self.imu.field_y[self.idx_x_high] * -self.psiHb_y_high
+            self.H.field_y[self.idx_H_x_high] -= (
+                self.dt * self.imu.field_y[self.idx_H_x_high] * -self.psiHb_y_high
             )
-            self.H.field_z[self.idx_x_high] -= (
-                self.dt * self.imu.field_z[self.idx_x_high] * self.psiHa_z_high
+            self.H.field_z[self.idx_H_x_high] -= (
+                self.dt * self.imu.field_z[self.idx_H_x_high] * self.psiHa_z_high
             )
         if self.bc_high[1].lower() == "cpml":
-            self.H.field_x[self.idx_y_high] -= (
-                self.dt * self.imu.field_x[self.idx_y_high] * self.psiHa_x_high
+            self.H.field_x[self.idx_H_y_high] -= (
+                self.dt * self.imu.field_x[self.idx_H_y_high] * self.psiHa_x_high
             )
-            self.H.field_z[self.idx_y_high] -= (
-                self.dt * self.imu.field_z[self.idx_y_high] * -self.psiHb_z_high
+            self.H.field_z[self.idx_H_y_high] -= (
+                self.dt * self.imu.field_z[self.idx_H_y_high] * -self.psiHb_z_high
             )
         if self.bc_high[2].lower() == "cpml":
-            self.H.field_x[self.idx_z_high] -= (
-                self.dt * self.imu.field_x[self.idx_z_high] * -self.psiHb_x_high
+            self.H.field_x[self.idx_H_z_high] -= (
+                self.dt * self.imu.field_x[self.idx_H_z_high] * -self.psiHb_x_high
             )
-            self.H.field_y[self.idx_z_high] -= (
-                self.dt * self.imu.field_y[self.idx_z_high] * self.psiHa_y_high
+            self.H.field_y[self.idx_H_z_high] -= (
+                self.dt * self.imu.field_y[self.idx_H_z_high] * self.psiHa_y_high
             )
 
         self._add_magnetic_current()
@@ -1731,7 +1744,7 @@ class SolverFIT3D(
             self.J_old = Jtemp
 
         # Exchange J on every rank, as `_mpi_one_step` does: interior ranks
-        # without CPML faces step with it, and the collective calls must match
+        # without CPML faces step with it, and the exchanges must match.
         if self.use_mpi:
             self._mpi_communicate(self.J)
 
@@ -2326,7 +2339,7 @@ class SolverFIT3D(
         if y is None:
             y = slice(0, self.Ny)
         if z is None:
-            z = slice(0, self.grid.NZ_samples)
+            z = slice(0, self.NZ)
 
         if type(field) is str:
             if len(field) == 2:  # support for e.g. field='Ex'
@@ -2364,7 +2377,7 @@ class SolverFIT3D(
                 shape = (x.stop - x.start,)
             else:  # both type slice -> 3d array
                 shape = (x.stop - x.start, y.stop - y.start)
-            _field = np.zeros((*shape, self.grid.NZ_samples))
+            _field = np.zeros((*shape, self.NZ))
             for r in range(self.size):
                 z_global, z_local = self._mpi_rank_z_slices(r)
                 _field[..., z_global] = np.reshape(buffer[r], (*shape, -1))[
@@ -2378,15 +2391,12 @@ class SolverFIT3D(
         """
         Global and local z slices of the samples owned by rank `r`.
 
-        Every rank owns NZ / size cells; ranks > 0 start with one MPI ghost
-        layer, ranks < size - 1 end with one. The last rank also owns the
-        boundary node at ZMAX (domain-edge ghost cell), so the gathered arrays
-        have `grid.NZ_samples` samples along z, like the serial arrays.
+        Every rank owns NZ / size nodes; ranks > 0 start with one MPI ghost
+        layer, ranks < size - 1 end with one.
         """
         nz = self.NZ // self.size
-        n_own = nz + (self.grid.NZ_samples - self.NZ if r == self.size - 1 else 0)
         lo = self.grid.n_ghosts if r > 0 else 0
-        return np.s_[r * nz : r * nz + n_own], np.s_[lo : lo + n_own]
+        return np.s_[r * nz : (r + 1) * nz], np.s_[lo : lo + nz]
 
     def mpi_gather_asField(self, field):
         """
@@ -2408,7 +2418,15 @@ class SolverFIT3D(
             ranks.
         """
 
-        _field = Field(self.Nx, self.Ny, self.grid.NZ_samples)
+        source = getattr(self, field) if isinstance(field, str) else field
+        coordinates = None
+        if source.coordinates is not None:
+            coordinates = {}
+            global_midpoints = (self.Z[:-1] + self.Z[1:]) / 2
+            for component, axes in source.coordinates.items():
+                z_axis = self.Z if len(axes[2]) == self.Nz else global_midpoints
+                coordinates[component] = (axes[0], axes[1], z_axis)
+        _field = Field(self.Nx, self.Ny, self.NZ, coordinates=coordinates)
 
         for d in ["x", "y", "z"]:
             if type(field) is str:
@@ -2490,7 +2508,6 @@ class SolverFIT3D(
 
     def _attrcleanup(self):
         # Fields
-        del self.L, self.tL, self.iA, self.itA
         if hasattr(self, "BC"):
             del self.BC
             del self.Dbc
@@ -2580,13 +2597,13 @@ class SolverFIT3D(
             state = self.comm.bcast(state, root=0)
             for d in [0, 1, 2]:  # x,y,z
                 self.E[:, :, :, d] = state["E"].reshape(
-                    (self.Nx, self.Ny, self.grid.NZ_samples, 3), order="F"
+                    (self.Nx, self.Ny, self.NZ, 3), order="F"
                 )[:, :, zz, d]
                 self.H[:, :, :, d] = state["H"].reshape(
-                    (self.Nx, self.Ny, self.grid.NZ_samples, 3), order="F"
+                    (self.Nx, self.Ny, self.NZ, 3), order="F"
                 )[:, :, zz, d]
                 self.J[:, :, :, d] = state["J"].reshape(
-                    (self.Nx, self.Ny, self.grid.NZ_samples, 3), order="F"
+                    (self.Nx, self.Ny, self.NZ, 3), order="F"
                 )[:, :, zz, d]
 
         else:  # CPU/GPU loadstate

@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "wakis": {
+      "type": "stdio",
+      "command": "wakis-mcp",
+      "args": [
+        "--workspace",
+        "wakis-mcp-workspace",
+        "--config",
+        "wakis-mcp.config.json"
+      ]
+    }
+  }
+}

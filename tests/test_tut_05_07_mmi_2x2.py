@@ -431,8 +431,8 @@ def test_mmi_2x2_setup_schematic_and_nonuniform_mesh_upgrade():
     stats_nu = mod.measure_grid_resolution(
         circuit_nu.grid, n_pml=10, l_mmi=mod.L_MMI, min_feature=mod.GAP_MMI, w_mmi=mod.W_MMI
     )
-    assert (circuit_nu.grid.Nx, circuit_nu.grid.Ny, circuit_nu.grid.Nz) == (425, 171, 1)
-    assert stats_nu["n_cells"] == 72675
+    assert (len(circuit_nu.grid.dx), len(circuit_nu.grid.dy), len(circuit_nu.grid.dz)) == (424, 170, 1)
+    assert stats_nu["n_cells"] == 72080
     assert stats_nu["cells_across_feature"] == pytest.approx(8.0, abs=1e-3)
     assert stats_nu["sidewall_err_nm"] == pytest.approx(0.0, abs=1e-3)
     assert stats_nu["dx_min_nm"] == pytest.approx(25.0, abs=1e-2)
@@ -486,7 +486,6 @@ def test_mmi_2x2_setup_schematic_and_nonuniform_mesh_upgrade():
     from wakis.gridFIT3D import GridFIT3D
 
     grid_mut = GridFIT3D(x=axes_mut[0], y=axes_mut[1], z=axes_mut[2], verbose=0)
-    grid_mut.remove_edge_ghost(2)
     stats_mut = mod.measure_grid_resolution(
         grid_mut, n_pml=10, l_mmi=mod.L_MMI, min_feature=mod.GAP_MMI
     )

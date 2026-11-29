@@ -829,8 +829,7 @@ class SubcellMixin:
                 axis_w = int(nz[0])
 
         n_xyz = (self.Nx, self.Ny, self.Nz)
-        ghosts = getattr(self.grid, "edge_ghosts", [0, 0, 0])
-        dom_hi = tuple(float(nodes[d][n_xyz[d] - ghosts[d]]) for d in range(3))
+        dom_hi = tuple(float(nodes[d][-1]) for d in range(3))
 
         if mesh_obj is not None:
             from .conformal import _triangles
@@ -914,14 +913,13 @@ class SubcellMixin:
         """
         nodes = (self.grid.x, self.grid.y, self.grid.z)
         n_xyz = (self.Nx, self.Ny, self.Nz)
-        ghosts = getattr(self.grid, "edge_ghosts", [0, 0, 0])
         n_a = n_xyz[comp_axis]
         n_b = n_xyz[other_axis]
         coords_a = nodes[comp_axis]
         coords_b = nodes[other_axis]
 
-        # Valid primary edges along comp_axis (exclude ghost edge beyond domain on non-periodic axes)
-        max_ia = n_a - ghosts[comp_axis]
+        # Valid primary edges along comp_axis (exclude zero-extent terminal node n_a - 1)
+        max_ia = n_a - 1
         ia_all = np.arange(max_ia)
         a_lo = coords_a[ia_all]
         a_hi = coords_a[ia_all + 1]
@@ -933,7 +931,7 @@ class SubcellMixin:
         ib_all = np.arange(max_ib)
         db_min = float(np.min(np.diff(coords_b)))
         tol_b = 1e-6 * db_min
-        b_dom_hi = float(coords_b[n_b - ghosts[other_axis]])
+        b_dom_hi = float(coords_b[-1])
         full_b = (b_min <= coords_b[0] + tol_b) and (b_max >= b_dom_hi - tol_b)
         if full_b:
             frac_b = np.ones(max_ib, dtype=float)
@@ -1458,7 +1456,7 @@ class SubcellMixin:
             # 4 circulating H faces around wire segment:
             # H_u at (iu, iv, kw) and (iu, iv - 1, kw) have width dv along v_ax
             for jv, dv_loc in ((iv, dv_plus), (iv - 1, dv_minus)):
-                if 0 <= jv < n_xyz[v_ax]:
+                if 0 <= jv < n_xyz[v_ax] - 1:
                     h_ijk = list(ijk)
                     h_ijk[v_ax] = jv
                     h_flat = int(np.ravel_multi_index(h_ijk, n_xyz, order="F") + u_ax * self.N)
@@ -1467,7 +1465,7 @@ class SubcellMixin:
 
             # H_v at (iu, iv, kw) and (iu - 1, iv, kw) have width du along u_ax
             for ju, du_loc in ((iu, du_plus), (iu - 1, du_minus)):
-                if 0 <= ju < n_xyz[u_ax]:
+                if 0 <= ju < n_xyz[u_ax] - 1:
                     h_ijk = list(ijk)
                     h_ijk[u_ax] = ju
                     h_flat = int(np.ravel_multi_index(h_ijk, n_xyz, order="F") + v_ax * self.N)
@@ -1480,9 +1478,9 @@ class SubcellMixin:
         if use_corr:
             for (nx, ny, nz), deg in node_degrees.items():
                 n_ijk = (nx, ny, nz)
-                dx_loc = float(nodes[0][min(nx, n_xyz[0] - 1) + 1] - nodes[0][min(nx, n_xyz[0] - 1)])
-                dy_loc = float(nodes[1][min(ny, n_xyz[1] - 1) + 1] - nodes[1][min(ny, n_xyz[1] - 1)])
-                dz_loc = float(nodes[2][min(nz, n_xyz[2] - 1) + 1] - nodes[2][min(nz, n_xyz[2] - 1)])
+                dx_loc = float(nodes[0][min(nx, n_xyz[0] - 2) + 1] - nodes[0][min(nx, n_xyz[0] - 2)])
+                dy_loc = float(nodes[1][min(ny, n_xyz[1] - 2) + 1] - nodes[1][min(ny, n_xyz[1] - 2)])
+                dz_loc = float(nodes[2][min(nz, n_xyz[2] - 2) + 1] - nodes[2][min(nz, n_xyz[2] - 2)])
                 d_loc = (dx_loc, dy_loc, dz_loc)
 
                 # Incident primary E edges at node (nx, ny, nz): along each axis c,
@@ -1509,7 +1507,7 @@ class SubcellMixin:
                             for f_off in (0, -1):
                                 f_ijk = list(e_ijk)
                                 f_ijk[o_ax] += f_off
-                                if 0 <= f_ijk[o_ax] < n_xyz[o_ax]:
+                                if 0 <= f_ijk[o_ax] < n_xyz[o_ax] - 1:
                                     f_flat = int(
                                         np.ravel_multi_index(f_ijk, n_xyz, order="F") + f_ax * self.N
                                     )

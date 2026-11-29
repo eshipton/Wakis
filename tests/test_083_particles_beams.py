@@ -94,9 +94,9 @@ def _make_box_solver(
 def test_emitter_plane_validation_bounds_and_cpml(monkeypatch):
     """Verify BeamInjector._bind rejects out-of-domain, PML, and disk-overlapping solid emitters and records emitter_kind."""
     _, solver_pec = _make_box_solver(
-        nx=6,
-        ny=6,
-        nz=10,
+        nx=6 + 1,
+        ny=6 + 1,
+        nz=10 + 1,
         lz=0.10,
         bc_low=("pec", "pec", "pec"),
         bc_high=("pec", "pec", "pec"),
@@ -552,6 +552,37 @@ def test_injector_half_open_ownership_partition():
             f"Expected exactly 1 owning rank for z0={z0}, got {owners}"
         )
 
+    # Verify MPI rank 0 high-ghost bound (_z_ghost_hi = Z[nz_own + 1] > _z_own_max)
+    # and graded-mesh high-ghost logical mapping (dz_hi_ghost = Z[nz_own + 1] - Z[nz_own]):
+    s_u = np.linspace(0.0, 1.0, 8)
+    z_glob = 0.12 * (0.75 * s_u + 0.25 * s_u * s_u)
+    _, solver_r0 = _make_box_solver(nx=4, ny=4, nz=5, lz=float(z_glob[4]))
+    solver_r0.use_mpi = True
+    solver_r0.rank = 0
+    solver_r0.size = 2
+    solver_r0.NZ = 8
+    solver_r0.comm = None
+    solver_r0.grid.use_mpi = True
+    solver_r0.grid.rank = 0
+    solver_r0.grid.size = 2
+    solver_r0.grid.NZ = 8
+    solver_r0.grid.Z = z_glob
+    solver_r0.grid.z = z_glob[:5].copy()
+    solver_r0.grid.dz = np.diff(solver_r0.grid.z)
+    solver_r0.grid.z_own_min = float(z_glob[0])
+    solver_r0.grid.z_own_max = float(z_glob[4])
+    ps_r0 = ParticleSolver(solver_r0, sp)
+    assert ps_r0._z_own_max == float(z_glob[4])
+    assert ps_r0._z_ghost_hi == float(z_glob[5])
+    assert ps_r0._z_ghost_hi > ps_r0._z_own_max
+    z_mig = 0.5 * float(z_glob[4] + z_glob[5])
+    zeta_mig = float(ps_r0.grid_map.to_logical_1d(np.array([z_mig]), 2)[0])
+    assert np.isclose(zeta_mig, 4.5, rtol=0.0, atol=1e-14)
+    # Mutation check: omitting dz_hi_ghost extrapolates with dz[3] != Z[5] - Z[4] on a graded mesh
+    ps_r0.grid_map._dz_hi_ghost = None
+    zeta_mut = float(ps_r0.grid_map.to_logical_1d(np.array([z_mig]), 2)[0])
+    assert abs(zeta_mut - 4.5) > 1e-3
+
 
 @pytestmark_serial
 def test_injector_rebuilt_at_step_k_matches_continuous_and_mutation(monkeypatch):
@@ -752,15 +783,17 @@ def test_injector_rebuilt_at_step_k_matches_continuous_and_mutation(monkeypatch)
 
 
 def _run_two_injector_case(use_mpi: bool, zero_fields: bool = True):
-    """Run a 2-injector setup with one z0 on the 2-rank slab boundary (z=0) and one in slab 0."""
-    # Use exact binary64 cell size dz = 0.0625 / 8 = 1/128 m so logical coordinates match bit-for-bit.
+    """Run a 2-injector setup with one z0 on the 2-rank slab boundary and one in slab 0."""
+    # Use exact binary64 cell size dx = dy = dz = 1/128 m (8 x 8 x 7 cells = 9 x 9 x 8 nodes)
+    # so logical coordinates match bit-for-bit across 2 MPI ranks (4 nodes / rank).
+    lz_mpi = 7.0 / 128.0
     _, solver = _make_box_solver(
-        nx=8,
-        ny=8,
+        nx=8 + 1,
+        ny=8 + 1,
         nz=8,
         lx=0.0625,
         ly=0.0625,
-        lz=0.0625,
+        lz=lz_mpi,
         bc_low=("pec", "pec", "pec"),
         bc_high=("pec", "pec", "pec"),
         use_mpi=use_mpi,
@@ -768,10 +801,16 @@ def _run_two_injector_case(use_mpi: bool, zero_fields: bool = True):
     # Remove logger to verify _bind resolves global z BCs from solver, never from solver.logger
     solver.logger = None
     sp = Species("e-", charge=-e_charge, mass=m_e)
-    # inj_a lies on the lower PEC wall z0 = -0.03125; inj_b lies on the slab boundary z0 = 0.0
+    z_wall_lo = -0.5 * lz_mpi
+    z_slab = (
+        float(solver.grid.Z[4])
+        if getattr(solver.grid, "Z", None) is not None
+        else float(solver.grid.z[4])
+    )
+    # inj_a lies on the lower PEC wall; inj_b lies on the 2-rank slab boundary (node 4)
     inj_a = BeamInjector(
         sp,
-        z0=-0.03125,
+        z0=z_wall_lo,
         current=0.12,
         gamma=2.1,
         radius=0.005,
@@ -781,7 +820,7 @@ def _run_two_injector_case(use_mpi: bool, zero_fields: bool = True):
     )
     inj_b = BeamInjector(
         sp,
-        z0=0.0,
+        z0=z_slab,
         current=0.18,
         gamma=2.4,
         radius=0.006,
@@ -915,8 +954,8 @@ def test_late_injector_mpi():
     # 2. Invalid late injector whose emitter overlaps a solid cell present ONLY on rank 0
     #    must raise ValueError collectively on ALL ranks during one_step().
     _, solver_bad = _make_box_solver(
-        nx=8,
-        ny=8,
+        nx=8 + 1,
+        ny=8 + 1,
         nz=8,
         lx=0.0625,
         ly=0.0625,
@@ -1569,7 +1608,16 @@ def _run_dt_closure_sweep(
     assert (0.5 * lx - radius) / (lx / nx) >= 4.0 - 1.0e-12
 
     grid_ref = GridFIT3D(
-        -0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0
+        -0.5 * lx,
+        0.5 * lx,
+        -0.5 * ly,
+        0.5 * ly,
+        0.0,
+        lz,
+        nx + 1,
+        ny + 1,
+        nz + 1,
+        verbose=0,
     )
     solver_ref = SolverFIT3D(
         grid_ref,
@@ -1586,7 +1634,16 @@ def _run_dt_closure_sweep(
     emitter_kinds = []
     for cfl_val in cfl_factors:
         grid = GridFIT3D(
-            -0.5 * lx, 0.5 * lx, -0.5 * ly, 0.5 * ly, 0.0, lz, nx, ny, nz, verbose=0
+            -0.5 * lx,
+            0.5 * lx,
+            -0.5 * ly,
+            0.5 * ly,
+            0.0,
+            lz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
+            verbose=0,
         )
         solver = SolverFIT3D(
             grid,
@@ -1596,13 +1653,13 @@ def _run_dt_closure_sweep(
             verbose=0,
         )
         if init_cavity_ez != 0.0:
-            xc = 0.5 * (grid.x[:-1] + grid.x[1:])
-            yc = 0.5 * (grid.y[:-1] + grid.y[1:])
-            zc = 0.5 * (grid.z[:-1] + grid.z[1:])
+            xc = grid.x
+            yc = grid.y
+            zc = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
             _, _, Z = np.meshgrid(xc, yc, zc, indexing="ij")
             Ez_init = np.zeros_like(Z)
-            Ez_init[1:-1, 1:-1, :] = init_cavity_ez * np.sin(
-                np.pi * Z[1:-1, 1:-1, :] / lz
+            Ez_init[1:-1, 1:-1, :-1] = init_cavity_ez * np.sin(
+                np.pi * Z[1:-1, 1:-1, :-1] / lz
             )
             solver.E.from_matrix(Ez_init, "z")
 
@@ -2166,22 +2223,29 @@ def test_sheet_lattice_profile_and_symmetry(monkeypatch):
 
 
 def _run_two_sheet_injector_case(use_mpi: bool):
-    """Run 6 coupled steps with two 'sheet' injectors (one on low-z PEC wall, one on slab boundary z0=0)."""
+    """Run 6 coupled steps with two 'sheet' injectors (one on low-z PEC wall, one on slab boundary)."""
+    lz_mpi = 7.0 / 128.0
     _, solver = _make_box_solver(
-        nx=8,
-        ny=8,
+        nx=8 + 1,
+        ny=8 + 1,
         nz=8,
         lx=0.0625,
         ly=0.0625,
-        lz=0.0625,
+        lz=lz_mpi,
         bc_low=("pec", "pec", "pec"),
         bc_high=("pec", "pec", "pec"),
         use_mpi=use_mpi,
     )
     sp = Species("e-", charge=-e_charge, mass=m_e)
+    z_wall_lo = -0.5 * lz_mpi
+    z_slab = (
+        float(solver.grid.Z[4])
+        if getattr(solver.grid, "Z", None) is not None
+        else float(solver.grid.z[4])
+    )
     inj_a = BeamInjector(
         sp,
-        z0=-0.03125,
+        z0=z_wall_lo,
         current=0.12,
         gamma=2.1,
         profile="sheet",
@@ -2194,7 +2258,7 @@ def _run_two_sheet_injector_case(use_mpi: bool):
     )
     inj_b = BeamInjector(
         sp,
-        z0=0.0,
+        z0=z_slab,
         current=0.18,
         gamma=2.4,
         profile="sheet",
@@ -2403,12 +2467,16 @@ def test_transverse_extent_check_and_sheet_pec_footprint(monkeypatch):
         radius=1.5e-3,
         n_macro_per_step=8,
     )
-    ParticleSolver(solver_per_x_shift, sp_per_x_shift, injectors=[inj_per_x_shift]).attach()
+    ParticleSolver(
+        solver_per_x_shift, sp_per_x_shift, injectors=[inj_per_x_shift]
+    ).attach()
     solver_per_x_shift.one_step()
     order_a = np.argsort(sp_per_x_ok.x)
     order_b = np.argsort(sp_per_x_shift.x)
     tol_wrap = 2.0 * np.finfo(float).eps * 4.0e-3
-    assert np.max(np.abs(sp_per_x_ok.x[order_a] - sp_per_x_shift.x[order_b])) <= tol_wrap
+    assert (
+        np.max(np.abs(sp_per_x_ok.x[order_a] - sp_per_x_shift.x[order_b])) <= tol_wrap
+    )
     assert np.array_equal(sp_per_x_ok.z[order_a], sp_per_x_shift.z[order_b])
 
     # 2. Non-periodic PEC box (x in [-2.0e-3, 2.0e-3], y in [-0.5e-3, 0.5e-3]):
@@ -2664,9 +2732,9 @@ def test_transverse_extent_check_and_sheet_pec_footprint(monkeypatch):
     #    - "uniform" disk extends to y = 0.018 (into iy=5) and MUST raise ValueError.
     #    - "sheet" and "sheet_lattice" strips lie at y0 = 0.003 (iy0=3 only) and MUST NOT raise.
     _, solver_pec = _make_box_solver(
-        nx=6,
-        ny=6,
-        nz=10,
+        nx=6 + 1,
+        ny=6 + 1,
+        nz=10 + 1,
         lx=0.04,
         ly=0.04,
         lz=0.10,
@@ -2829,8 +2897,8 @@ def test_bind_rank_local_abc_and_pec_overlap_mpi():
     #    rank 0's z-slab only (outside rank 1's z-slab), and solid_mask is set on rank 0 only.
     #    Every rank must raise ValueError via _collective_check.
     _, solver_pec_mpi = _make_box_solver(
-        nx=8,
-        ny=8,
+        nx=8 + 1,
+        ny=8 + 1,
         nz=8,
         lx=0.0625,
         ly=0.0625,

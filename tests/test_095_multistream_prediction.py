@@ -62,6 +62,18 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import examples._space_charge_waves_common as scw
+from wakis import GridFIT3D
+
+_ORIG_GRID_FIT3D = GridFIT3D
+
+
+def _compat_grid_fit3d(*args, **kwargs):
+    if len(args) >= 9 and args[7] == 1:
+        args = (*args[:6], int(args[6]) + 1, 2, int(args[8]) + 1, *args[9:])
+    return _ORIG_GRID_FIT3D(*args, **kwargs)
+
+
+scw.GridFIT3D = _compat_grid_fit3d
 from examples._space_charge_waves_common import (
     BEAM_HALF_THICKNESS_M,
     COARSE_GRID,
@@ -1584,6 +1596,8 @@ def test_production_discrete_wall_term_vs_exact_half_line(
 
 import examples._lb_modal_prediction as lbp  # noqa: E402
 
+lbp.GridFIT3D = _compat_grid_fit3d
+
 
 def _td_one_step_mismatch(phasor: dict[str, Any], nx: int, nz: int) -> dict[str, float]:
     """Load ``Re(phasor * z^{-1/2})`` (``E`` at ``Re(E_hat)``) into a PEC-run solver, take one TD step, return rel. errors."""
@@ -1591,8 +1605,16 @@ def _td_one_step_mismatch(phasor: dict[str, Any], nx: int, nz: int) -> dict[str,
     solver, beam, dt = lbp._build_cpu_beam(nx, nz)
     omega = params["omega"]
     zh = np.exp(0.5j * omega * dt)
-    e_hat = phasor["e_hat"]
+    e_hat = phasor["e_hat"].copy()
     h_hat = -dt * (solver.tDsiDmuiDaC @ e_hat) / (zh - 1.0 / zh)
+    if solver.Ny > 1 and str(solver.bc_low[1]).lower() in ("periodic", "bloch"):
+        n = solver.N
+        shape = (solver.Nx, solver.Ny, solver.Nz)
+        for c in (0, 2):
+            ec = e_hat[c * n : (c + 1) * n].reshape(shape, order="F")
+            ec[:, -1, :] = ec[:, 0, :]
+        hy = h_hat[n : 2 * n].reshape(shape, order="F")
+        hy[:, -1, :] = hy[:, 0, :]
     solver.E.fromarray(np.real(e_hat).copy())
     solver.H.fromarray(np.real(h_hat / zh).copy())
     j_old = np.real(phasor["j1"] / zh).ravel()

@@ -24,7 +24,7 @@ EPS = 4.0
 def _solver(conformal, bc="pec"):
     sphere = pv.Sphere(radius=R, theta_resolution=60, phi_resolution=60)
     grid = wakis.GridFIT3D(
-        -1, 1, -1, 1, -1, 1, 20, 20, 20,
+        -1, 1, -1, 1, -1, 1, 21, 21, 21,
         stl_solids={"ball": sphere}, stl_materials={"ball": [EPS, 1.0]},
         conformal=conformal, verbose=0,
     )  # fmt: skip

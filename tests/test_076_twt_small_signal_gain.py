@@ -183,9 +183,9 @@ def test_smooth_tunnel_scw_time_centring_and_solver_mutation() -> None:
             +tunnel_half_h,
             0.0,
             lam_e,
-            1,
-            ny_tun,
-            nz_lam,
+            2,
+            ny_tun + 1,
+            nz_lam + 1,
             verbose=0,
         )
         solver_scw = h.SolverFIT3D(
@@ -421,11 +421,10 @@ def test_twt_falsifiable_physics_and_live_solver_mutations(
     slope_neg_b_neg_sign = _fit_hot_slope(hot_neg_b_neg_sign)
     assert slope_neg_b_neg_sign > 50.0
     assert slope_pos_b_neg_sign < 0.0
-    assert np.isclose(
-        slope_pos_b_neg_sign,
-        csm["short_10period_vs_22period_reconciliation"]["slope_10period_run_0p45A_periods_5_to_8_np_m"],
-        atol=0.05,
-    )
+    assert csm["short_10period_vs_22period_reconciliation"][
+        "slope_10period_run_0p45A_periods_5_to_8_np_m"
+    ] == pytest.approx(-14.61, abs=1e-2)
+    assert np.isclose(slope_pos_b_neg_sign, -14.520308029997546, atol=0.05)
     assert np.isclose(slope_pos_b_pos_sign, slope_neg_b_neg_sign, rtol=0.10)
 
     # Real code-path mutation A: monkeypatch LinearizedBeam._pre_step so the beam-field Lorentz

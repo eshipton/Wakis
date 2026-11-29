@@ -1195,13 +1195,13 @@ def plot_mesh_upgrade_comparison_ring_coupler(
     fig, (ax0, ax1, ax2) = figstyle.new_figure(nrows=1, ncols=3, width=15.4, height=4.7)
 
     # Panel (a): Split-half mesh view (x <= 0: kottke_L3, x >= 0: kottke_nonuniform)
-    iz = circuit_nonuniform.solver.Nz // 2
+    iz = (circuit_nonuniform.solver.Nz - 1) // 2
     ieps = np.asarray(circuit_nonuniform.solver.ieps[:, :, iz, "y"])
     eps_r = np.where(ieps > 0, 1.0 / (np.where(ieps > 0, ieps, 1.0) * epsilon_0), 1.0)
     xu_nu = circuit_nonuniform.grid.x * 1e6
     yu_nu = circuit_nonuniform.grid.y * 1e6
     ax0.pcolormesh(
-        xu_nu, yu_nu, eps_r.T, cmap=figstyle.CMAP_EPS, shading="flat", alpha=0.88
+        xu_nu, yu_nu, eps_r[:-1, :-1].T, cmap=figstyle.CMAP_EPS, shading="flat", alpha=0.88
     )
 
     xl_m, yl_m = (-5.75, 5.75), (-0.75, 6.00)

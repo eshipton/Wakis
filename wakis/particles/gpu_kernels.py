@@ -125,8 +125,9 @@ __device__ __forceinline__ int wrap_or_mask_dev(
     int idx, int n_cells, int is_per, int &valid
 ) {
     if (is_per) {
-        int r = idx % n_cells;
-        if (r < 0) r += n_cells;
+        int n_per = (n_cells > 1) ? (n_cells - 1) : 1;
+        int r = idx % n_per;
+        if (r < 0) r += n_per;
         valid = 1;
         return r;
     }
@@ -453,9 +454,13 @@ __global__ void gather_and_push_kernel(
     double yp0 = y[tid];
     double zp0 = z[tid];
 
-    double xi0 = to_logical_1d_dev(xp0, uni_x, xmin, Lx, dx0, x_nodes, dx_arr, Nx);
-    double eta0 = to_logical_1d_dev(yp0, uni_y, ymin, Ly, dy0, y_nodes, dy_arr, Ny);
-    double zeta0 = to_logical_1d_dev(zp0, uni_z, zmin, Lz, dz0, z_nodes, dz_arr, Nz);
+    int Nx_c = Nx - 1;
+    int Ny_c = Ny - 1;
+    int Nz_c = Nz - 1;
+
+    double xi0 = to_logical_1d_dev(xp0, uni_x, xmin, Lx, dx0, x_nodes, dx_arr, Nx_c);
+    double eta0 = to_logical_1d_dev(yp0, uni_y, ymin, Ly, dy0, y_nodes, dy_arr, Ny_c);
+    double zeta0 = to_logical_1d_dev(zp0, uni_z, zmin, Lz, dz0, z_nodes, dz_arr, Nz_c);
 
     double Ex, Ey, Ez, Bx, By, Bz;
     gather_eb_point_dev(
@@ -504,9 +509,9 @@ __global__ void gather_and_push_kernel(
         y[tid] = yp1;
         z[tid] = zp1;
 
-        xi1_out[tid] = to_logical_1d_dev(xp1, uni_x, xmin, Lx, dx0, x_nodes, dx_arr, Nx);
-        eta1_out[tid] = to_logical_1d_dev(yp1, uni_y, ymin, Ly, dy0, y_nodes, dy_arr, Ny);
-        zeta1_out[tid] = to_logical_1d_dev(zp1, uni_z, zmin, Lz, dz0, z_nodes, dz_arr, Nz);
+        xi1_out[tid] = to_logical_1d_dev(xp1, uni_x, xmin, Lx, dx0, x_nodes, dx_arr, Nx_c);
+        eta1_out[tid] = to_logical_1d_dev(yp1, uni_y, ymin, Ly, dy0, y_nodes, dy_arr, Ny_c);
+        zeta1_out[tid] = to_logical_1d_dev(zp1, uni_z, zmin, Lz, dz0, z_nodes, dz_arr, Nz_c);
     }
 }
 
@@ -938,15 +943,18 @@ __global__ void boundary_prepare_paths_kernel(
 
     // 2. Solid / PEC cell mask crossings
     if (solid_mask != nullptr && hit_code < 0) {
-        int ix1 = min(max((int)floor(c1_arr[0]), 0), Nx - 1);
-        int iy1 = min(max((int)floor(c1_arr[1]), 0), Ny - 1);
-        int iz1 = min(max((int)floor(c1_arr[2]), 0), Nz - 1);
-        // solid_mask is stored in C-order (Nx, Ny, Nz) or F-order; pass F-order flat
-        int sm_idx = ix1 + Nx * (iy1 + Ny * iz1);
+        int Nx_c = Nx - 1;
+        int Ny_c = Ny - 1;
+        int Nz_c = Nz - 1;
+        int ix1 = min(max((int)floor(c1_arr[0]), 0), Nx_c - 1);
+        int iy1 = min(max((int)floor(c1_arr[1]), 0), Ny_c - 1);
+        int iz1 = min(max((int)floor(c1_arr[2]), 0), Nz_c - 1);
+        // solid_mask is stored in C-order (Nx_c, Ny_c, Nz_c) or F-order; pass F-order flat
+        int sm_idx = ix1 + Nx_c * (iy1 + Ny_c * iz1);
         if (solid_mask[sm_idx]) {
-            int ix0 = min(max((int)floor(c0_arr[0]), 0), Nx - 1);
-            int iy0 = min(max((int)floor(c0_arr[1]), 0), Ny - 1);
-            int iz0 = min(max((int)floor(c0_arr[2]), 0), Nz - 1);
+            int ix0 = min(max((int)floor(c0_arr[0]), 0), Nx_c - 1);
+            int iy0 = min(max((int)floor(c0_arr[1]), 0), Ny_c - 1);
+            int iz0 = min(max((int)floor(c0_arr[2]), 0), Nz_c - 1);
             int i0_arr[3] = {ix0, iy0, iz0};
             int i1_arr[3] = {ix1, iy1, iz1};
 
@@ -1443,6 +1451,43 @@ __global__ void unpack_migration_kernel(
     }
 }
 
+__global__ void sync_periodic_eh_kernel(
+    double* __restrict__ E_arr,
+    double* __restrict__ H_arr,
+    int Nx,
+    int Ny,
+    int Nz,
+    int per_x,
+    int per_y,
+    int per_z
+) {
+    int N = Nx * Ny * Nz;
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= N) return;
+
+    int i = idx % Nx;
+    int tmp = idx / Nx;
+    int j = tmp % Ny;
+    int k = tmp / Ny;
+
+    bool at_x = (per_x != 0) && (i == Nx - 1);
+    bool at_y = (per_y != 0) && (j == Ny - 1);
+    bool at_z = (per_z != 0) && (k == Nz - 1);
+    if (!at_x && !at_y && !at_z) return;
+
+    int i0 = at_x ? 0 : i;
+    int j0 = at_y ? 0 : j;
+    int k0 = at_z ? 0 : k;
+
+    E_arr[idx] = at_x ? 0.0 : E_arr[i + Nx * (j0 + Ny * k0)];
+    E_arr[N + idx] = at_y ? 0.0 : E_arr[N + i0 + Nx * (j + Ny * k0)];
+    E_arr[2 * N + idx] = at_z ? 0.0 : E_arr[2 * N + i0 + Nx * (j0 + Ny * k)];
+
+    H_arr[idx] = (at_y || at_z) ? 0.0 : H_arr[0 + Nx * (j + Ny * k)];
+    H_arr[N + idx] = (at_x || at_z) ? 0.0 : H_arr[N + i + Nx * (0 + Ny * k)];
+    H_arr[2 * N + idx] = (at_x || at_y) ? 0.0 : H_arr[2 * N + i + Nx * (j + Ny * 0)];
+}
+
 } // extern "C"
 """
 
@@ -1603,9 +1648,9 @@ def launch_gather_and_push_gpu(
             np.float64(B_ext_uniform[0]),
             np.float64(B_ext_uniform[1]),
             np.float64(B_ext_uniform[2]),
-            np.int32(grid_map.Nx),
-            np.int32(grid_map.Ny),
-            np.int32(grid_map.Nz),
+            np.int32(grid_map.Nx + 1),
+            np.int32(grid_map.Ny + 1),
+            np.int32(grid_map.Nz + 1),
             np.int32(1 if grid_map._uniform[0] else 0),
             np.int32(1 if grid_map._uniform[1] else 0),
             np.int32(1 if grid_map._uniform[2] else 0),
@@ -1834,9 +1879,9 @@ def launch_boundary_prepare_paths_gpu(
             species._eta1_dep_scratch,
             species._zeta1_dep_scratch,
             species._keep_mask_scratch,
-            np.int32(gmap.Nx),
-            np.int32(gmap.Ny),
-            np.int32(gmap.Nz),
+            np.int32(gmap.Nx + 1),
+            np.int32(gmap.Ny + 1),
+            np.int32(gmap.Nz + 1),
             np.int32(1 if boundaries.periodic[0] else 0),
             np.int32(1 if boundaries.periodic[1] else 0),
             np.int32(1 if boundaries.periodic[2] else 0),
@@ -1898,9 +1943,9 @@ def launch_periodic_wrap_gpu(boundaries, species) -> None:
             np.float64(gmap._mins[0]),
             np.float64(gmap._mins[1]),
             np.float64(gmap._mins[2]),
-            np.float64(gmap._spans[0]),
-            np.float64(gmap._spans[1]),
-            np.float64(gmap._spans[2]),
+            np.float64(gmap._maxs[0] - gmap._mins[0]),
+            np.float64(gmap._maxs[1] - gmap._mins[1]),
+            np.float64(gmap._maxs[2] - gmap._mins[2]),
             d_n_ptr,
             np.int32(n_launch),
         ),
@@ -2210,5 +2255,35 @@ def unpack_migration_gpu(
             species._w,
             species._id if species.track_ids else 0,
             np.int32(1 if species.track_ids else 0),
+        ),
+    )
+
+
+def sync_periodic_eh_gpu(
+    E_arr,
+    H_arr,
+    Nx: int,
+    Ny: int,
+    Nz: int,
+    periodic: tuple[bool, bool, bool],
+) -> None:
+    """Synchronize terminal periodic boundary copies in ``E_arr`` and ``H_arr`` on GPU."""
+    if not any(periodic):
+        return
+    N = int(Nx) * int(Ny) * int(Nz)
+    kern = get_kernel("sync_periodic_eh_kernel")
+    grid, block = _grid_1d(N)
+    kern(
+        grid,
+        block,
+        (
+            E_arr,
+            H_arr,
+            np.int32(Nx),
+            np.int32(Ny),
+            np.int32(Nz),
+            np.int32(1 if periodic[0] else 0),
+            np.int32(1 if periodic[1] else 0),
+            np.int32(1 if periodic[2] else 0),
         ),
     )

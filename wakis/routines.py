@@ -46,6 +46,7 @@ class RoutinesMixin:
         plot3d=False,
         monitors=None,
         stop_when_energy_decayed=None,
+        stop_condition=None,
         **kwargs,
     ):
         """
@@ -71,6 +72,11 @@ class RoutinesMixin:
             e.g. 1e-4 for -40 dB. The energy is checked every 50 timesteps, or
             every `check_every` with `(fraction, check_every)`. `self.Nt` is set
             to the number of timesteps run. Default is None (run `Nt` steps).
+        stop_condition : callable, optional
+            Custom stopping rule called as ``stop_condition(solver, n)`` after
+            monitors and the energy check of timestep ``n``. If it returns
+            True, ``self.Nt`` is set to ``n + 1`` and the time loop terminates.
+            Default is None.
         callback : callable, optional
             Function to call at each timestep as `callback(solver, t)`.
         save : bool, optional
@@ -139,9 +145,9 @@ class RoutinesMixin:
             for hf in hfs:
                 hf["x"], hf["y"], hf["z"] = self.x, self.y, self.z
                 hf["dx"], hf["dy"], hf["dz"] = (
-                    self.grid.dx,
-                    self.grid.dy,
-                    self.grid.dz,
+                    self.dx,
+                    self.dy,
+                    self.dz,
                 )
                 hf["t"] = np.arange(0, Nt * self.dt, save_every * self.dt)
 
@@ -204,6 +210,7 @@ class RoutinesMixin:
         graph = (
             getattr(self, "fused", False)
             and getattr(self, "use_graphs", True)
+            and stop_condition is None
             and not (save or plot or plot3d or callback is not None)
         )
         if graph:
@@ -269,6 +276,10 @@ class RoutinesMixin:
                     self.Nt = n + 1
                     break
 
+            if stop_condition is not None and stop_condition(self, n):
+                self.Nt = n + 1
+                break
+
             # Plot
             if plot and n % plot_every == 0:
                 self.plot2D(n=n, **plotkw)
@@ -304,7 +315,9 @@ class RoutinesMixin:
         itA = self.grid.itA.toarray()
         dA = np.divide(1.0, itA, out=np.zeros_like(itA), where=itA != 0)
         vol_E_h = self.grid.L.toarray() * dA
-        vol_H_h = self.grid.tL.toarray() / self.grid.iA.toarray()
+        iA = self.grid.iA.toarray()
+        A = np.divide(1.0, iA, out=np.zeros_like(iA), where=iA != 0)
+        vol_H_h = self.grid.tL.toarray() * A
         if self.use_mpi and getattr(self, "size", 1) > 1:
             _, z_local = self._mpi_rank_z_slices(self.rank)
             own_z = np.zeros(self.Nz, dtype=bool)
@@ -353,7 +366,11 @@ class RoutinesMixin:
         wake potential WP(s) and impedance Z(s).
 
         The `Ez` field is saved every timestep in a subdomain (xtest, ytest, z) around
-        the beam trajectory in HDF5 format file `Ez.h5`.
+        the beam trajectory in HDF5 format file `Ez.h5`. The saved x/y coordinates
+        are primal nodes; z contains physical primal-edge midpoints, with dz
+        their integration lengths. The zero-length terminal edge is excluded.
+        Domain boundaries are recovered from the first/last midpoint and dz.
+        Ez is saved before advancing at t=n*dt; optional Jz is at t=(n+1/2)*dt.
 
         The computed results are available as attributes of the WakeSolver object:
             - wake potential: WP (longitudinal), WPx, WPy (transverse) [V/pC]
@@ -438,7 +455,7 @@ class RoutinesMixin:
             wakelength = self.wake.wakelength
 
         beam_wavelength = self.wake.v / self.wake.fmax
-        cells_per_wavelength = beam_wavelength / np.max(self.grid.dz)
+        cells_per_wavelength = beam_wavelength / np.max(self.dz)
         if cells_per_wavelength < 20 and (not self.use_mpi or self.rank == 0):
             if self.verbose:
                 print(
@@ -459,33 +476,41 @@ class RoutinesMixin:
         # integration path (test position)
         self.xtest, self.ytest = self.wake.xtest, self.wake.ytest
         self.ixt, self.iyt = (
-            np.abs(self.grid.x - self.xtest).argmin(),
-            np.abs(self.grid.y - self.ytest).argmin(),
+            np.abs(self.x - self.xtest).argmin(),
+            np.abs(self.y - self.ytest).argmin(),
         )
         if compute_plane.lower() == "longitudinal":
             xx, yy = self.ixt, self.iyt
         else:
+            n = self.wake.n_transverse_cells
+            if not (n <= self.ixt < self.Nx - n and n <= self.iyt < self.Ny - n):
+                raise ValueError(
+                    "The test position needs neighboring x/y nodes for the transverse wake stencil."
+                )
             xx, yy = (
-                slice(self.ixt - 1, self.ixt + 2),
-                slice(self.iyt - 1, self.iyt + 2),
+                slice(self.ixt - n, self.ixt + n + 1),
+                slice(self.iyt - n, self.iyt + n + 1),
             )
 
         # Compute simulation time
         self.wake.wakelength = wakelength
         self.ti = self.wake.ti
         self.v = self.wake.v
+        # Ez and Jz are longitudinal primal-edge averages, located at edge
+        # midpoints. Exclude the zero-length terminal edge from the saved field.
         if self.use_mpi:
-            z = self.Z  # use global coords
-            # Same global z samples as a serial run (see GridFIT3D.NZ_samples)
-            dz = np.full(self.grid.NZ_samples, (self.ZMAX - self.ZMIN) / self.NZ)
-            zz = slice(0, self.grid.NZ_samples)
+            z = 0.5 * (self.Z[:-1] + self.Z[1:])
+            dz = np.diff(self.Z)
+            zz = slice(0, self.NZ - 1)
         else:
-            z = self.z
-            zz = slice(0, self.Nz)
+            z = self.tz[1:-1]
+            dz = self.dz
+            zz = slice(0, self.Nz - 1)
 
-        tmax = (wakelength + self.ti * self.v + (z.max() - z.min())) / self.v  # [s]
+        tmax = (wakelength + self.ti * self.v + np.sum(dz)) / self.v  # [s]
         Nt = int(tmax / self.dt)
         self.tmax, self.Nt = tmax, Nt
+        times = np.arange(Nt) * float(self.dt)
 
         # Add beam source
         beam = Beam(
@@ -503,42 +528,42 @@ class RoutinesMixin:
         if self.use_mpi:
             if self.rank == 0:
                 hf = h5py.File(self.Ez_file, "w")
-                hf["x"], hf["y"], hf["z"] = self.grid.x[xx], self.grid.y[yy], z[zz]
-                hf["dx"], hf["dy"], hf["dz"] = self.grid.dx, self.grid.dy, dz
-                hf["t"] = np.arange(0, Nt * self.dt, self.dt)
+                hf["x"], hf["y"], hf["z"] = self.x[xx], self.y[yy], z
+                hf["dx"], hf["dy"], hf["dz"] = self.dx, self.dy, dz
+                hf["t"] = times
 
                 if save_J:
                     hfJ = h5py.File("Jz.h5", "w")
                     hfJ["x"], hfJ["y"], hfJ["z"] = (
-                        self.grid.x[xx],
-                        self.grid.y[yy],
-                        z[zz],
+                        self.x[xx],
+                        self.y[yy],
+                        z,
                     )
                     hfJ["dx"], hfJ["dy"], hfJ["dz"] = (
-                        self.grid.dx,
-                        self.grid.dy,
+                        self.dx,
+                        self.dy,
                         dz,
                     )
-                    hfJ["t"] = np.arange(0, Nt * self.dt, self.dt)
+                    hfJ["t"] = times + float(self.dt) / 2
         else:
             hf = h5py.File(self.Ez_file, "w")
-            hf["x"], hf["y"], hf["z"] = self.grid.x[xx], self.grid.y[yy], z[zz]
+            hf["x"], hf["y"], hf["z"] = self.x[xx], self.y[yy], z
             hf["dx"], hf["dy"], hf["dz"] = (
-                self.grid.dx,
-                self.grid.dy,
-                self.grid.dz,
+                self.dx,
+                self.dy,
+                dz,
             )
-            hf["t"] = np.arange(0, Nt * self.dt, self.dt)
+            hf["t"] = times
 
             if save_J:
                 hfJ = h5py.File("Jz.h5", "w")
-                hfJ["x"], hfJ["y"], hfJ["z"] = self.grid.x[xx], self.grid.y[yy], z[zz]
+                hfJ["x"], hfJ["y"], hfJ["z"] = self.x[xx], self.y[yy], z
                 hfJ["dx"], hfJ["dy"], hfJ["dz"] = (
-                    self.grid.dx,
-                    self.grid.dy,
-                    self.grid.dz,
+                    self.dx,
+                    self.dy,
+                    dz,
                 )
-                hfJ["t"] = np.arange(0, Nt * self.dt, self.dt)
+                hfJ["t"] = times + float(self.dt) / 2
 
         def save_to_h5(self, hf, field, x, y, z, comp, n):
             if self.use_mpi:
@@ -559,7 +584,7 @@ class RoutinesMixin:
         t0 = time.time()
         for n in tqdm(range(Nt), disable=not self.verbose):
             # Initial condition
-            beam.update(self, n * self.dt)
+            beam.update(self, times[n])
 
             # Save
             save_to_h5(self, hf, "E", xx, yy, zz, "z", n)
@@ -581,7 +606,7 @@ class RoutinesMixin:
 
             # Callback func(solver, t)
             if callback is not None:
-                callback(self, n * self.dt)
+                callback(self, times[n])
 
         # End of time loop
         if self.use_mpi:

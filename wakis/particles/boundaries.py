@@ -243,14 +243,12 @@ class ParticleBoundaries:
         # Effective active logical bounds [xi_min, xi_max] per axis.
         # On CPML faces, particles are absorbed at the CPML inner face.
         # On any non-periodic axis, the high-side boundary node in SolverFIT3D
-        # sits at node index counts[a] - 1 (both when boundary_at_domain_edge=True
-        # appends a ghost cell beyond max and when boundary_at_domain_edge=False
-        # uses the last cell as a ghost layer).
+        # sits at node index counts[a] (with counts[a] physical cells).
         counts = (grid_map.Nx, grid_map.Ny, grid_map.Nz)
         xi_min = []
         xi_max = []
         for a in range(3):
-            n_phys = counts[a] - (0 if self.periodic[a] else 1)
+            n_phys = counts[a]
             if self.bc_low[a] == "mpi":
                 low = -1.0e30
             elif self.bc_low[a] == "cpml":
@@ -276,8 +274,16 @@ class ParticleBoundaries:
         self.xi_max = tuple(xi_max)
 
         if solid_mask is not None:
-            sm = self.xp.asarray(solid_mask, dtype=bool)
-            if sm.shape != counts:
+            raw_sm = (
+                solid_mask.get()
+                if (self.xp is np and hasattr(solid_mask, "get"))
+                else solid_mask
+            )
+            sm = self.xp.asarray(raw_sm, dtype=bool)
+            node_counts = (counts[0] + 1, counts[1] + 1, counts[2] + 1)
+            if sm.shape == node_counts:
+                sm = sm[: counts[0], : counts[1], : counts[2]]
+            elif sm.shape != counts:
                 raise ValueError(
                     f"solid_mask shape {sm.shape} does not match grid {counts}."
                 )
@@ -435,9 +441,9 @@ class ParticleBoundaries:
             or getattr(solver, "use_conductors", False)
         ):
             # A cell is solid PEC if all 3 of its primal edges have ieps == 0
-            ieps_x = solver.ieps.to_matrix("x")
-            ieps_y = solver.ieps.to_matrix("y")
-            ieps_z = solver.ieps.to_matrix("z")
+            ieps_x = solver.ieps.to_matrix("x")[: gmap.Nx, : gmap.Ny, : gmap.Nz]
+            ieps_y = solver.ieps.to_matrix("y")[: gmap.Nx, : gmap.Ny, : gmap.Nz]
+            ieps_z = solver.ieps.to_matrix("z")[: gmap.Nx, : gmap.Ny, : gmap.Nz]
             solid_mask = (ieps_x == 0.0) & (ieps_y == 0.0) & (ieps_z == 0.0)
 
         return cls(
@@ -507,9 +513,7 @@ class ParticleBoundaries:
             cross_low = c1 < c_min
             if bool(xp.any(cross_low)):
                 dc = xp.minimum(c1 - c0, -1e-30)
-                a_low = xp.where(
-                    c0 > c_min, xp.clip((c_min - c0) / dc, 0.0, 1.0), 0.0
-                )
+                a_low = xp.where(c0 > c_min, xp.clip((c_min - c0) / dc, 0.0, 1.0), 0.0)
                 better = cross_low & (a_low <= alpha_min)
                 alpha_min = xp.where(better, a_low, alpha_min)
                 hit_code = xp.where(better, 2 * a, hit_code)
@@ -517,9 +521,7 @@ class ParticleBoundaries:
             cross_high = c1 > c_max
             if bool(xp.any(cross_high)):
                 dc = xp.maximum(c1 - c0, 1e-30)
-                a_high = xp.where(
-                    c0 < c_max, xp.clip((c_max - c0) / dc, 0.0, 1.0), 0.0
-                )
+                a_high = xp.where(c0 < c_max, xp.clip((c_max - c0) / dc, 0.0, 1.0), 0.0)
                 better = cross_high & (a_high <= alpha_min)
                 alpha_min = xp.where(better, a_high, alpha_min)
                 hit_code = xp.where(better, 2 * a + 1, hit_code)
@@ -543,18 +545,20 @@ class ParticleBoundaries:
                     (zeta0, zeta1, iz0, iz1),
                 ):
                     di = i1 - i0
-                    face = xp.where(di > 0, i1.astype(np.float64), (i0).astype(np.float64))
+                    face = xp.where(
+                        di > 0, i1.astype(np.float64), (i0).astype(np.float64)
+                    )
                     dc = c1 - c0
                     crossed_axis = in_solid & (di != 0) & (xp.abs(dc) > 1e-30)
                     a_ax = xp.where(
                         crossed_axis,
-                        xp.clip((face - c0) / xp.where(crossed_axis, dc, 1.0), 0.0, 1.0),
+                        xp.clip(
+                            (face - c0) / xp.where(crossed_axis, dc, 1.0), 0.0, 1.0
+                        ),
                         1.0,
                     )
                     a_pec = xp.minimum(a_pec, a_ax)
-                a_pec = xp.where(
-                    (ix0 == ix1) & (iy0 == iy1) & (iz0 == iz1), 0.0, a_pec
-                )
+                a_pec = xp.where((ix0 == ix1) & (iy0 == iy1) & (iz0 == iz1), 0.0, a_pec)
                 better = in_solid & (a_pec <= alpha_min)
                 alpha_min = xp.where(better, a_pec, alpha_min)
                 hit_code = xp.where(better, 6, hit_code)
@@ -1004,19 +1008,13 @@ class BeamInjector:
 
         if (
             bool(getattr(solver, "use_mpi", False))
-            and getattr(solver.grid, "Z_nodes", None) is not None
+            and getattr(solver.grid, "Z", None) is not None
         ):
-            z_nodes = np.asarray(solver.grid.Z_nodes, dtype=np.float64)
+            z_nodes = np.asarray(solver.grid.Z, dtype=np.float64)
             n_phys = int(z_nodes.size - 1)
         else:
-            periodic_z = bc_z_low == "periodic" and bc_z_high == "periodic"
-            edge_ghost_z = (
-                0
-                if periodic_z
-                else int(getattr(solver.grid, "edge_ghosts", (0, 0, 0))[2])
-            )
-            n_phys = int(solver.Nz) - edge_ghost_z
-            z_nodes = np.asarray(solver.grid.z[: n_phys + 1], dtype=np.float64)
+            z_nodes = np.asarray(solver.grid.z, dtype=np.float64)
+            n_phys = int(z_nodes.size - 1)
 
         z_min = float(z_nodes[0])
         z_max = float(z_nodes[-1])
@@ -1067,20 +1065,19 @@ class BeamInjector:
                 f"domain with direction=-1, got direction={self.direction}."
             )
 
-        edge_ghosts = getattr(solver.grid, "edge_ghosts", (0, 0, 0))
         bc_x_low = _parse_bc_face(solver.bc_low[0])
         bc_x_high = _parse_bc_face(solver.bc_high[0])
         periodic_x = bc_x_low == "periodic" and bc_x_high == "periodic"
-        nx_phys = int(solver.Nx) - (0 if periodic_x else int(edge_ghosts[0]))
-        x_phys_nodes = np.asarray(solver.grid.x[: nx_phys + 1], dtype=np.float64)
+        x_phys_nodes = np.asarray(solver.grid.x, dtype=np.float64)
+        nx_phys = int(x_phys_nodes.size - 1)
         x_min = float(x_phys_nodes[0])
         x_max = float(x_phys_nodes[-1])
 
         bc_y_low = _parse_bc_face(solver.bc_low[1])
         bc_y_high = _parse_bc_face(solver.bc_high[1])
         periodic_y = bc_y_low == "periodic" and bc_y_high == "periodic"
-        ny_phys = int(solver.Ny) - (0 if periodic_y else int(edge_ghosts[1]))
-        y_phys_nodes = np.asarray(solver.grid.y[: ny_phys + 1], dtype=np.float64)
+        y_phys_nodes = np.asarray(solver.grid.y, dtype=np.float64)
+        ny_phys = int(y_phys_nodes.size - 1)
         y_min = float(y_phys_nodes[0])
         y_max = float(y_phys_nodes[-1])
 
@@ -1197,9 +1194,10 @@ class BeamInjector:
             bool(getattr(solver, "use_stl", False))
             or bool(getattr(solver, "use_conductors", False))
         ):
-            ieps_x = solver.ieps.to_matrix("x")
-            ieps_y = solver.ieps.to_matrix("y")
-            ieps_z = solver.ieps.to_matrix("z")
+            nz_c_loc = int(solver.Nz) - 1
+            ieps_x = solver.ieps.to_matrix("x")[:nx_phys, :ny_phys, :nz_c_loc]
+            ieps_y = solver.ieps.to_matrix("y")[:nx_phys, :ny_phys, :nz_c_loc]
+            ieps_z = solver.ieps.to_matrix("z")[:nx_phys, :ny_phys, :nz_c_loc]
             solid_mask = (ieps_x == 0.0) & (ieps_y == 0.0) & (ieps_z == 0.0)
         if solid_mask is not None:
             sm_h = (
@@ -1211,8 +1209,9 @@ class BeamInjector:
             y_nodes = np.asarray(solver.grid.y, dtype=np.float64)
             z_loc_nodes = np.asarray(solver.grid.z, dtype=np.float64)
             if z_loc_nodes[0] <= self.z0 <= z_loc_nodes[-1]:
-                nx_c = int(solver.Nx)
-                ny_c = int(solver.Ny)
+                nx_c = int(x_nodes.size - 1)
+                ny_c = int(y_nodes.size - 1)
+                nz_c = int(z_loc_nodes.size - 1)
                 ix0 = int(
                     np.clip(
                         np.searchsorted(x_nodes, self.x0, side="right") - 1,
@@ -1231,7 +1230,7 @@ class BeamInjector:
                     np.clip(
                         np.searchsorted(z_loc_nodes, self.z0, side="right") - 1,
                         0,
-                        int(solver.Nz) - 1,
+                        nz_c - 1,
                     )
                 )
                 dx_close = (

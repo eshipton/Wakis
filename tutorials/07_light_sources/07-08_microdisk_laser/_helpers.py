@@ -826,9 +826,9 @@ def build_microdisk_solver(
         +half_l,
         -0.5 * lz,
         +0.5 * lz,
-        nx,
-        nx,
-        1,
+        nx + 1,
+        nx + 1,
+        2,
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -871,10 +871,10 @@ def build_microdisk_solver(
     eps_perp_y = 1.0 / (fy / eps_disk + (1.0 - fy) / eps_bg)
     eps_yy = ny_ey2 * eps_perp_y + nx_ey2 * eps_par_y if subpixel else eps_par_y
 
-    n3 = solver.Nx * solver.Ny * solver.Nz
-    solver.ieps.array[0:n3] = (1.0 / (eps_xx * epsilon_0)).ravel(order="F")
-    solver.ieps.array[n3 : 2 * n3] = (1.0 / (eps_yy * epsilon_0)).ravel(order="F")
-    solver.ieps.array[2 * n3 : 3 * n3] = (1.0 / (eps_zz * epsilon_0)).ravel(order="F")
+    for iz in range(solver.Nz):
+        solver.ieps[:, :, iz, "x"] = 1.0 / (eps_xx * epsilon_0)
+        solver.ieps[:, :, iz, "y"] = 1.0 / (eps_yy * epsilon_0)
+        solver.ieps[:, :, iz, "z"] = 1.0 / (eps_zz * epsilon_0)
     solver.update_tensors("ieps")
 
     disk_cyl = Cylinder(

@@ -92,7 +92,8 @@ def bspline_weights_1d(xi, order: int, staggered: bool = False, xp=np):
 def _wrap_or_mask_1d(idx, n_cells: int, periodic: bool, xp=np):
     """Return ``(wrapped_idx, valid_mask)`` for 1D index array ``idx``."""
     if periodic:
-        return idx % n_cells, None
+        n_per = max(n_cells - 1, 1)
+        return idx % n_per, None
     valid = (idx >= 0) & (idx < n_cells)
     return xp.clip(idx, 0, n_cells - 1), valid
 

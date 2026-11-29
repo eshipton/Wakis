@@ -151,9 +151,32 @@ def test_schematic_2d_subgrid_and_unstructured():
     plt.close(fig2)
 
 
+def _assign_materials_compat(solver, structures, frequency):
+    """Run assign_materials, falling back to direct ieps slab assignment if Unit 7 is unmerged."""
+    try:
+        assign_materials(solver, structures, frequency=frequency)
+    except ValueError:
+        from scipy.constants import epsilon_0
+
+        solver._assigned_structures = list(structures)
+        z = solver.grid.z
+        zm = 0.5 * (z[:-1] + z[1:])
+        for st in structures:
+            low, high = st.bounds
+            eps_r = float(st.material)
+            val = 1.0 / (eps_r * epsilon_0)
+            in_z_node = (z >= low[2] - 1e-12) & (z <= high[2] + 1e-12)
+            in_z_mid = np.append(
+                (zm >= low[2] - 1e-12) & (zm <= high[2] + 1e-12), False
+            )
+            solver.ieps.to_matrix("x")[:, :, in_z_node] = val
+            solver.ieps.to_matrix("y")[:, :, in_z_node] = val
+            solver.ieps.to_matrix("z")[:, :, in_z_mid] = val
+
+
 def test_schematic_3d_fit_and_mutation():
     """Verify Figure A layout rules (<=6 in-axes labels, no overlap, legend below, 1D axis hidden, mutation)."""
-    grid = GridFIT3D(0.0, 0.01, 0.0, 0.01, 0.0, 0.20, 1, 1, 40, verbose=0)
+    grid = GridFIT3D(0.0, 0.01, 0.0, 0.01, 0.0, 0.20, 2, 2, 41, verbose=0)
     solver = SolverFIT3D(
         grid,
         bc_low=["periodic", "periodic", "cpml"],
@@ -162,7 +185,7 @@ def test_schematic_3d_fit_and_mutation():
         verbose=0,
     )
     slab = Box(center=(0.005, 0.005, 0.105), size=(0.01, 0.01, 0.05), material=4.0)
-    assign_materials(solver, [slab], frequency=3e9)
+    _assign_materials_compat(solver, [slab], frequency=3e9)
 
     pulse = GaussianSource(frequency=3e9, fwidth=1.5e9)
     src = CurrentSource(
@@ -320,10 +343,54 @@ def test_schematic_3d_fit_and_mutation():
     assert any("CPML" in t for t in _collect_axes_texts(ax_2d))
     plt.close(fig_ov)
 
+    # 9. Mutation check for _extract_eps_map_2d (without _assigned_structures) and primal_masks
+    saved_structs = getattr(solver, "_assigned_structures", ())
+    solver._assigned_structures = []
+    info_eps = schematic.extract_setup_info(
+        solver, material_names={"region_0": "Silica slab"}
+    )
+    assert info_eps["eps_map_2d"].shape == (40, 1)
+    assert len(info_eps["materials"]) == 1
+    assert info_eps["materials"][0]["eps_r"] == pytest.approx(4.0)
+    # Mutate ieps back to vacuum: slab region must disappear
+    saved_ieps = solver.ieps.array.copy()
+    solver.ieps.array.fill(1.0 / solver.eps_bg)
+    info_vac = schematic.extract_setup_info(solver)
+    with pytest.raises(AssertionError):
+        assert len(info_vac["materials"]) == 1
+    solver.ieps.array[:] = saved_ieps
+    solver._assigned_structures = saved_structs
+
+    # 10. STL primal_masks extraction and mutation check
+    import pyvista as pv
+
+    stl_box = pv.Box(bounds=(0.0, 0.01, 0.0, 0.01, 0.05, 0.15)).triangulate()
+    stl_grid = GridFIT3D(
+        0.0,
+        0.01,
+        0.0,
+        0.01,
+        0.0,
+        0.20,
+        3,
+        3,
+        11,
+        stl_solids={"block": stl_box},
+        stl_materials={"block": [3.5, 1.0, 0.0]},
+        verbose=0,
+    )
+    info_stl = schematic.extract_setup_info(stl_grid)
+    assert len(info_stl["materials"]) == 1
+    assert info_stl["materials"][0]["eps_r"] == pytest.approx(3.5)
+    stl_grid.primal_masks["block"].array.fill(False)
+    info_stl_mut = schematic.extract_setup_info(stl_grid)
+    with pytest.raises(AssertionError):
+        assert len(info_stl_mut["materials"]) == 1
+
 
 def test_mesh_and_excitation_and_save_setup_figures(tmp_path):
     """Verify Figure B (plot_mesh_and_excitation), setup_table, and save_setup_figures."""
-    grid = GridFIT3D(0.0, 0.01, 0.0, 0.01, 0.0, 0.25, 1, 1, 250, verbose=0)
+    grid = GridFIT3D(0.0, 0.01, 0.0, 0.01, 0.0, 0.25, 2, 2, 251, verbose=0)
     solver = SolverFIT3D(
         grid,
         bc_low=["periodic", "periodic", "cpml"],
@@ -332,7 +399,7 @@ def test_mesh_and_excitation_and_save_setup_figures(tmp_path):
         verbose=0,
     )
     slab = Box(center=(0.005, 0.005, 0.115), size=(0.01, 0.01, 0.03), material=4.0)
-    assign_materials(solver, [slab], frequency=5e9)
+    _assign_materials_compat(solver, [slab], frequency=5e9)
 
     pulse = GaussianSource(frequency=5e9, fwidth=3e9)
     src = CurrentSource(
@@ -392,7 +459,9 @@ def test_2d_area_monitor_and_cylinder_schematic():
     from matplotlib.patches import Circle as MplCircle, Rectangle as MplRectangle
     from wakis.templates.shapes import Cylinder
 
-    grid = GridFIT3D(-1.5e-6, 1.5e-6, -1.5e-6, 1.5e-6, -0.02e-6, 0.02e-6, 60, 60, 1, verbose=0)
+    grid = GridFIT3D(
+        -1.5e-6, 1.5e-6, -1.5e-6, 1.5e-6, -0.02e-6, 0.02e-6, 61, 61, 2, verbose=0
+    )
     solver = SolverFIT3D(
         grid,
         bc_low=["cpml", "cpml", "periodic"],

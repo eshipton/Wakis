@@ -33,7 +33,7 @@ def _slab_fluxes(f, material=None, thickness=0.1, dz=5e-3, cfln=0.5, use_gpu=Fal
     between z = 0 and z = thickness, illuminated at normal incidence by a sheet
     current in a quasi-1D periodic cell with CPML along z."""
     grid = wakis.GridFIT3D(
-        -0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 2, 2, int(1.2 / dz), verbose=0
+        -0.01, 0.01, -0.01, 0.01, -0.6, 0.6, 2, 2, int(1.2 / dz) + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,
@@ -248,7 +248,7 @@ def test_lossless_lorentz_long_run(use_gpu):
     keeps a bounded field over 40000 steps (~ 270 periods of the resonance)
     at the default CFL number: no late-time growth.
     """
-    grid = wakis.GridFIT3D(0, 0.02, 0, 0.02, 0, 0.4, 2, 2, 40, verbose=0)
+    grid = wakis.GridFIT3D(0, 0.02, 0, 0.02, 0, 0.4, 2, 2, 41, verbose=0)
     solver = wakis.SolverFIT3D(grid, use_gpu=use_gpu, verbose=0)
     material = DispersiveMaterial(
         1.5, [Lorentz(delta_eps=4.0, omega_0=2 * np.pi * 1e9, gamma=0.0)]
@@ -400,4 +400,9 @@ def test_region_override():
     solver.add_dispersive_material(second, center=(0.5, 0.5, 0.1), size=(2, 2, 0.2))
     a, b = solver._dispersive_groups
     assert np.intersect1d(a["idx_host"], b["idx_host"]).size == 0
-    assert a["idx_host"].size + b["idx_host"].size == 3 * solver.N
+    n_active_edges = (
+        (solver.Nx - 1) * solver.Ny * solver.Nz
+        + solver.Nx * (solver.Ny - 1) * solver.Nz
+        + solver.Nx * solver.Ny * (solver.Nz - 1)
+    )
+    assert a["idx_host"].size + b["idx_host"].size == n_active_edges

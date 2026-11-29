@@ -59,7 +59,7 @@ def test_dipole_far_field(use_gpu):
     integrated over the far-field sphere equals the Poynting flux through the
     equivalence box (energy conservation). 20-30 cells per wavelength.
     """
-    grid = wakis.GridFIT3D(-0.25, 0.25, -0.25, 0.25, -0.25, 0.25, 40, 40, 40, verbose=0)
+    grid = wakis.GridFIT3D(-0.25, 0.25, -0.25, 0.25, -0.25, 0.25, 41, 41, 41, verbose=0)
     n2f = wakis.Near2FarMonitor(F, size=(12 * DX,) * 3)
     flux = wakis.FluxMonitor(F, size=(12 * DX,) * 3)
     work, _ = _run(grid, ["cpml"] * 3, "z", (0.0, 0.0, 0.0), [n2f, flux], 6e-9, use_gpu)
@@ -116,7 +116,7 @@ def test_dipole_above_ground_plane(component, use_gpu):
     """
     h = 4.5 * DX if component == "z" else 5 * DX  # Jz on edge midpoints
     grid = wakis.GridFIT3D(
-        -0.25, 0.25, -0.25, 0.25, 0.0, 25 * DX, 40, 40, 25, verbose=0
+        -0.25, 0.25, -0.25, 0.25, 0.0, 25 * DX, 41, 41, 26, verbose=0
     )
     n2f = wakis.Near2FarMonitor(
         F, center=(0, 0, 5 * DX), size=(12 * DX, 12 * DX, 10 * DX), ground_plane="-z"
@@ -171,10 +171,10 @@ def test_ldos_ground_plane(use_gpu):
     heights (u = 2kh from 0.6 to 6). The free-space reference is simulated on
     the same mesh, cancelling the grid dispersion of the self term.
     """
-    grid = wakis.GridFIT3D(-0.2, 0.2, -0.2, 0.2, -0.2, 0.2, 32, 32, 32, verbose=0)
+    grid = wakis.GridFIT3D(-0.2, 0.2, -0.2, 0.2, -0.2, 0.2, 33, 33, 33, verbose=0)
     free, _ = _run(grid, ["cpml"] * 3, "z", (0, 0, 0), [], 6e-9, use_gpu)
 
-    grid = wakis.GridFIT3D(-0.2, 0.2, -0.2, 0.2, 0.0, 22 * DX, 32, 32, 22, verbose=0)
+    grid = wakis.GridFIT3D(-0.2, 0.2, -0.2, 0.2, 0.0, 22 * DX, 33, 33, 23, verbose=0)
     bc_low = ["cpml", "cpml", "pec"]
     k = 2 * np.pi * F / c
     for component, heights in (("z", (1.5, 4.5, 9.5)), ("x", (2, 5, 9))):
@@ -201,7 +201,9 @@ def test_purcell_parallel_plates(component, use_gpu):
     """
     n_gap = 21 if component == "z" else 20  # dipole edge on the midplane
     d = n_gap * DX
-    grid = wakis.GridFIT3D(-0.25, 0.25, -0.25, 0.25, 0.0, d, 40, 40, n_gap, verbose=0)
+    grid = wakis.GridFIT3D(
+        -0.25, 0.25, -0.25, 0.25, 0.0, d, 41, 41, n_gap + 1, verbose=0
+    )
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,

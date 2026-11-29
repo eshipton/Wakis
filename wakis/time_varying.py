@@ -1078,17 +1078,17 @@ class TimeVaryingMixin:
             if not isinstance(material, TimeVaryingMaterial):
                 continue
             self._check_time_varying_supported()
-            mask = np.reshape(self.grid.grid[key], (self.Nx, self.Ny, self.Nz))
-            fraction = np.reshape(mask, self.N, order="F").astype(float)
-            fraction = np.tile(fraction, 3)
-            idx = np.flatnonzero(fraction)
             if material.has_electric or not material.has_magnetic:
+                fraction_e = self.grid.primal_masks[key].toarray().astype(float)
+                idx_e = np.flatnonzero(fraction_e)
                 self._add_time_varying_edges(
-                    material, idx, fraction[idx], eps_bg=1.0
+                    material, idx_e, fraction_e[idx_e], eps_bg=1.0
                 )
             if material.has_magnetic:
+                fraction_h = self.grid.dual_masks[key].toarray().astype(float)
+                idx_h = np.flatnonzero(fraction_h)
                 self._add_time_varying_h_edges(
-                    material, idx, fraction[idx], mu_bg=1.0
+                    material, idx_h, fraction_h[idx_h], mu_bg=1.0
                 )
 
     def _install_time_varying_stepper(self):
@@ -1122,7 +1122,8 @@ class TimeVaryingMixin:
                 "Time-varying regions must not overlap conformal dispersive solids."
             )
         ieps = np.asarray(self.ieps.array)
-        keep = (weight > 0) & (ieps[idx] != 0)
+        L = np.asarray(self.L.array)
+        keep = (weight > 0) & (ieps[idx] != 0) & (L[idx] > 0)
         idx, weight = idx[keep], weight[keep]
         self._install_time_varying_stepper()
 
@@ -1171,7 +1172,8 @@ class TimeVaryingMixin:
         self._check_time_varying_supported()
         self._check_time_varying_stable(material)
         imu = np.asarray(self.imu.array)
-        keep = (weight > 0) & (imu[idx] != 0)
+        iA = np.asarray(self.iA.array)
+        keep = (weight > 0) & (imu[idx] != 0) & (iA[idx] > 0)
         idx, weight = idx[keep], weight[keep]
         self._install_time_varying_stepper()
 

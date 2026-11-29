@@ -35,7 +35,7 @@ from ..runner import Arm
 NM = 1e-9
 
 
-def bilinear(xs, ys, points, nx):
+def bilinear(xs, ys, points, nx, ny=None):
     """Sparse bilinear interpolation from the tensor grid xs x ys (flat i + nx j)."""
     import scipy.sparse as sp
 
@@ -50,7 +50,8 @@ def bilinear(xs, ys, points, nx):
             rows.append(p)
             cols.append((i + di) + nx * (j + dj))
             vals.append(w)
-    return sp.csr_matrix((vals, (rows, cols)), shape=(len(rows) // 4, nx * len(ys)))
+    n_cols = nx * (len(ys) if ny is None else ny)
+    return sp.csr_matrix((vals, (rows, cols)), shape=(len(rows) // 4, n_cols))
 
 
 def graded_axis(fine_half, h, h_out, r_out, n_pml, growth=1.2, graded=True):
@@ -199,25 +200,25 @@ class Cartesian2DArm(Arm):
     def run(self, case, h):
         t0 = time.time()
         grid, solver, src, xn, yn = self.build(case, h)
-        gx, gy = np.asarray(grid.x), np.asarray(grid.y)
+        gx, gy = np.asarray(grid.x, dtype=float), np.asarray(grid.y, dtype=float)
         Nx, Ny, N = solver.Nx, solver.Ny, solver.N
-        xm = 0.5 * (gx[:Nx] + gx[1 : Nx + 1])
-        ym = 0.5 * (gy[:Ny] + gy[1 : Ny + 1])
+        xm = 0.5 * (gx[:-1] + gx[1:])
+        ym = 0.5 * (gy[:-1] + gy[1:])
         if case.polarization == "TM":
-            xs, ys, fld = gx[:Nx], gy[:Ny], "E"
+            xs, ys, fld = gx, gy, "E"
         else:
             xs, ys, fld = xm, ym, "H"
         pts = np.vstack([circle_points(r, case.n_points)[0] for r in case.circles])
-        P = bilinear(xs, ys, pts, Nx)
+        P = bilinear(xs, ys, pts, Nx, Ny)
         gap = case.gap_point is not None
         if gap:
             gpts = case.gap_points
-            Px = bilinear(xm, gy[:Ny], gpts, Nx)
-            Py = bilinear(gx[:Nx], ym, gpts, Nx)
+            Px = bilinear(xm, gy, gpts, Nx, Ny)
+            Py = bilinear(gx, ym, gpts, Nx, Ny)
         # incident line sample at the origin (on the propagation axis)
         axis = 0 if src.direction[1] == "x" else 1
         coords = gx if axis == 0 else gy
-        i0 = int(np.argmin(np.abs(coords[: (Nx if axis == 0 else Ny)])))
+        i0 = int(np.argmin(np.abs(coords)))
         setup_s = time.time() - t0
         dt = solver.dt
         shift = 0.0 if case.polarization == "TM" else -0.5 * dt

@@ -36,11 +36,11 @@ def _edge_arrays(solver):
 
 
 def _wire_solver(conformal, dielectric=False, sheet=False):
-    """PEC STL cylinder (radius one cell) on the z axis, PEC box walls."""
+    """PEC STL cylinder (radius 1.3 cells) on the z axis, PEC box walls."""
     x = H * np.arange(-8, 9)
     solids = {
         "w": pv.Cylinder(
-            center=(0, 0, 0), radius=H, height=6e-3, direction=(0, 0, 1),
+            center=(0, 0, 0), radius=1.3 * H, height=6e-3, direction=(0, 0, 1),
             resolution=180,
         ).triangulate()
     }  # fmt: skip
@@ -89,7 +89,7 @@ def test_open_edges_carry_field(conformal, dielectric, sheet):
     np.testing.assert_allclose(ieps[open_], 1 / epsilon_0, rtol=1e-12)
     assert np.all(ieps[L == 0] == 0)
 
-    x = np.asarray(solver.grid.x[:-1])
+    x = np.asarray(solver.grid.x)
     closed = np.argwhere(L[2, :, :, 8] == 0)
     assert len(closed) == 5
     centroid = x[closed].mean(axis=0)
@@ -98,16 +98,25 @@ def test_open_edges_carry_field(conformal, dielectric, sheet):
 
 def test_nonconformal_mask_unchanged():
     """
-    Without conformal metrics the legacy cell mask is kept: 12 z edges of the
-    cross-section are dead, biased towards -x and -y (documents the upstream
-    behaviour; changing it would change all staircase results).
+    Without conformal metrics the staggered midpoint mask (primal_masks) is
+    kept: 5 z edges of the cross-section are dead, centred on the axis, and
+    the 4 partially cut x edges per slice whose midpoints lie inside the
+    r = 1.3 H cylinder (r_mid = sqrt(1.25) H < 1.3 H < sqrt(2) H) are also
+    zeroed (6 interior x edges dead vs 2 with L = 0 in conformal='pec').
     """
     solver = _wire_solver(False)
     ieps, _ = _edge_arrays(solver)
-    x = np.asarray(solver.grid.x[:-1])
+    x = np.asarray(solver.grid.x)
     dead = np.argwhere(ieps[2, :, :, 8] == 0)
-    assert len(dead) == 12
-    np.testing.assert_allclose(x[dead].mean(axis=0), -H / 2, atol=1e-9)
+    assert len(dead) == 5
+    np.testing.assert_allclose(x[dead].mean(axis=0), 0.0, atol=1e-9)
+    dead_x = np.argwhere(ieps[0, :-1, :-1, 8] == 0)
+    ieps_c, L_c = _edge_arrays(_wire_solver("pec"))
+    closed_x = np.argwhere(ieps_c[0, :-1, :-1, 8] == 0)
+    assert len(dead_x) == 6 and len(closed_x) == 2
+    assert (
+        np.count_nonzero((L_c[0, :-1, :-1, 8] > 0) & (ieps[0, :-1, :-1, 8] == 0)) == 4
+    )
 
 
 # ------------------------------------------------- TM010 of a PEC tube (STL)
@@ -160,7 +169,7 @@ def _tube_tm010_error(n, use_gpu=False):
     )  # fmt: skip
     cx, cy = TUBE_CENTER
     grid = wakis.GridFIT3D(
-        cx - half, cx + half, cy - half, cy + half, -h, h, ncell, ncell, 2,
+        cx - half, cx + half, cy - half, cy + half, -h, h, ncell + 1, ncell + 1, 3,
         stl_solids={"tube": surf}, stl_materials={"tube": "pec"},
         conformal="pec", verbose=0,
     )  # fmt: skip
@@ -211,7 +220,7 @@ def test_pec_only_adjoint_dot_product(bc):
     from wakis.inverse import AdjointStepper
 
     grid = wakis.GridFIT3D(
-        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 14, 12, 12,
+        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 15, 13, 13,
         stl_solids={"ball": pv.Sphere(radius=0.043, center=(0.021, -0.013, 0.008))},
         stl_materials={"ball": "pec"}, conformal="pec", verbose=0,
     )  # fmt: skip

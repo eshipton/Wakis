@@ -211,7 +211,7 @@ def run_two_stream_simulation(
 
     Nx, Ny = 2, 2
     Lx, Ly = Nx * dz * 8.0, Ny * dz * 8.0
-    grid = GridFIT3D(0.0, Lx, 0.0, Ly, 0.0, Lz, Nx, Ny, int(Nz), verbose=0)
+    grid = GridFIT3D(0.0, Lx, 0.0, Ly, 0.0, Lz, Nx + 1, Ny + 1, int(Nz) + 1, verbose=0)
     solver = SolverFIT3D(
         grid,
         cfln=0.8,
@@ -261,26 +261,31 @@ def run_two_stream_simulation(
     )
 
     # Deposit initial beam node charge and solve 1D discrete Gauss's law for E_z(0)
-    q_nodes = np.zeros((Nx, Ny, int(Nz)), dtype=np.float64, order="F")
+    q_nodes_full = np.zeros(
+        (solver.Nx, solver.Ny, solver.Nz), dtype=np.float64, order="F"
+    )
     for sp in (sp_plus, sp_minus):
         deposit_charge(
             sp.x / (Lx / Nx),
             sp.y / (Ly / Ny),
             sp.z / dz,
             sp.charge * sp.w,
-            Nx,
-            Ny,
-            int(Nz),
+            solver.Nx,
+            solver.Ny,
+            solver.Nz,
             order=1,
             periodic=(True, True, True),
-            q_nodes=q_nodes,
+            q_nodes=q_nodes_full,
         )
+    q_nodes = q_nodes_full[:Nx, :Ny, : int(Nz)]
     Az = (Lx / Nx) * (Ly / Ny)
     q_bg_neutral_node = (1.0 + float(density_ratio_minus)) * e * nb * Az * dz
     q_net = q_nodes + q_bg_neutral_node
     Ez_3d = np.cumsum(q_net, axis=2) / (epsilon_0 * Az)
     Ez_3d -= np.mean(Ez_3d, axis=2, keepdims=True)
-    solver.E[:, :, :, "z"] = Ez_3d
+    solver.E[:Nx, :Ny, : int(Nz), "z"] = Ez_3d
+    solver.E[Nx, :Ny, : int(Nz), "z"] = Ez_3d[0, :, :]
+    solver.E[:, Ny, : int(Nz), "z"] = solver.E[:, 0, : int(Nz), "z"]
 
     ps = ParticleSolver(
         solver,
@@ -293,7 +298,7 @@ def run_two_stream_simulation(
 
     gauss_init = ps.gauss_residual()
     q_bg_interior_ratio = float(
-        np.mean(solver._particles_q_bg[:, :, 1:]) / q_bg_neutral_node
+        np.mean(solver._particles_q_bg[:Nx, :Ny, 1 : int(Nz)]) / q_bg_neutral_node
     )
 
     gamma_cont = two_stream_continuum_growth_rate(
@@ -373,13 +378,13 @@ def run_two_stream_simulation(
     amp_k2 = np.zeros(n_steps, dtype=np.float64)
     amp_k3 = np.zeros(n_steps, dtype=np.float64)
 
-    Ez_init_1d = np.mean(solver.E[:, :, :, "z"], axis=(0, 1))
+    Ez_init_1d = np.mean(solver.E[:Nx, :Ny, : int(Nz), "z"], axis=(0, 1))
     amp_k1_init = float((2.0 / float(Nz)) * np.abs(np.sum(Ez_init_1d * exp_k1)))
 
     for s in range(n_steps):
         solver.one_step()
         t_arr[s] = (s + 1) * dt
-        Ez_1d = np.mean(solver.E[:, :, :, "z"], axis=(0, 1))
+        Ez_1d = np.mean(solver.E[:Nx, :Ny, : int(Nz), "z"], axis=(0, 1))
         amp_k1[s] = (2.0 / float(Nz)) * np.abs(np.sum(Ez_1d * exp_k1))
         amp_k2[s] = (2.0 / float(Nz)) * np.abs(np.sum(Ez_1d * exp_k2))
         amp_k3[s] = (2.0 / float(Nz)) * np.abs(np.sum(Ez_1d * exp_k3))
@@ -405,9 +410,7 @@ def run_two_stream_simulation(
     if np.count_nonzero(win_mask) < 5 or not np.all(amp_seeded[win_mask] > 0.0):
         raise AssertionError("no linear window")
 
-    coeffs, cov = np.polyfit(
-        t_arr[win_mask], np.log(amp_seeded[win_mask]), 1, cov=True
-    )
+    coeffs, cov = np.polyfit(t_arr[win_mask], np.log(amp_seeded[win_mask]), 1, cov=True)
     gamma_fit = float(coeffs[0])
     sigma_fit = float(np.sqrt(cov[0, 0]))
     dt_win = float(t_arr[win_mask][-1] - t_arr[win_mask][0])
@@ -546,14 +549,14 @@ def test_dispersion_identities_and_stationary_limit():
                 if exp_tot == 2
                 else 0.0
             )
-            lhs = (
-                2.0 * (omega_b**2) * (float(np.sum(sinc_w)) + tail) / (omega_t**2)
-            )
+            lhs = 2.0 * (omega_b**2) * (float(np.sum(sinc_w)) + tail) / (omega_t**2)
             assert abs(lhs - 1.0) <= 1e-7
 
     # 5. Analytic normal-mode shares of the position-only seed at k_opt * v0 = (sqrt(3)/2) * omega_b:
     #    a_grow = 1/2, a_decay = 1/4, and non-decaying omega_+ envelope share a_osc = 3 / sqrt(10).
-    shares_sym = two_stream_seed_mode_shares(s_plus=1.0, s_minus=1.0, density_ratio_minus=1.0)
+    shares_sym = two_stream_seed_mode_shares(
+        s_plus=1.0, s_minus=1.0, density_ratio_minus=1.0
+    )
     assert abs(shares_sym["a_grow"] - 0.5) <= 1e-14
     assert abs(shares_sym["a_decay"] - 0.25) <= 1e-14
     assert abs(shares_sym["a_osc"] - 3.0 / np.sqrt(10.0)) <= 1e-14
@@ -943,7 +946,7 @@ def test_two_stream_grid_and_particle_convergence():
     seeds = tuple(range(10, 170, 10))
     tasks = [(s, n_ppc_low, n_ppc_high) for s in seeds]
     with ProcessPoolExecutor(
-        max_workers=os.cpu_count(), initializer=_init_worker_omp
+        max_workers=min(os.cpu_count() or 1, 4), initializer=_init_worker_omp
     ) as pool:
         results = list(pool.map(_run_ppc_seed_pair, tasks))
 
@@ -1009,15 +1012,11 @@ def test_two_stream_mutations_fail_growth_check(monkeypatch):
             return orig_push_momentum(
                 species, -Ex, -Ey, -Ez, -Bx, -By, -Bz, dt=dt, pusher=pusher
             )
-        return orig_push_momentum(
-            species, Ex, Ey, Ez, Bx, By, Bz, dt=dt, pusher=pusher
-        )
+        return orig_push_momentum(species, Ex, Ey, Ez, Bx, By, Bz, dt=dt, pusher=pusher)
 
     with monkeypatch.context() as mp:
         mp.setattr(solver_mod, "push_momentum", mutated_push_opposite_force)
-        mut_opp = run_two_stream_simulation(
-            Nz=16, n_ppc_z=16, s_plus=1.0, s_minus=-1.0
-        )
+        mut_opp = run_two_stream_simulation(Nz=16, n_ppc_z=16, s_plus=1.0, s_minus=-1.0)
 
     assert (
         abs(float(mut_opp["t_horizon_wb"]) - 1.5 * float(mut_opp["t_end_pred_wb"]))
@@ -1056,7 +1055,9 @@ def test_two_stream_mutations_fail_growth_check(monkeypatch):
     dz_in = float(ref["dz"])
     Lz_in = 16.0 * dz_in
     Lx_in = 2.0 * dz_in * 8.0
-    grid_in = GridFIT3D(0.0, Lx_in, 0.0, Lx_in, 0.0, Lz_in, 2, 2, 16, verbose=0)
+    grid_in = GridFIT3D(
+        0.0, Lx_in, 0.0, Lx_in, 0.0, Lz_in, 2 + 1, 2 + 1, 16 + 1, verbose=0
+    )
     solver_in = SolverFIT3D(
         grid_in,
         cfln=0.8,
@@ -1078,29 +1079,34 @@ def test_two_stream_mutations_fail_growth_check(monkeypatch):
         vz=0.0,
         w=(2.0 * nb_in * Lx_in * Lx_in * Lz_in) / 16.0,
     )
-    q_nodes_in = np.zeros((2, 2, 16), dtype=np.float64, order="F")
+    q_nodes_in_full = np.zeros(
+        (solver_in.Nx, solver_in.Ny, solver_in.Nz), dtype=np.float64, order="F"
+    )
     deposit_charge(
         sp_in.x / (0.5 * Lx_in),
         sp_in.y / (0.5 * Lx_in),
         sp_in.z / dz_in,
         sp_in.charge * sp_in.w,
-        2,
-        2,
-        16,
+        solver_in.Nx,
+        solver_in.Ny,
+        solver_in.Nz,
         order=1,
         periodic=(True, True, True),
-        q_nodes=q_nodes_in,
+        q_nodes=q_nodes_in_full,
     )
+    q_nodes_in = q_nodes_in_full[:2, :2, :16]
     q_net_non_neutral = q_nodes_in + 0.5 * q_bg_neutral
     Ez_non_neutral = np.cumsum(q_net_non_neutral, axis=2) / (epsilon_0 * Az_in)
     Ez_non_neutral -= np.mean(Ez_non_neutral, axis=2, keepdims=True)
-    solver_in.E[:, :, :, "z"] = Ez_non_neutral
+    solver_in.E[:2, :2, :16, "z"] = Ez_non_neutral
+    solver_in.E[2, :2, :16, "z"] = Ez_non_neutral[0, :, :]
+    solver_in.E[:, 2, :16, "z"] = solver_in.E[:, 0, :16, "z"]
     ParticleSolver(solver_in, species=[sp_in], shape=1).attach()
     q_bg_node0_ratio = float(
-        np.mean(solver_in._particles_q_bg[:, :, 0]) / q_bg_neutral
+        np.mean(solver_in._particles_q_bg[:2, :2, 0]) / q_bg_neutral
     )
     q_bg_interior_ratio = float(
-        np.mean(solver_in._particles_q_bg[:, :, 1:]) / q_bg_neutral
+        np.mean(solver_in._particles_q_bg[:2, :2, 1:16]) / q_bg_neutral
     )
     print(
         f"\n[Input check: non-neutral periodic load artefact] "
@@ -1127,8 +1133,7 @@ def test_two_stream_mutations_fail_growth_check(monkeypatch):
 
     assert (
         abs(
-            float(mut_gather["t_horizon_wb"])
-            - 1.5 * float(mut_gather["t_end_pred_wb"])
+            float(mut_gather["t_horizon_wb"]) - 1.5 * float(mut_gather["t_end_pred_wb"])
         )
         <= 1e-12
     )
@@ -1140,9 +1145,7 @@ def test_two_stream_mutations_fail_growth_check(monkeypatch):
     g_disc_gat = float(mut_gather["gamma_disc"])
     g_cont_gat = float(mut_gather["gamma_cont"])
     wb_rel = float(mut_gather["wb_rel"])
-    g_cont_gat_analytical = (
-        (1.0 / np.sqrt(2.0)) * np.sqrt(np.sqrt(7.0) - 2.5) * wb_rel
-    )
+    g_cont_gat_analytical = (1.0 / np.sqrt(2.0)) * np.sqrt(np.sqrt(7.0) - 2.5) * wb_rel
     assert abs(g_cont_gat - g_cont_gat_analytical) / wb <= 1e-15
 
     tol_gat = float(mut_gather["tol_gamma"])

@@ -81,7 +81,7 @@ def test_zero_chi3_reproduces_linear_bit_for_bit():
         3.0e-6,
         2,
         2,
-        int(4.0e-6 / dz),
+        int(4.0e-6 / dz) + 1,
         verbose=0,
     )
 
@@ -186,7 +186,7 @@ def test_spm_phase_shift_and_n2_chi3_relation():
         4.5e-6,
         2,
         2,
-        int(6.0e-6 / dz),
+        int(6.0e-6 / dz) + 1,
         verbose=0,
     )
 
@@ -329,7 +329,7 @@ def test_thg_conversion_efficiency_and_phase_mismatch_sinc2():
         3.6e-6,
         2,
         2,
-        int(4.8e-6 / dz),
+        int(4.8e-6 / dz) + 1,
         verbose=0,
     )
 
@@ -416,7 +416,7 @@ def test_thg_conversion_efficiency_and_phase_mismatch_sinc2():
         13.5e-6,
         2,
         2,
-        int(15.0e-6 / dz),
+        int(15.0e-6 / dz) + 1,
         verbose=0,
     )
     solver_pm = wakis.SolverFIT3D(
@@ -535,7 +535,7 @@ def test_kerr_cavity_resonance_shift_1d_and_2d():
     chi3 = 5.0e-19
     Z_med = np.sqrt(mu_0 / (epsilon_0 * eps_inf))
     grid_1d = wakis.GridFIT3D(
-        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, 0.0, L, 2, 2, Nz, verbose=0
+        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, 0.0, L, 2, 2, Nz + 1, verbose=0
     )
 
     def run_fp_1d(chi3_val, E_target):
@@ -623,7 +623,7 @@ def test_kerr_cavity_resonance_shift_1d_and_2d():
     Nxy = 36
     dxy = Lx / Nxy
     grid_2d = wakis.GridFIT3D(
-        0.0, Lx, 0.0, Ly, -0.2e-6, 0.2e-6, Nxy, Nxy, 2, verbose=0
+        0.0, Lx, 0.0, Ly, -0.2e-6, 0.2e-6, Nxy + 1, Nxy + 1, 2, verbose=0
     )
 
     def run_cav_2d(chi3_val, E_target):
@@ -753,7 +753,7 @@ def test_delayed_raman_response_and_energy_balance():
     eps_inf = 2.25
     chi3_cav = 2.0e-18
     grid = wakis.GridFIT3D(
-        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, 0.0, L, 2, 2, Nz, verbose=0
+        -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, 0.0, L, 2, 2, Nz + 1, verbose=0
     )
     solver = wakis.SolverFIT3D(
         grid,

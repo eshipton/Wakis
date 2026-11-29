@@ -692,18 +692,20 @@ def compute_dubovik_tugushev_and_magnetization_moments(
     l_arr = grid.L.toarray()
     ita_arr = grid.itA.toarray()
 
-    dv_hx = (tl_arr[:n_cells] / ia_arr[:n_cells]).reshape(nx, ny, nz, order="F")
-    dv_hy = (tl_arr[n_cells : 2 * n_cells] / ia_arr[n_cells : 2 * n_cells]).reshape(nx, ny, nz, order="F")
-    dv_hz = (tl_arr[2 * n_cells :] / ia_arr[2 * n_cells :]).reshape(nx, ny, nz, order="F")
+    dv_h = np.divide(tl_arr, ia_arr, out=np.zeros_like(tl_arr), where=ia_arr > 0)
+    dv_j = np.divide(l_arr, ita_arr, out=np.zeros_like(l_arr), where=ita_arr > 0)
+    dv_hx = dv_h[:n_cells].reshape(nx, ny, nz, order="F")
+    dv_hy = dv_h[n_cells : 2 * n_cells].reshape(nx, ny, nz, order="F")
+    dv_hz = dv_h[2 * n_cells :].reshape(nx, ny, nz, order="F")
 
-    dv_jx = (l_arr[:n_cells] / ita_arr[:n_cells]).reshape(nx, ny, nz, order="F")
-    dv_jy = (l_arr[n_cells : 2 * n_cells] / ita_arr[n_cells : 2 * n_cells]).reshape(nx, ny, nz, order="F")
-    dv_jz = (l_arr[2 * n_cells :] / ita_arr[2 * n_cells :]).reshape(nx, ny, nz, order="F")
+    dv_jx = dv_j[:n_cells].reshape(nx, ny, nz, order="F")
+    dv_jy = dv_j[n_cells : 2 * n_cells].reshape(nx, ny, nz, order="F")
+    dv_jz = dv_j[2 * n_cells :].reshape(nx, ny, nz, order="F")
 
-    xc = 0.5 * (grid.x[:-1] + grid.x[1:])
-    yc = 0.5 * (grid.y[:-1] + grid.y[1:])
-    zc = 0.5 * (grid.z[:-1] + grid.z[1:])
-    xn, yn, zn = grid.x[:-1], grid.y[:-1], grid.z[:-1]
+    xc = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    yc = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
+    zc = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
+    xn, yn, zn = grid.x, grid.y, grid.z
 
     xx_hx, yy_hx, zz_hx = np.meshgrid(xn, yc, zc, indexing="ij")
     xx_hy, yy_hy, zz_hy = np.meshgrid(xc, yn, zc, indexing="ij")
@@ -1091,14 +1093,15 @@ def compute_free_current_magnetic_dipole(grid: GridFIT3D, j_flat: np.ndarray) ->
     n_cells = nx * ny * nz
     l_arr = grid.L.toarray()
     ita_arr = grid.itA.toarray()
-    dv_jx = (l_arr[:n_cells] / ita_arr[:n_cells]).reshape(nx, ny, nz, order="F")
-    dv_jy = (l_arr[n_cells : 2 * n_cells] / ita_arr[n_cells : 2 * n_cells]).reshape(nx, ny, nz, order="F")
-    dv_jz = (l_arr[2 * n_cells :] / ita_arr[2 * n_cells :]).reshape(nx, ny, nz, order="F")
+    dv_j = np.divide(l_arr, ita_arr, out=np.zeros_like(l_arr), where=ita_arr > 0)
+    dv_jx = dv_j[:n_cells].reshape(nx, ny, nz, order="F")
+    dv_jy = dv_j[n_cells : 2 * n_cells].reshape(nx, ny, nz, order="F")
+    dv_jz = dv_j[2 * n_cells :].reshape(nx, ny, nz, order="F")
 
-    xc = 0.5 * (grid.x[:-1] + grid.x[1:])
-    yc = 0.5 * (grid.y[:-1] + grid.y[1:])
-    zc = 0.5 * (grid.z[:-1] + grid.z[1:])
-    xn, yn, zn = grid.x[:-1], grid.y[:-1], grid.z[:-1]
+    xc = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+    yc = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
+    zc = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
+    xn, yn, zn = grid.x, grid.y, grid.z
 
     xx_jx, yy_jx, zz_jx = np.meshgrid(xc, yn, zn, indexing="ij")
     xx_jy, yy_jy, zz_jy = np.meshgrid(xn, yc, zn, indexing="ij")
@@ -1138,10 +1141,10 @@ def setup_toroid_core_and_source(
     n_cells = nx * ny * nz
 
     x0_off, y0_off, z0_off = (float(center_offset_m[0]), float(center_offset_m[1]), float(center_offset_m[2]))
-    xc = 0.5 * (g.x[:-1] + g.x[1:]) - x0_off
-    yc = 0.5 * (g.y[:-1] + g.y[1:]) - y0_off
-    zc = 0.5 * (g.z[:-1] + g.z[1:]) - z0_off
-    xn, yn, zn = g.x[:-1] - x0_off, g.y[:-1] - y0_off, g.z[:-1] - z0_off
+    xc = np.append(0.5 * (g.x[:-1] + g.x[1:]), g.x[-1]) - x0_off
+    yc = np.append(0.5 * (g.y[:-1] + g.y[1:]), g.y[-1]) - y0_off
+    zc = np.append(0.5 * (g.z[:-1] + g.z[1:]), g.z[-1]) - z0_off
+    xn, yn, zn = g.x - x0_off, g.y - y0_off, g.z - z0_off
 
     def in_torus(xx: np.ndarray, yy: np.ndarray, zz: np.ndarray, r_min_local: float, gap_rad: float = 0.0) -> np.ndarray:
         rho = np.sqrt(xx**2 + yy**2)
@@ -1282,10 +1285,10 @@ def setup_four_rods_square_and_source(
     nx, ny, nz = g.Nx, g.Ny, g.Nz
     n_cells = nx * ny * nz
 
-    xc = 0.5 * (g.x[:-1] + g.x[1:])
-    yc = 0.5 * (g.y[:-1] + g.y[1:])
-    zc = 0.5 * (g.z[:-1] + g.z[1:])
-    xn, yn, zn = g.x[:-1], g.y[:-1], g.z[:-1]
+    xc = np.append(0.5 * (g.x[:-1] + g.x[1:]), g.x[-1])
+    yc = np.append(0.5 * (g.y[:-1] + g.y[1:]), g.y[-1])
+    zc = np.append(0.5 * (g.z[:-1] + g.z[1:]), g.z[-1])
+    xn, yn, zn = g.x, g.y, g.z
 
     if active_rods is None:
         active_rods = [0, 1, 2, 3]
@@ -1424,10 +1427,10 @@ def run_single_fit_case(
     if eps_core > 1.0:
         # Set dielectric permittivity inside the torus core on primary E-edges
         g_e = solver.grid
-        xc_e = 0.5 * (g_e.x[:-1] + g_e.x[1:])
-        yc_e = 0.5 * (g_e.y[:-1] + g_e.y[1:])
-        zc_e = 0.5 * (g_e.z[:-1] + g_e.z[1:])
-        xn_e, yn_e, zn_e = g_e.x[:-1], g_e.y[:-1], g_e.z[:-1]
+        xc_e = np.append(0.5 * (g_e.x[:-1] + g_e.x[1:]), g_e.x[-1])
+        yc_e = np.append(0.5 * (g_e.y[:-1] + g_e.y[1:]), g_e.y[-1])
+        zc_e = np.append(0.5 * (g_e.z[:-1] + g_e.z[1:]), g_e.z[-1])
+        xn_e, yn_e, zn_e = g_e.x, g_e.y, g_e.z
         for comp_e, (ax1, ax2, ax3) in [
             ("x", (xc_e, yn_e, zn_e)),
             ("y", (xn_e, yc_e, zn_e)),
@@ -1472,10 +1475,10 @@ def run_single_fit_case(
     elif geometry == "magnetic_ring":
         # Ideal equivalence-principle azimuthal MagneticCurrentSource ring of radius r_major_m
         g = solver.grid
-        xc = 0.5 * (g.x[:-1] + g.x[1:])
-        yc = 0.5 * (g.y[:-1] + g.y[1:])
-        zc = 0.5 * (g.z[:-1] + g.z[1:])
-        xn, yn, zn = g.x[:-1], g.y[:-1], g.z[:-1]
+        xc = np.append(0.5 * (g.x[:-1] + g.x[1:]), g.x[-1])
+        yc = np.append(0.5 * (g.y[:-1] + g.y[1:]), g.y[-1])
+        zc = np.append(0.5 * (g.z[:-1] + g.z[1:]), g.z[-1])
+        xn, yn, zn = g.x, g.y, g.z
         xx_hx, yy_hx, zz_hx = np.meshgrid(xn, yc, zc, indexing="ij")
         xx_hy, yy_hy, zz_hy = np.meshgrid(xc, yn, zc, indexing="ij")
         xx_hz, yy_hz, zz_hz = np.meshgrid(xc, yc, zn, indexing="ij")
@@ -1512,12 +1515,12 @@ def run_single_fit_case(
         # Use 5x5 sub-cell quadrature over the disk rho <= r_major_m to eliminate O(Delta/a) Gauss-circle
         # staircase area jumps on coarse grids while preserving exact discrete curl(H_drive) divergence-freedom.
         g = solver.grid
-        xc = 0.5 * (g.x[:-1] + g.x[1:])
-        yc = 0.5 * (g.y[:-1] + g.y[1:])
-        zc = 0.5 * (g.z[:-1] + g.z[1:])
-        xn, yn, zn = g.x[:-1], g.y[:-1], g.z[:-1]
-        dx_c = g.x[1:] - g.x[:-1]
-        dy_c = g.y[1:] - g.y[:-1]
+        xc = np.append(0.5 * (g.x[:-1] + g.x[1:]), g.x[-1])
+        yc = np.append(0.5 * (g.y[:-1] + g.y[1:]), g.y[-1])
+        zc = np.append(0.5 * (g.z[:-1] + g.z[1:]), g.z[-1])
+        xn, yn, zn = g.x, g.y, g.z
+        dx_c = np.append(g.x[1:] - g.x[:-1], 0.0)
+        dy_c = np.append(g.y[1:] - g.y[:-1], 0.0)
         xx_hx, yy_hx, zz_hx = np.meshgrid(xn, yc, zc, indexing="ij")
         xx_hy, yy_hy, zz_hy = np.meshgrid(xc, yn, zc, indexing="ij")
         xx_hz, yy_hz, zz_hz = np.meshgrid(xc, yc, zn, indexing="ij")
@@ -1717,8 +1720,8 @@ def run_single_fit_case(
     # Energy balance: P_in vs P_rad + P_loss_core
     tl_arr, ia_arr = grid.tL.toarray(), grid.iA.toarray()
     l_arr, ita_arr = grid.L.toarray(), grid.itA.toarray()
-    dv_h = tl_arr / ia_arr
-    dv_e = l_arr / ita_arr
+    dv_h = np.divide(tl_arr, ia_arr, out=np.zeros_like(tl_arr), where=ia_arr > 0)
+    dv_e = np.divide(l_arr, ita_arr, out=np.zeros_like(l_arr), where=ita_arr > 0)
     dv_hx = dv_h[:n_cells].reshape(nx, ny, nz, order="F")
     dv_hy = dv_h[n_cells : 2 * n_cells].reshape(nx, ny, nz, order="F")
     dv_hz = dv_h[2 * n_cells :].reshape(nx, ny, nz, order="F")
@@ -1728,10 +1731,10 @@ def run_single_fit_case(
 
     # Discrete static integral T_z^{disc,drive} = 0.5 * Re(mu_disc) * int (r x H_drive)_z dV on the same staircase
     if "hx_drive" in info and "hy_drive" in info:
-        xc_g = 0.5 * (grid.x[:-1] + grid.x[1:])
-        yc_g = 0.5 * (grid.y[:-1] + grid.y[1:])
-        zc_g = 0.5 * (grid.z[:-1] + grid.z[1:])
-        xn_g, yn_g = grid.x[:-1], grid.y[:-1]
+        xc_g = np.append(0.5 * (grid.x[:-1] + grid.x[1:]), grid.x[-1])
+        yc_g = np.append(0.5 * (grid.y[:-1] + grid.y[1:]), grid.y[-1])
+        zc_g = np.append(0.5 * (grid.z[:-1] + grid.z[1:]), grid.z[-1])
+        xn_g, yn_g = grid.x, grid.y
         xx_hx_g, yy_hx_g, _ = np.meshgrid(xn_g, yc_g, zc_g, indexing="ij")
         xx_hy_g, yy_hy_g, _ = np.meshgrid(xc_g, yn_g, zc_g, indexing="ij")
         tz_disc_drive = 0.5 * float(np.real(mu_disc)) * float(

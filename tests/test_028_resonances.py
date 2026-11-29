@@ -102,7 +102,7 @@ def test_cavity_modes(sigma, use_gpu):
     (Q to 1e-6) and Q = omega eps0 / sigma holds to O(sigma dt/eps0) ~ 5e-4.
     """
     a, b, d, dx = 0.10, 0.08, 0.06, 5e-3
-    grid = wakis.GridFIT3D(0, a, 0, b, 0, d, 20, 16, 12, verbose=0)
+    grid = wakis.GridFIT3D(0, a, 0, b, 0, d, 21, 17, 13, verbose=0)
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,
@@ -162,7 +162,7 @@ def _loaded_cavity_error(N, average, a=0.1, t_slab=0.033, eps_r=4.0):
     f_exact = brentq(g, k0[i], k0[i + 1]) * c / (2 * np.pi)
 
     dx = a / N
-    grid = wakis.GridFIT3D(0, a, 0, dx, 0, a, N, 1, N, verbose=0)
+    grid = wakis.GridFIT3D(0, a, 0, dx, 0, a, N + 1, 2, N + 1, verbose=0)
     solver = wakis.SolverFIT3D(grid, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0)
     # Ey on the z nodes is tangential to the slab face: the arithmetic mean of
     # eps over the dual cell is second-order accurate; staircasing takes the
@@ -229,7 +229,9 @@ def _disk_ringdown(dx, T, use_gpu=False, radius=0.1, n_disk=3.0, n_pml=10):
     """2D (one periodic cell along z) dielectric disk in CPML; Ez ring-down."""
     L = 0.36 + 2 * n_pml * dx
     N = round(L / dx)
-    grid = wakis.GridFIT3D(-L / 2, L / 2, -L / 2, L / 2, 0, 10 * dx, N, N, 1, verbose=0)
+    grid = wakis.GridFIT3D(
+        -L / 2, L / 2, -L / 2, L / 2, 0, 10 * dx, N + 1, N + 1, 2, verbose=0
+    )
     solver = wakis.SolverFIT3D(
         grid,
         use_gpu=use_gpu,

@@ -59,8 +59,7 @@ class Logger:
         logfile = os.path.join(self.wakeSolver["results_folder"], "wakis.log")
 
         # Write sections
-        if not os.path.exists(self.wakeSolver["results_folder"]):
-            os.mkdir(self.wakeSolver["results_folder"])
+        os.makedirs(self.wakeSolver["results_folder"], exist_ok=True)  # MPI-safe
 
         with open(logfile, "w", encoding="utf-8") as fh:
             fh.write("Simulation Parameters\n")

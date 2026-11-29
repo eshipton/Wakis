@@ -28,7 +28,7 @@ def _run(conformal, res=10, use_gpu=False):
     h = n_half * dx
     sphere = pv.Sphere(radius=R, theta_resolution=120, phi_resolution=120)
     grid = wakis.GridFIT3D(
-        -h, h, -h, h, -h, h, 2 * n_half, 2 * n_half, 2 * n_half,
+        -h, h, -h, h, -h, h, 2 * n_half + 1, 2 * n_half + 1, 2 * n_half + 1,
         stl_solids={"s": sphere}, stl_materials={"s": [N**2, 1.0]},
         conformal=conformal, verbose=0,
     )  # fmt: skip

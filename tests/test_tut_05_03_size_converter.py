@@ -147,7 +147,7 @@ def test_luneburg_calibration_and_2d_grid():
         n_pml=6,
         mesh_overrides=waveguide_width_mesh_overrides(4, width=W_OUT_TAPER),
     )
-    assert circuit.grid.Nz == 1
+    assert len(circuit.grid.dz) == 1 and circuit.grid.Nz == 2
     res_m = measure_grid_resolution(
         circuit.grid,
         min_feature_m=MIN_FEATURE_LUNEBURG,

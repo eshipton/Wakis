@@ -74,6 +74,33 @@ def test_transposed_step(bc_low, bc_high, bg, use_gpu):
                               {k: abs(v) for k, v in y.items()}).real  # fmt: skip
         assert abs(lhs - rhs) < 1e-13 * scale
 
+        if x_support is keys and y_support is keys:
+            if bc_high[0].lower() == "cpml":
+                # Mutation check: using unshifted E high-side CPML indices for H fails
+                saved = list(stepper.faces["dzx"])
+                stepper.faces["dzx"] = [
+                    (
+                        n,
+                        b,
+                        c,
+                        xp.asarray(solver.idx_x_high) if n.endswith("_high") else idx,
+                    )
+                    for n, b, c, idx in saved
+                ]
+                try:
+                    bad = stepper.step(y)
+                finally:
+                    stepper.faces["dzx"] = saved
+                assert abs(lhs - stepper.inner(x, bad)) > 1e-5 * scale
+            if "periodic" in [b.lower() for b in bc_low]:
+                # Mutation check: omitting periodic terminal-node folding fails
+                stepper.periodic = False
+                try:
+                    bad = stepper.step(y)
+                finally:
+                    stepper.periodic = True
+                assert abs(lhs - stepper.inner(x, bad)) > 1e-5 * scale
+
 
 N_2D, L_2D = 40, 0.3
 DX_2D = L_2D / N_2D
@@ -88,9 +115,9 @@ def _make_2d_solver(boundary="cpml", bg=(1.0, 1.0, 0.0), use_gpu=False):
         L_2D / 2,
         -DX_2D / 2,
         DX_2D / 2,
-        N_2D,
-        N_2D,
-        1,
+        N_2D + 1,
+        N_2D + 1,
+        2,
         verbose=0,
     )
     return wakis.SolverFIT3D(

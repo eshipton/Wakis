@@ -39,6 +39,7 @@ usersguide.md
 figures.md
 physicsguide.md
 templates.md
+mcp.md
 unstructured_roadmap.md
 performance.md
 releases.md

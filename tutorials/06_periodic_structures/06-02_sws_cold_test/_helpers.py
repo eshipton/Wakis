@@ -1065,9 +1065,9 @@ def build_2d_grating_grid(
         ymax=0.5 * b,
         zmin=0.0,
         zmax=d,
-        Nx=nx,
-        Ny=ny,
-        Nz=nz,
+        Nx=nx + 1,
+        Ny=ny + 1,
+        Nz=nz + 1,
         stl_solids={"bot": bot_vane, "top": top_vane},
         stl_materials={"bot": "pec", "top": "pec"},
         conformal=conformal,
@@ -1154,9 +1154,9 @@ def build_3d_grating_grid(
         ymax=0.5 * b,
         zmin=0.0,
         zmax=d,
-        Nx=nx,
-        Ny=ny,
-        Nz=nz,
+        Nx=nx + 1,
+        Ny=ny + 1,
+        Nz=nz + 1,
         stl_solids={"bot": bot_vane, "top": top_vane},
         stl_materials={"bot": "pec", "top": "pec"},
         conformal=conformal,
@@ -1246,9 +1246,9 @@ def build_3d_marosi_pillar_grid(
         ymax=0.5 * b,
         zmin=0.0,
         zmax=d,
-        Nx=nx,
-        Ny=ny,
-        Nz=nz,
+        Nx=nx + 1,
+        Ny=ny + 1,
+        Nz=nz + 1,
         stl_solids=stl_solids,
         stl_materials=stl_materials,
         conformal=conformal,
@@ -1300,10 +1300,9 @@ def measure_sws_mesh_metrics(
     dx_min_um = float(np.min(active_all) * 1e6)
     feat_step_m = float(np.min(spacings_m[feature_axis]))
     cells_across_feature = float(min_feature_m / feat_step_m)
-    edge_ghosts = getattr(grid, "edge_ghosts", [1, 1, 1])
-    nx_cells = max(int(grid.Nx) - int(edge_ghosts[0]), 1)
-    ny_cells = max(int(grid.Ny) - int(edge_ghosts[1]), 1)
-    nz_cells = max(int(grid.Nz) - int(edge_ghosts[2]), 1)
+    nx_cells = max(int(grid.Nx) - 1, 1)
+    ny_cells = max(int(grid.Ny) - 1, 1)
+    nz_cells = max(int(grid.Nz) - 1, 1)
     n_cells = int(nx_cells * ny_cells * nz_cells)
 
     return {
@@ -1418,10 +1417,9 @@ def project_floquet_space_harmonics(
         z_k = \\left(k + \\frac{1}{2}\\right)\\frac{d}{N_z}, \\quad
         \\beta_n = \\beta_0 + \\frac{2\\pi n}{d}.
 
-    When ``bc_z = 'bloch'``, ``SolverFIT3D`` calls ``grid.remove_edge_ghost(2)``,
-    setting ``grid.edge_ghosts[2] = 0`` and ``int(grid.Nz) = N_z``. Using
-    ``nz = int(grid.Nz) - int(grid.edge_ghosts[2])`` therefore sums over all
-    :math:`N_z` cells of the period and preserves exact discrete orthogonality
+    In the upstream ``N``-node / ``(N - 1)``-cell FIT grid, ``int(grid.Nz) - 1``
+    is the number of physical axial cells :math:`N_z` in one period, so summing
+    over ``nz = int(grid.Nz) - 1`` preserves exact discrete orthogonality
     to machine precision ($< 10^{-15}$).
 
     Parameters
@@ -1436,7 +1434,7 @@ def project_floquet_space_harmonics(
     n_harm : int, optional
         Half-width of harmonic indices :math:`n \\in [-n_{\\mathrm{harm}}, +n_{\\mathrm{harm}}]`.
     truncate_off_by_one : bool, optional
-        If True, sums over :math:`N_z - 1` cells (``nz = int(grid.Nz) - 1``)
+        If True, sums over :math:`N_z - 1` cells (``nz = int(grid.Nz) - 2``)
         instead of the full :math:`N_z`-cell period, used for mutation testing
         of discrete Floquet orthogonality. Default is False.
 
@@ -1446,11 +1444,11 @@ def project_floquet_space_harmonics(
         Dictionary with ``n_indices``, ``beta_n`` [rad/m], ``z_centers_m`` [m],
         and complex ``ez_harm`` of shape ``(2 * n_harm + 1, n_x_ez, n_y_ez)``.
     """
-    edge_ghosts = getattr(grid, "edge_ghosts", [0, 1, 0])
+    nz_full = max(int(grid.Nz) - 1, 1)
     if truncate_off_by_one:
-        nz = max(int(grid.Nz) - 1, 1)
+        nz = max(nz_full - 1, 1)
     else:
-        nz = max(int(grid.Nz) - int(edge_ghosts[2]), 1)
+        nz = nz_full
 
     d_period = float(grid.zmax - grid.zmin)
     dz_vec = np.asarray(grid.dz[:nz], dtype=float)
@@ -1731,10 +1729,9 @@ def extract_bloch_mode_dft(
     hy_raw, _ = dft.get_field("Hy")
     hz_raw, _ = dft.get_field("Hz")
 
-    edge_ghosts = getattr(grid, "edge_ghosts", [0, 1, 0])
-    nx = max(int(grid.Nx) - int(edge_ghosts[0]), 1)
-    ny = max(int(grid.Ny) - int(edge_ghosts[1]), 1)
-    nz = max(int(grid.Nz) - int(edge_ghosts[2]), 1)
+    nx = max(int(grid.Nx) - 1, 1)
+    ny = max(int(grid.Ny) - 1, 1)
+    nz = max(int(grid.Nz) - 1, 1)
     dx = lx / nx
     dy = ly / ny
     dz = lz / nz
@@ -1950,10 +1947,9 @@ def record_bloch_wave_frames(
     steps_per_cycle = max(int(round(1.0 / (mode_freq_hz * solver.dt))), n_frames)
     stride = max(steps_per_cycle // n_frames, 1)
 
-    edge_ghosts = getattr(grid, "edge_ghosts", [0, 1, 0])
-    nx = max(int(grid.Nx) - int(edge_ghosts[0]), 1)
-    ny = max(int(grid.Ny) - int(edge_ghosts[1]), 1)
-    nz = max(int(grid.Nz) - int(edge_ghosts[2]), 1)
+    nx = max(int(grid.Nx) - 1, 1)
+    ny = max(int(grid.Ny) - 1, 1)
+    nz = max(int(grid.Nz) - 1, 1)
     ix_mid = 0 if nx == 1 else nx // 2
     vac_mask_yz = solver.ieps[ix_mid, :ny, :nz, "z"] > 0.0
     frames = []
@@ -2234,9 +2230,8 @@ def build_3d_grating_graded_grid(
         z_bg_ratio=z_bg_ratio,
         grading=grading,
     )
-    edge_g = getattr(grid_2d, "edge_ghosts", [1, 1, 1])
-    y_nodes = np.asarray(grid_2d.y[: int(grid_2d.Ny) + 1 - int(edge_g[1])], dtype=float)
-    z_nodes = np.asarray(grid_2d.z[: int(grid_2d.Nz) + 1 - int(edge_g[2])], dtype=float)
+    y_nodes = np.asarray(grid_2d.y, dtype=float)
+    z_nodes = np.asarray(grid_2d.z, dtype=float)
 
     dy_min = spec.min_feature_m / float(n_feat)
     dx_wall = min(1.5 * dy_min, 0.5 * a - wb_half)

@@ -88,7 +88,7 @@ def test_small_signal_gain_spectrum_slab():
     assert cells_per_lambda_mat >= 20.0
 
     z_min, z_max = -1.2e-6, 4.2e-6
-    Nz = int(round((z_max - z_min) / dz))
+    Nz = int(round((z_max - z_min) / dz)) + 1
     grid = wakis.GridFIT3D(
         -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, z_min, z_max, 2, 2, Nz, verbose=0
     )
@@ -276,7 +276,7 @@ def test_henry_alpha_factor_transmission():
     L = 3.0e-6
     dz = 15.0e-9
     z_min, z_max = -1.2e-6, 4.2e-6
-    Nz = int(round((z_max - z_min) / dz))
+    Nz = int(round((z_max - z_min) / dz)) + 1
     grid = wakis.GridFIT3D(
         -0.5e-6, 0.5e-6, -0.5e-6, 0.5e-6, z_min, z_max, 2, 2, Nz, verbose=0
     )
@@ -465,7 +465,7 @@ def test_fabry_perot_diode_laser_li_and_slope_efficiency():
     J_tr = (q_e * d_act / eta_i) * A_rate * N_tr_fit
 
     z_min, z_max = -1.2e-6, 2.4e-6
-    Nz = int(round((z_max - z_min) / dz))
+    Nz = int(round((z_max - z_min) / dz)) + 1
     grid = wakis.GridFIT3D(
         -1.0e-6, 1.0e-6, -1.0e-6, 1.0e-6, z_min, z_max, 2, 2, Nz, verbose=0
     )
@@ -823,7 +823,7 @@ def test_modulation_response_relaxation_oscillation_and_chirp():
 
     def run_fit_chirp_slope(alpha_val):
         z_min_c, z_max_c = -1.5e-6, 2.7e-6
-        Nz_c = int(round((z_max_c - z_min_c) / dz_fit))
+        Nz_c = int(round((z_max_c - z_min_c) / dz_fit)) + 1
         grid_fit = wakis.GridFIT3D(
             -1.0e-6, 1.0e-6, -1.0e-6, 1.0e-6, z_min_c, z_max_c, 2, 2, Nz_c, verbose=0
         )
@@ -948,7 +948,7 @@ def test_carrier_photon_conservation_and_diffusion():
     N_grid, L_box = 10, 1.0e-6
     grid = wakis.GridFIT3D(
         -L_box / 2, L_box / 2, -L_box / 2, L_box / 2, -L_box / 2, L_box / 2,
-        N_grid, N_grid, N_grid, verbose=0
+        N_grid + 1, N_grid + 1, N_grid + 1, verbose=0
     )
     f0 = 200.0e12
     omega_0 = 2.0 * np.pi * f0

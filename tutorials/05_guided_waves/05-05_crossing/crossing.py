@@ -818,7 +818,7 @@ def run_single_task(task_cfg, out_dir):
         circuit.grid.y,
         circuit.grid.z,
         min_feature=MIN_FEATURE,
-        n_cells_z=int(circuit.grid.Nz),
+        n_cells_z=len(circuit.grid.dz),
         has_ghost=True,
     )
     n_steps_per_drive = int(getattr(circuit.solver, "Nt", 0))

@@ -167,7 +167,7 @@ def _case(name, use_gpu):
 
         return sim, G, rho, False
     if name == "tfsf":
-        import jax
+        jax = pytest.importorskip("jax")
         import test_039_tfsf_planewave as t39
         from wakis.inverse import flux
 
@@ -191,7 +191,7 @@ def _case(name, use_gpu):
 
         return sim, partial(_jax_G, objective), rho, True
     # test_026 cases (JAX objectives)
-    import jax
+    jax = pytest.importorskip("jax")
     import test_026_adjoint_features as t26
 
     jax.config.update("jax_enable_x64", True)
@@ -305,6 +305,33 @@ def test_reverse_corrupted_record_fails(key, use_gpu):
     assert err > 1e-6
 
 
+def test_reverse_missing_high_cpml_h_mask_fails():
+    """
+    Mutation check: if `_interior_mask` omits `idx_H_*_high`, the first
+    high-side CPML magnetic layer is treated as lossless interior and
+    time reversal produces a wrong gradient.
+    """
+    sim, G_of, rho, _ = _case("cpml", False)
+    g_store, _ = _grad(sim, rho, G_of, "store")
+    original = mem._interior_mask
+
+    def without_idx_h_high(solver):
+        inside = np.ones(solver.N, dtype=bool)
+        for d, (lo, hi) in enumerate(zip(solver.bc_low, solver.bc_high)):
+            for side, bc in (("low", lo), ("high", hi)):
+                if bc.lower() == "cpml":
+                    inside[mem._host(getattr(solver, f"idx_{'xyz'[d]}_{side}"))] = False
+        return np.concatenate([inside] * 3)
+
+    mem._interior_mask = without_idx_h_high
+    try:
+        g_bad, _ = _grad(sim, rho, G_of, "reverse")
+    finally:
+        mem._interior_mask = original
+    err = np.max(np.abs(g_bad - g_store)) / np.max(np.abs(g_store))
+    assert err > 1e-4
+
+
 def test_checkpoint_missing_state_fails():
     """
     Mutation check of the snapshot: if CPML psi arrays are left out of the
@@ -361,6 +388,7 @@ def test_nyquist_is_approximate_and_not_default():
 
 def test_auto_mode_uses_budget():
     sim, G_of, rho, _ = _case("cpml", False)
+    sim.Nt = 800
     g_store, _ = _grad(sim, rho, G_of, "store")
     rows = sim.memory_stats["peak_bytes"]
     g, _ = _grad(sim, rho, G_of, "auto", budget=2 * rows / 1e9)
@@ -511,8 +539,8 @@ def test_fused_solver_rungs(bc, use_gpu):
     if bc == "pec":
         # Same problem in a closed PEC box with ohmic loss (standard step)
         def pec_solver():
-            grid = wakis.GridFIT3D(-0.15, 0.15, -0.15, 0.15, -0.005, 0.005, 30, 30,
-                                   1, verbose=0)  # fmt: skip
+            grid = wakis.GridFIT3D(-0.15, 0.15, -0.15, 0.15, -0.005, 0.005, 31, 31,
+                                   2, verbose=0)  # fmt: skip
             return wakis.SolverFIT3D(
                 grid, bc_low=["pec", "pec", "periodic"],
                 bc_high=["pec", "pec", "periodic"], bg=[1.0, 1.0, 0.01],
@@ -558,8 +586,8 @@ def _budget_sim(use_gpu, fused=False, Nt=1500):
     import test_020_adjoint as t20
 
     def make_solver():
-        grid = wakis.GridFIT3D(-0.15, 0.15, -0.15, 0.15, -0.0025, 0.0025, 120, 120,
-                               1, verbose=0)  # fmt: skip
+        grid = wakis.GridFIT3D(-0.15, 0.15, -0.15, 0.15, -0.0025, 0.0025, 121, 121,
+                               2, verbose=0)  # fmt: skip
         kw = dict(fused=True) if fused else {}
         return wakis.SolverFIT3D(
             grid, bc_low=["cpml", "cpml", "periodic"],

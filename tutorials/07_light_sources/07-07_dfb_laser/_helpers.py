@@ -761,9 +761,9 @@ def build_1d_dfb_solver(
         0.5 * dx,
         z_min,
         z_max,
-        1,
-        1,
-        nz_total,
+        2,
+        2,
+        nz_total + 1,
         use_mpi=False,
         verbose=0,
     )
@@ -794,7 +794,6 @@ def build_1d_dfb_solver(
     eps_z = np.where(in_grat, eps_0_grat + 2.0 * float(n0) * n1 * mod, float(n0) ** 2)
     for d in ("x", "y", "z"):
         solver.ieps[:, :, :, d] = (1.0 / (eps_z * eps_0))[None, None, :]
-    solver._isolate_edge_ghosts()
     solver.update_tensors()
 
     if abs(float(gain_g0)) > 0.0:
@@ -986,9 +985,9 @@ def build_2d_slab_dfb_solver(
         0.5 * dy,
         z_min,
         z_max,
-        int(nx),
-        1,
-        nz_total,
+        int(nx) + 1,
+        2,
+        nz_total + 1,
         use_mpi=False,
         verbose=0,
     )
@@ -1016,7 +1015,6 @@ def build_2d_slab_dfb_solver(
     )
     for d in ("x", "y", "z"):
         solver.ieps[:, :, :, d] = 1.0 / (eps_2d[:, None, :] * eps_0)
-    solver._isolate_edge_ghosts()
     solver.update_tensors()
 
     if abs(float(gain_g0_core)) > 0.0:
@@ -2283,7 +2281,7 @@ def run_task_04_lasing_from_noise(
             spatial_averaging=bool(spatial_averaging),
         )
         in_grat = (meta["z_nodes"] >= -0.5 * L) & (meta["z_nodes"] <= 0.5 * L)
-        idx_x = np.flatnonzero(in_grat)
+        idx_x = np.flatnonzero(in_grat) * (solver.Nx * solver.Ny)
         solver._add_gain_edges(gain, idx_x, np.ones(idx_x.size, dtype=float))
         grp = solver._gain_groups[-1]
         grp["a1"] = grp["eps_s"].copy()

@@ -344,13 +344,12 @@ def run_cartesian_case(geometry, n_cart, conformal=False, a=1.0, length=1.2):
             a,
             0.0,
             length,
-            nx,
-            ny,
-            nz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
             stl_solids={"cavity": solid},
             stl_materials={"cavity": "vacuum"},
             conformal=conformal,
-            boundary_at_domain_edge=True,
             verbose=0,
         )
         cart_geo = "cylinder"
@@ -368,13 +367,12 @@ def run_cartesian_case(geometry, n_cart, conformal=False, a=1.0, length=1.2):
             a,
             -a,
             a,
-            nx,
-            ny,
-            nz,
+            nx + 1,
+            ny + 1,
+            nz + 1,
             stl_solids={"cavity": solid},
             stl_materials={"cavity": "vacuum"},
             conformal=conformal,
-            boundary_at_domain_edge=True,
             verbose=0,
         )
         cart_geo = "sphere"

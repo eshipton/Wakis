@@ -1012,7 +1012,7 @@ def plot_feature_mesh_zoom(
         im = ax.pcolormesh(
             x_um,
             y_um,
-            eps_r.T,
+            eps_r[:-1, :-1].T,
             cmap=figstyle.CMAP_EPS,
             shading="flat",
         )
