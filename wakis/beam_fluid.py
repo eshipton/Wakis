@@ -45,6 +45,8 @@ kinetic power theorem on the staggered grid, and has an exact Hermitian
 transpose (`AdjointStepper`).
 """
 
+from typing import ClassVar
+
 import numpy as np
 from scipy.constants import c as c_light
 from scipy.constants import e as q_e
@@ -54,6 +56,8 @@ from scipy.optimize import brentq
 from scipy.sparse import coo_matrix, csc_matrix, diags, eye
 from scipy.sparse.linalg import splu
 from scipy.special import ive, j0, j1, kve
+
+from .step_registry import Phase, StepContext, StepModule
 
 
 def relativistic_gamma(u0=None, *, beta=None, voltage=None):
@@ -786,15 +790,18 @@ class LinearizedBeam:
             return self
         self._initialize(solver)
         if not hasattr(solver, "_beams"):
-            solver._beams = []
-            solver._one_step_without_beams = solver.one_step
+            if solver.step_registry.composer == "legacy":
+                solver._beams = []
+                solver._one_step_without_beams = solver.one_step
 
-            def _step_with_beams():
-                for b in solver._beams:
-                    b._pre_step(solver)
-                solver._one_step_without_beams()
+                def _step_with_beams():
+                    _apply_beams(solver)
+                    solver._one_step_without_beams()
 
-            solver.one_step = _step_with_beams
+                solver.one_step = _step_with_beams
+            else:
+                solver.step_registry.register(BeamModule(solver))
+                solver._beams = []
         if self not in solver._beams:
             solver._beams.append(self)
         return self
@@ -885,9 +892,7 @@ class LinearizedBeam:
 
         # Dual areas dA_perp and cell volumes dV on the E_s grid
         itA_arr = solver.itA.toarray()
-        tA_all = np.divide(
-            1.0, itA_arr, out=np.zeros_like(itA_arr), where=itA_arr != 0
-        )
+        tA_all = np.divide(1.0, itA_arr, out=np.zeros_like(itA_arr), where=itA_arr != 0)
         dV_all = grid.L.toarray() * tA_all
         ieps_host = np.asarray(
             solver.ieps.array.get() if solver.use_gpu else solver.ieps.array
@@ -1611,3 +1616,126 @@ class BeamTranspose:
         out[self.v_key] = xp.asarray(out_v.ravel(), dtype=b.dtype)
         out[self.r_key] = xp.asarray(out_r.ravel(), dtype=b.dtype)
         out["E"][self.idx] += xp.asarray(delta_E.ravel(), dtype=b.dtype)
+
+
+def _apply_beams(solver) -> None:
+    """
+    Advance all attached `LinearizedBeam` instances before the base FIT step.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Solver instance holding ``_beams``.
+    """
+    for b in solver._beams:
+        b._pre_step(solver)
+
+
+class BeamModule(StepModule):
+    """
+    Step-registry module for `LinearizedBeam` source updates (phase `Phase.SOURCES`).
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Owning electromagnetic solver instance.
+    """
+
+    name: str = "beam"
+    phase: Phase = Phase.SOURCES
+    order: int = 0
+    field: str | None = None
+    owner_policy: str = "exclusive"
+    star_policy: str = "own"
+    backends: frozenset = frozenset({"numpy"})
+    mpi: str = "none"
+    halo: tuple = ()
+    is_linear: bool = True
+    runs_inline: bool = False
+    needs_clock: bool = False
+    supports: ClassVar[dict] = {"cupy": "UNVERIFIED"}
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+
+    def rows(self) -> np.ndarray:
+        """Return an empty ``int64`` array (beam owns no ``E`` or ``H`` rows)."""
+        return np.empty(0, dtype=np.int64)
+
+    def capture(self, ctx: StepContext) -> None:
+        """Return ``None`` (beam runs in `Phase.SOURCES` and owns no field rows)."""
+
+    def apply(self, ctx: StepContext) -> None:
+        """Advance all attached `LinearizedBeam` instances for the current step."""
+        _apply_beams(self.solver)
+
+    def fused_hooks(self, fused) -> tuple | None:
+        """Return ``None`` (fused GPU step is not supported for `LinearizedBeam`)."""
+        return None
+
+    def state(self) -> dict:
+        """Return live ``v1`` [m/s] and ``rho1`` [C/m^3] arrays of attached beams."""
+        beams = getattr(self.solver, "_beams", ())
+        if len(beams) == 1:
+            b = beams[0]
+            return {"v1": b.v1, "rho1": b.rho1}
+        out = {}
+        for i, b in enumerate(beams):
+            out[f"{i}.v1"] = b.v1
+            out[f"{i}.rho1"] = b.rho1
+        return out
+
+    def set_state(self, state: dict) -> None:
+        """Copy values from ``state`` into the live beam ``v1`` and ``rho1`` arrays."""
+        live = self.state()
+        for key, value in state.items():
+            if key in live:
+                live[key][...] = value
+
+    def reset(self) -> None:
+        """Zero auxiliary state arrays and reset step counters of attached beams."""
+        for b in getattr(self.solver, "_beams", ()):
+            b.reset()
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for `LinearizedBeam` source state arrays.
+
+        Formula
+        -------
+        * State arrays (``v1`` and ``rho1`` per beam): ``2 * n_beams * n_cells * itemsize`` [B],
+          where ``n_cells`` defaults to ``n_rows``.
+        * Per-step capture: ``0`` [B] (``field is None``).
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of beam cells (when ``n_cells`` is not given).
+        dtype : data-type, optional
+            State array data type (default ``"float64"``).
+        **params
+            ``n_cells`` (int, optional), ``n_beams`` (int, default 1).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": 0, "transient": 0}`` [B].
+        """
+        itemsize = int(np.dtype(dtype).itemsize)
+        n_cells = int(params.get("n_cells", n_rows))
+        n_beams = int(params.get("n_beams", 1))
+        state_b = 2 * n_beams * n_cells * itemsize
+        return {"host": state_b, "device": 0, "transient": 0}
+
+    def transpose(self, stepper=None):
+        """Return the exact `BeamTranspose` block(s) for ``stepper``, or ``None``."""
+        beams = getattr(self.solver, "_beams", ())
+        if not beams:
+            return None
+        dt = getattr(stepper, "dt", self.solver.dt)
+        ieps = getattr(stepper, "ieps", self.solver.ieps.array)
+        if len(beams) == 1:
+            return BeamTranspose(beams[0], "beam0", dt, ieps)
+        return [BeamTranspose(b, f"beam{i}", dt, ieps) for i, b in enumerate(beams)]

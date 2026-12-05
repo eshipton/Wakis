@@ -69,17 +69,20 @@ Note that the number of cells will heavily affect the simulation time (in partic
 
 Choose a **meshing method**:
 
-- `"legacy"` (default): supports uniform and nonuniform grids; uses PyVista's `select_interior_points`.
-- `"voxelize_rectilinear"`: requires a uniform grid.
+- `"auto"` (default) uses `"voxelize_rectilinear"` for uniform grids and `"legacy"` for nonuniform grids.
+- `"voxelize_rectilinear"` requires uniform spacing along each axis.
+- `"legacy"` uses PyVista's signed-distance classifier on uniform or
+  nonuniform grids. Use closed STL surfaces with outward-facing triangle
+  winding. Samples exactly on the surface are included.
 - `"implicit_distance"` and `"interior_points"` have been removed and raise
   `NotImplementedError` with a migration message.
 
 Both methods produce two boolean `Field` objects per solid:
 
-| Mask | Material coefficients | Coordinates |
-| --- | --- | --- |
+| Mask                     | Material coefficients                 | Coordinates                          |
+| ------------------------ | ------------------------------------- | ------------------------------------ |
 | `grid.primal_masks[key]` | Inverse permittivity and conductivity | `grid.primal_coords` (E/J locations) |
-| `grid.dual_masks[key]` | Inverse permeability | `grid.dual_coords` (H locations) |
+| `grid.dual_masks[key]`   | Inverse permeability                  | `grid.dual_coords` (H locations)     |
 
 Each Field stores `3 * Nx * Ny * Nz` values, one block per component. Both masks come from a **shared 2× sampling lattice**, reused for all solids. Masks include vacuum solids and are preserved by grid HDF5 save/load.
 
@@ -653,7 +656,7 @@ Points to keep in mind (details in the [physics guide](physicsguide.md)):
 
 #### Triangular and hexagonal photonic crystals: `wakis.lattices`
 
-`wakis.lattices` represents 2D triangular (Bravais) and honeycomb (two-sublattice) photonic crystals on Cartesian FIT meshes via their centred-rectangular $a \times \sqrt{3}a$ supercell, unfolds supercell bands onto the primitive hexagonal Brillouin zone along $\Gamma\text{–}M\text{–}K\text{–}\Gamma$, provides an independent 2D plane-wave-expansion (`PWE2D`) solver, and computes gauge-invariant Berry curvature and valley Chern numbers (physics guide: *Triangular and hexagonal lattices on Cartesian FIT grids*; full script: `examples/016_triangular_honeycomb_lattices.py`; tutorial: `tutorials/06_periodic_structures/06-06_valley_hall_edge_states/`):
+`wakis.lattices` represents 2D triangular (Bravais) and honeycomb (two-sublattice) photonic crystals on Cartesian FIT meshes via their centred-rectangular $a \times \sqrt{3}a$ supercell, unfolds supercell bands onto the primitive hexagonal Brillouin zone along $\Gamma\text{–}M\text{–}K\text{–}\Gamma$, provides an independent 2D plane-wave-expansion (`PWE2D`) solver, and computes gauge-invariant Berry curvature and valley Chern numbers (physics guide: *Triangular and hexagonal lattices on Cartesian FIT grids*; full script: `examples/016_triangular_honeycomb_lattices.py`; tutorial: `tutorials/07_periodic_structures/07-06_valley_hall_edge_states/`):
 
 ```python
 import numpy as np
@@ -1684,7 +1687,7 @@ lle_out = wakis.solve_lle(
 ```
 
 ```{seealso}
-See `examples/013_kerr_nonlinear_optics.py` and [Tutorial 5.11 · Kerr ($\chi^{(3)}$) Nonlinear Media in FIT and FIT-Informed Soliton Microcombs](../tutorials/05_guided_waves/05-11_kerr_microcomb/kerr_microcomb.ipynb) for complete worked examples.
+See `examples/013_kerr_nonlinear_optics.py` and [Tutorial 6.11 · Kerr ($\chi^{(3)}$) Nonlinear Media in FIT and FIT-Informed Soliton Microcombs](../tutorials/06_guided_waves/06-11_kerr_microcomb/kerr_microcomb.ipynb) for complete worked examples.
 ```
 
 ## ⚡ Relativistic Particle-in-Cell (`wakis.particles`)

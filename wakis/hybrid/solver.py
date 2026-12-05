@@ -43,6 +43,7 @@ import scipy.sparse.linalg as sla
 from scipy.constants import epsilon_0 as EPS0
 from scipy.constants import mu_0 as MU0
 
+from .._arpack import arpack_v0
 from ..subgrid3d.block import CartesianBlock
 from ..unstructured._core import cell_materials
 from ..unstructured.solver3d import whitney_mass_matrices
@@ -775,6 +776,7 @@ class HybridFIT3D:
         kk = min(A.shape[0] - 2, k + 10)
         lam = sla.eigsh(A, k=kk, M=M, sigma=sigma, which="LM", tol=1e-11,
                         ncv=min(A.shape[0] - 1, max(4 * kk, 60)),
+                        v0=arpack_v0(A.shape[0], A.dtype),
                         return_eigenvectors=False)  # fmt: skip
         lam = np.sort(lam[(lam > wl**2) & (lam < wh**2)])
         return (np.sqrt(lam) / (2 * np.pi))[:k]

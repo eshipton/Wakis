@@ -107,14 +107,14 @@ import numpy as np
 from scipy.constants import c as c_light
 from scipy.constants import e as q_e
 from scipy.constants import epsilon_0 as eps_0
-from scipy.constants import hbar
+from scipy.constants import hbar, mu_0
 from scipy.constants import k as k_B
-from scipy.constants import mu_0
 from scipy.optimize import lsq_linear
 from scipy.sparse import diags
 
 from .dispersive import (
     Debye,
+    DispersiveEModule,
     DispersiveMaterial,
     Drude,
     Lorentz,
@@ -126,6 +126,7 @@ from .dispersive import (
 def _host(arr):
     """Return a host NumPy array from a NumPy or CuPy array."""
     return arr.get() if hasattr(arr, "get") else np.asarray(arr)
+
 
 ETA0 = np.sqrt(mu_0 / eps_0)
 _AXES = ("x", "y", "z")
@@ -306,7 +307,12 @@ def resistive_sheet(sigma_s=None, *, R_s=None, name="resistive_sheet"):
         poles=(),
         sigma_s=float(sigma_s),
         name=name,
-        meta={"model": "resistive", "R_s": (0.0 if np.isinf(sigma_s) else 1.0 / sigma_s if sigma_s > 0 else np.inf)},
+        meta={
+            "model": "resistive",
+            "R_s": (
+                0.0 if np.isinf(sigma_s) else 1.0 / sigma_s if sigma_s > 0 else np.inf
+            ),
+        },
     )
 
 
@@ -489,7 +495,9 @@ def metal_sheet(
             delta_ref = np.sqrt(2.0 / (2.0 * np.pi * f_ref * mu * sigma))
             mode = "thin" if thickness < delta_ref else "sibc"
         else:
-            raise ValueError("Provide `thickness` (for thin film) or `f0`/`f_range` (for SIBC).")
+            raise ValueError(
+                "Provide `thickness` (for thin film) or `f0`/`f_range` (for SIBC)."
+            )
 
     if mode in ("thin", "dc"):
         if thickness is None or thickness <= 0:
@@ -537,7 +545,9 @@ def metal_sheet(
 
     fmin, fmax = float(f_range[0]), float(f_range[1])
     if fmin <= 0 or fmax <= fmin:
-        raise ValueError(f"f_range=(fmin, fmax) must satisfy 0 < fmin < fmax, got {f_range}.")
+        raise ValueError(
+            f"f_range=(fmin, fmax) must satisfy 0 < fmin < fmax, got {f_range}."
+        )
     n_poles = int(n_poles)
     if n_poles < 1:
         raise ValueError(f"n_poles must be >= 1, got {n_poles}.")
@@ -583,7 +593,9 @@ def metal_sheet(
     return mat
 
 
-def sheet_transmission_reflection(sigma_s, f=None, theta=0.0, polarization="te", eta=ETA0):
+def sheet_transmission_reflection(
+    sigma_s, f=None, theta=0.0, polarization="te", eta=ETA0
+):
     """
     Analytic transmission and reflection coefficients of a zero-thickness sheet
     in a homogeneous medium of wave impedance :math:`\\eta`.
@@ -674,7 +686,9 @@ def salisbury_screen_reflection(sigma_s, d, f, eta=ETA0):
     return r, np.abs(r) ** 2
 
 
-def _coerce_sheet_spec(spec, *, R_s=None, thickness=None, mode="auto", f0=None, f_range=None, n_poles=3):
+def _coerce_sheet_spec(
+    spec, *, R_s=None, thickness=None, mode="auto", f0=None, f_range=None, n_poles=3
+):
     """Convert a single component's sheet specification to ``'pec'``, ``None``, or a ``SheetMaterial``."""
     if R_s is not None and spec is None:
         if R_s == 0:
@@ -691,7 +705,9 @@ def _coerce_sheet_spec(spec, *, R_s=None, thickness=None, mode="auto", f0=None, 
         return spec
     if isinstance(spec, (Drude, Lorentz, Debye)):
         return SheetMaterial(poles=[spec], sigma_s=0.0)
-    if isinstance(spec, (list, tuple)) and all(isinstance(p, (Drude, Lorentz, Debye)) for p in spec):
+    if isinstance(spec, (list, tuple)) and all(
+        isinstance(p, (Drude, Lorentz, Debye)) for p in spec
+    ):
         return SheetMaterial(poles=list(spec), sigma_s=0.0)
     if np.isscalar(spec):
         val = float(spec)
@@ -748,7 +764,9 @@ class SubcellMixin:
     thin-wire (:meth:`add_thin_wire`) models.
     """
 
-    def _parse_sheet_geometry(self, sheet_or_box, plane, normal, position, center, size):
+    def _parse_sheet_geometry(
+        self, sheet_or_box, plane, normal, position, center, size
+    ):
         """
         Resolve sheet geometry into ``(axis_w, k0, bounds_uv, tri_uv)``.
 
@@ -768,7 +786,11 @@ class SubcellMixin:
         mesh_obj = None
 
         # Handle plane=("z", z0) tuple shorthand
-        if isinstance(plane, (tuple, list)) and len(plane) == 2 and isinstance(plane[0], str):
+        if (
+            isinstance(plane, (tuple, list))
+            and len(plane) == 2
+            and isinstance(plane[0], str)
+        ):
             plane, position = plane[0], float(plane[1])
 
         # Inspect sheet_or_box
@@ -806,7 +828,9 @@ class SubcellMixin:
                         f"or (6,) as bounds, got {arr.shape}."
                     )
             else:
-                raise TypeError(f"Unsupported sheet_or_box type: {type(sheet_or_box)!r}.")
+                raise TypeError(
+                    f"Unsupported sheet_or_box type: {type(sheet_or_box)!r}."
+                )
 
         # Determine normal axis
         axis_w = None
@@ -891,7 +915,10 @@ class SubcellMixin:
         n_w = n_xyz[axis_w]
         coords_w = nodes[axis_w][:n_w]
         dw_min = float(np.min(np.diff(nodes[axis_w])))
-        if position < nodes[axis_w][0] - 0.5 * dw_min or position > dom_hi[axis_w] + 0.5 * dw_min:
+        if (
+            position < nodes[axis_w][0] - 0.5 * dw_min
+            or position > dom_hi[axis_w] + 0.5 * dw_min
+        ):
             raise ValueError(
                 f"Sheet position {'xyz'[axis_w]}={position} lies outside the grid domain "
                 f"[{nodes[axis_w][0]}, {dom_hi[axis_w]}]."
@@ -906,7 +933,9 @@ class SubcellMixin:
             )
         return axis_w, k0, bounds_uv, tri_uv
 
-    def _sheet_component_edges(self, axis_w, k0, comp_axis, other_axis, a_min, a_max, b_min, b_max, tri_uv=None):
+    def _sheet_component_edges(
+        self, axis_w, k0, comp_axis, other_axis, a_min, a_max, b_min, b_max, tri_uv=None
+    ):
         """
         Compute flat E indices and in-plane coverage fractions ``f_e in [0, 1]``
         for tangential component `comp_axis` on grid plane ``axis_w = k0``.
@@ -924,7 +953,9 @@ class SubcellMixin:
         a_lo = coords_a[ia_all]
         a_hi = coords_a[ia_all + 1]
         da = a_hi - a_lo
-        frac_a = np.clip((np.minimum(a_hi, a_max) - np.maximum(a_lo, a_min)) / da, 0.0, 1.0)
+        frac_a = np.clip(
+            (np.minimum(a_hi, a_max) - np.maximum(a_lo, a_min)) / da, 0.0, 1.0
+        )
 
         # Dual intervals along other_axis around nodes ib = 0 .. n_b - 1
         max_ib = n_b
@@ -961,7 +992,9 @@ class SubcellMixin:
             b_mid = 0.5 * (coords_b[:-1] + coords_b[1:])
             b_dual_lo = np.r_[coords_b[0], b_mid[: max_ib - 1]]
             b_dual_hi = np.r_[b_mid[: max_ib - 1], coords_b[max_ib - 1]]
-            qb = b_dual_lo[:, None] + (b_dual_hi - b_dual_lo)[:, None] * q_pts[None, :]  # (n_ib, 4)
+            qb = (
+                b_dual_lo[:, None] + (b_dual_hi - b_dual_lo)[:, None] * q_pts[None, :]
+            )  # (n_ib, 4)
             QA, QB = np.meshgrid(qa.ravel(), qb.ravel(), indexing="ij")
             if comp_axis == u_ax:
                 inside = _point_in_triangles_2d(QA, QB, tri_uv)
@@ -1015,33 +1048,21 @@ class SubcellMixin:
         )
         self._check_dispersive_stable(eff_mat)
 
-        if not hasattr(self, "_dispersive_groups"):
+        first_group = not hasattr(self, "_dispersive_groups")
+        if first_group:
             self._dispersive_groups = []
-            fused = getattr(self, "_fused_step", None)
-            if (
-                fused is not None
-                and self.one_step is fused
-                and np.dtype(self.dtype) == np.float64
-            ):
-                from .gpu_fused import ADEHooks
-
-                hooks = ADEHooks(self)
-                fused.pre.append(hooks.pre)
-                fused.post.append(hooks.post)
-            elif (
-                getattr(self, "activate_abc", False)
-                and self.one_step == self._one_step_with_abc
-            ):
-                self._one_step_nondispersive = self._one_step_backend
-                self._one_step_backend = self._one_step_dispersive
-            else:
-                self._one_step_nondispersive = self.one_step
-                self.one_step = self._one_step_dispersive
 
         # Later assignments on the same edges override earlier groups
-        for group in self._dispersive_groups:
+        new_index = len(self._dispersive_groups)
+        for old_index, group in enumerate(self._dispersive_groups):
             old = ~np.isin(group["idx_host"], idx)
             if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"dispersive_e[{new_index}]",
+                        f"dispersive_e[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                    )
                 _restrict_group(group, old, self.E.xp)
 
         eps_s = 1.0 / (eps_0 * ieps[idx])
@@ -1066,6 +1087,37 @@ class SubcellMixin:
         self._dispersive_groups = [
             g for g in self._dispersive_groups if g["idx_host"].size
         ] + [group]
+        if self.step_registry.composer == "legacy":
+            if first_group:
+                fused = getattr(self, "_fused_step", None)
+                if (
+                    fused is not None
+                    and self.one_step is fused
+                    and np.dtype(self.dtype) == np.float64
+                ):
+                    from .gpu_fused import ADEHooks
+
+                    hooks = ADEHooks(self)
+                    fused.pre.append(hooks.pre)
+                    fused.post.append(hooks.post)
+                elif (
+                    getattr(self, "activate_abc", False)
+                    and self.one_step == self._one_step_with_abc
+                ):
+                    self._one_step_nondispersive = self._one_step_backend
+                    self._one_step_backend = self._one_step_dispersive
+                else:
+                    self._one_step_nondispersive = self.one_step
+                    self.one_step = self._one_step_dispersive
+        else:
+            module = getattr(self, "_dispersive_e_module", None)
+            if module is None:
+                module = DispersiveEModule(self)
+                self._dispersive_e_module = module
+            self.step_registry.register(module)
+        from . import tensor_averaging
+
+        tensor_averaging.refresh_exclusion(self)
 
     def _set_pec_edges(self, idx):
         """Zero tangential ``ieps`` and ``E`` on flat E indices ``idx`` and update operators."""
@@ -1076,7 +1128,11 @@ class SubcellMixin:
         idx_dev = xp.asarray(idx)
         self.ieps.array[idx_dev] = 0.0
         self.E.array[idx_dev] = 0.0
-        if not self.activate_cpml and hasattr(self, "itDaiDepsDstC") and self.itDaiDepsDstC is not None:
+        if (
+            not self.activate_cpml
+            and hasattr(self, "itDaiDepsDstC")
+            and self.itDaiDepsDstC is not None
+        ):
             scale = xp.ones(3 * self.N, dtype=self.dtype)
             scale[idx_dev] = 0.0
             _scale_operator_rows(self.itDaiDepsDstC, scale, xp)
@@ -1171,7 +1227,13 @@ class SubcellMixin:
         u_name, v_name = _AXES[u_ax], _AXES[v_ax]
 
         # Resolve isotropic vs anisotropic (u, v) specifications
-        kw = dict(thickness=thickness, mode=mode, f0=f0, f_range=f_range, n_poles=n_poles)
+        kw = {
+            "thickness": thickness,
+            "mode": mode,
+            "f0": f0,
+            "f_range": f_range,
+            "n_poles": n_poles,
+        }
         if isinstance(spec, dict):
             spec_u = _coerce_sheet_spec(spec.get(u_name, 0.0), **kw)
             spec_v = _coerce_sheet_spec(spec.get(v_name, 0.0), **kw)
@@ -1337,7 +1399,11 @@ class SubcellMixin:
 
             iu = int(np.argmin(np.abs(nodes[u_ax][: n_xyz[u_ax]] - p0[u_ax])))
             iv = int(np.argmin(np.abs(nodes[v_ax][: n_xyz[v_ax]] - p0[v_ax])))
-            w_lo, w_hi = (p0[axis_w], p1[axis_w]) if p0[axis_w] <= p1[axis_w] else (p1[axis_w], p0[axis_w])
+            w_lo, w_hi = (
+                (p0[axis_w], p1[axis_w])
+                if p0[axis_w] <= p1[axis_w]
+                else (p1[axis_w], p0[axis_w])
+            )
             k_start = int(np.argmin(np.abs(nodes[axis_w][: n_xyz[axis_w]] - w_lo)))
             k_stop = int(np.argmin(np.abs(nodes[axis_w][: n_xyz[axis_w]] - w_hi)))
             if k_stop <= k_start:
@@ -1376,28 +1442,55 @@ class SubcellMixin:
         # Determine gap edges (left open for lumped port / element)
         gap_flat_set = set()
         if gap is not None:
-            gaps = gap if isinstance(gap, (list, tuple)) and not (
-                len(gap) == 2 and np.asarray(gap[0]).shape == (3,)
-            ) else [gap]
+            gaps = (
+                gap
+                if isinstance(gap, (list, tuple))
+                and not (len(gap) == 2 and np.asarray(gap[0]).shape == (3,))
+                else [gap]
+            )
             for g in gaps:
-                if isinstance(g, str) and g.strip().lower() in ("center", "centre", "mid", "middle"):
+                if isinstance(g, str) and g.strip().lower() in (
+                    "center",
+                    "centre",
+                    "mid",
+                    "middle",
+                ):
                     mid_edge = wire_edges[len(wire_edges) // 2]
                     c_ax, ix, iy, iz = mid_edge
                     gap_flat_set.add(
-                        int(np.ravel_multi_index((ix, iy, iz), n_xyz, order="F") + c_ax * self.N)
+                        int(
+                            np.ravel_multi_index((ix, iy, iz), n_xyz, order="F")
+                            + c_ax * self.N
+                        )
                     )
-                elif hasattr(g, "component") and hasattr(g, "center") and hasattr(g, "size"):
+                elif (
+                    hasattr(g, "component")
+                    and hasattr(g, "center")
+                    and hasattr(g, "size")
+                ):
                     c_ax = _AXES.index(g.component)
-                    ind, _ = self.grid.region_indices("E", g.component, g.center, g.size)
+                    ind, _ = self.grid.region_indices(
+                        "E", g.component, g.center, g.size
+                    )
                     II, JJ, KK = np.meshgrid(*ind, indexing="ij")
-                    fl = (c_ax * self.N + II + self.Nx * JJ + self.Nx * self.Ny * KK).ravel()
+                    fl = (
+                        c_ax * self.N + II + self.Nx * JJ + self.Nx * self.Ny * KK
+                    ).ravel()
                     gap_flat_set.update(int(x) for x in fl)
-                elif isinstance(g, (tuple, list)) and len(g) == 2 and np.asarray(g[0]).shape == (3,):
+                elif (
+                    isinstance(g, (tuple, list))
+                    and len(g) == 2
+                    and np.asarray(g[0]).shape == (3,)
+                ):
                     c_center, c_size = np.asarray(g[0], float), np.asarray(g[1], float)
                     for c_ax in range(3):
-                        ind, _ = self.grid.region_indices("E", _AXES[c_ax], c_center, c_size)
+                        ind, _ = self.grid.region_indices(
+                            "E", _AXES[c_ax], c_center, c_size
+                        )
                         II, JJ, KK = np.meshgrid(*ind, indexing="ij")
-                        fl = (c_ax * self.N + II + self.Nx * JJ + self.Nx * self.Ny * KK).ravel()
+                        fl = (
+                            c_ax * self.N + II + self.Nx * JJ + self.Nx * self.Ny * KK
+                        ).ravel()
                         gap_flat_set.update(int(x) for x in fl)
                 elif np.isscalar(g):
                     pos_g = float(g)
@@ -1405,17 +1498,24 @@ class SubcellMixin:
                     best_edge = min(
                         wire_edges,
                         key=lambda e: abs(
-                            0.5 * (nodes[e[0]][e[1 + e[0]]] + nodes[e[0]][e[1 + e[0]] + 1]) - pos_g
+                            0.5
+                            * (nodes[e[0]][e[1 + e[0]]] + nodes[e[0]][e[1 + e[0]] + 1])
+                            - pos_g
                         ),
                     )
                     c_ax, ix, iy, iz = best_edge
                     gap_flat_set.add(
-                        int(np.ravel_multi_index((ix, iy, iz), n_xyz, order="F") + c_ax * self.N)
+                        int(
+                            np.ravel_multi_index((ix, iy, iz), n_xyz, order="F")
+                            + c_ax * self.N
+                        )
                     )
                 else:
                     raise ValueError(f"Unsupported gap specification: {g!r}.")
 
-        use_corr = bool(correction) and bool(getattr(self, "_thin_wire_correction_enabled", True))
+        use_corr = bool(correction) and bool(
+            getattr(self, "_thin_wire_correction_enabled", True)
+        )
         ieps_host = _host(self.ieps.array).copy()
         imu_host = _host(self.imu.array).copy()
         ieps_new = ieps_host.copy()
@@ -1425,11 +1525,17 @@ class SubcellMixin:
             self._thin_wire_pec_edges = {}
 
         # Determine if wire is lossy or PEC
-        is_lossy = (sigma is not None) or (R_per_m is not None) or (str(material).lower() not in ("pec",))
+        is_lossy = (
+            (sigma is not None)
+            or (R_per_m is not None)
+            or (str(material).lower() not in ("pec",))
+        )
         if is_lossy:
             if R_per_m is None:
                 if sigma is None or sigma <= 0:
-                    raise ValueError("Lossy thin wire requires `sigma > 0` [S/m] or `R_per_m > 0` [Ohm/m].")
+                    raise ValueError(
+                        "Lossy thin wire requires `sigma > 0` [S/m] or `R_per_m > 0` [Ohm/m]."
+                    )
                 R_per_m = 1.0 / (np.pi * radius**2 * float(sigma))
             elif R_per_m <= 0:
                 raise ValueError(f"R_per_m must be > 0, got {R_per_m}.")
@@ -1437,7 +1543,9 @@ class SubcellMixin:
         wire_flat_all = []
         wire_flat_active = []
         for axis_w, ix, iy, iz in wire_edges:
-            flat_e = int(np.ravel_multi_index((ix, iy, iz), n_xyz, order="F") + axis_w * self.N)
+            flat_e = int(
+                np.ravel_multi_index((ix, iy, iz), n_xyz, order="F") + axis_w * self.N
+            )
             wire_flat_all.append(flat_e)
             if flat_e not in gap_flat_set:
                 wire_flat_active.append(flat_e)
@@ -1449,9 +1557,13 @@ class SubcellMixin:
             ijk = [ix, iy, iz]
             iu, iv = ijk[u_ax], ijk[v_ax]
             du_plus = float(nodes[u_ax][iu + 1] - nodes[u_ax][iu])
-            du_minus = float(nodes[u_ax][iu] - nodes[u_ax][iu - 1]) if iu > 0 else du_plus
+            du_minus = (
+                float(nodes[u_ax][iu] - nodes[u_ax][iu - 1]) if iu > 0 else du_plus
+            )
             dv_plus = float(nodes[v_ax][iv + 1] - nodes[v_ax][iv])
-            dv_minus = float(nodes[v_ax][iv] - nodes[v_ax][iv - 1]) if iv > 0 else dv_plus
+            dv_minus = (
+                float(nodes[v_ax][iv] - nodes[v_ax][iv - 1]) if iv > 0 else dv_plus
+            )
 
             # 4 circulating H faces around wire segment:
             # H_u at (iu, iv, kw) and (iu, iv - 1, kw) have width dv along v_ax
@@ -1459,7 +1571,9 @@ class SubcellMixin:
                 if 0 <= jv < n_xyz[v_ax] - 1:
                     h_ijk = list(ijk)
                     h_ijk[v_ax] = jv
-                    h_flat = int(np.ravel_multi_index(h_ijk, n_xyz, order="F") + u_ax * self.N)
+                    h_flat = int(
+                        np.ravel_multi_index(h_ijk, n_xyz, order="F") + u_ax * self.N
+                    )
                     m_loc = 0.5 * np.log(dv_loc / radius)
                     imu_scale[h_flat] = min(imu_scale[h_flat], 1.0 / m_loc)
 
@@ -1468,7 +1582,9 @@ class SubcellMixin:
                 if 0 <= ju < n_xyz[u_ax] - 1:
                     h_ijk = list(ijk)
                     h_ijk[u_ax] = ju
-                    h_flat = int(np.ravel_multi_index(h_ijk, n_xyz, order="F") + v_ax * self.N)
+                    h_flat = int(
+                        np.ravel_multi_index(h_ijk, n_xyz, order="F") + v_ax * self.N
+                    )
                     m_loc = 0.5 * np.log(du_loc / radius)
                     imu_scale[h_flat] = min(imu_scale[h_flat], 1.0 / m_loc)
 
@@ -1477,10 +1593,18 @@ class SubcellMixin:
         # Node radial & tip capacitance scaling: w_node = (2 / degree) * m
         if use_corr:
             for (nx, ny, nz), deg in node_degrees.items():
-                n_ijk = (nx, ny, nz)
-                dx_loc = float(nodes[0][min(nx, n_xyz[0] - 2) + 1] - nodes[0][min(nx, n_xyz[0] - 2)])
-                dy_loc = float(nodes[1][min(ny, n_xyz[1] - 2) + 1] - nodes[1][min(ny, n_xyz[1] - 2)])
-                dz_loc = float(nodes[2][min(nz, n_xyz[2] - 2) + 1] - nodes[2][min(nz, n_xyz[2] - 2)])
+                dx_loc = float(
+                    nodes[0][min(nx, n_xyz[0] - 2) + 1]
+                    - nodes[0][min(nx, n_xyz[0] - 2)]
+                )
+                dy_loc = float(
+                    nodes[1][min(ny, n_xyz[1] - 2) + 1]
+                    - nodes[1][min(ny, n_xyz[1] - 2)]
+                )
+                dz_loc = float(
+                    nodes[2][min(nz, n_xyz[2] - 2) + 1]
+                    - nodes[2][min(nz, n_xyz[2] - 2)]
+                )
                 d_loc = (dx_loc, dy_loc, dz_loc)
 
                 # Incident primary E edges at node (nx, ny, nz): along each axis c,
@@ -1495,7 +1619,10 @@ class SubcellMixin:
                         e_ijk[c_ax] += offset
                         if not (0 <= e_ijk[c_ax] < n_xyz[c_ax] - 1):
                             continue
-                        e_flat = int(np.ravel_multi_index(e_ijk, n_xyz, order="F") + c_ax * self.N)
+                        e_flat = int(
+                            np.ravel_multi_index(e_ijk, n_xyz, order="F")
+                            + c_ax * self.N
+                        )
                         if e_flat in wire_flat_set:
                             continue
                         if ieps_host[e_flat] == 0.0:
@@ -1509,9 +1636,12 @@ class SubcellMixin:
                                 f_ijk[o_ax] += f_off
                                 if 0 <= f_ijk[o_ax] < n_xyz[o_ax] - 1:
                                     f_flat = int(
-                                        np.ravel_multi_index(f_ijk, n_xyz, order="F") + f_ax * self.N
+                                        np.ravel_multi_index(f_ijk, n_xyz, order="F")
+                                        + f_ax * self.N
                                     )
-                                    imu_scale[f_flat] = min(imu_scale[f_flat], 1.0 / w_node)
+                                    imu_scale[f_flat] = min(
+                                        imu_scale[f_flat], 1.0 / w_node
+                                    )
 
         # Apply PEC or lossy wire conductivity on active wire segments
         if not is_lossy:
@@ -1528,11 +1658,17 @@ class SubcellMixin:
         xp = self.E.xp
         mod_e = np.flatnonzero(ieps_new != ieps_host)
         if mod_e.size:
-            self.ieps.array[xp.asarray(mod_e)] = xp.asarray(ieps_new[mod_e], dtype=self.dtype)
+            self.ieps.array[xp.asarray(mod_e)] = xp.asarray(
+                ieps_new[mod_e], dtype=self.dtype
+            )
             pec_e = mod_e[ieps_new[mod_e] == 0.0]
             if pec_e.size:
                 self.E.array[xp.asarray(pec_e)] = 0.0
-            if not self.activate_cpml and hasattr(self, "itDaiDepsDstC") and self.itDaiDepsDstC is not None:
+            if (
+                not self.activate_cpml
+                and hasattr(self, "itDaiDepsDstC")
+                and self.itDaiDepsDstC is not None
+            ):
                 scale_e = np.ones(3 * self.N, dtype=self.dtype)
                 with np.errstate(divide="ignore", invalid="ignore"):
                     ratio_e = np.where(
@@ -1546,8 +1682,14 @@ class SubcellMixin:
         mod_h = np.flatnonzero(imu_scale != 1.0)
         if mod_h.size:
             imu_new = imu_host * imu_scale
-            self.imu.array[xp.asarray(mod_h)] = xp.asarray(imu_new[mod_h], dtype=self.dtype)
-            if not self.activate_cpml and hasattr(self, "tDsiDmuiDaC") and self.tDsiDmuiDaC is not None:
+            self.imu.array[xp.asarray(mod_h)] = xp.asarray(
+                imu_new[mod_h], dtype=self.dtype
+            )
+            if (
+                not self.activate_cpml
+                and hasattr(self, "tDsiDmuiDaC")
+                and self.tDsiDmuiDaC is not None
+            ):
                 scale_h = np.ones(3 * self.N, dtype=self.dtype)
                 scale_h[mod_h] = imu_scale[mod_h]
                 _scale_operator_rows(self.tDsiDmuiDaC, xp.asarray(scale_h), xp)
@@ -1558,7 +1700,9 @@ class SubcellMixin:
         if is_lossy and wire_flat_active:
             idx_lossy = np.asarray(wire_flat_active, dtype=int)
             itA_wire = self.grid.itA.toarray()[idx_lossy]
-            lossy_mat = DispersiveMaterial(1.0, [], sigma=1.0 / float(R_per_m), name="lossy_wire")
+            lossy_mat = DispersiveMaterial(
+                1.0, [], sigma=1.0 / float(R_per_m), name="lossy_wire"
+            )
             self._register_sheet_group(lossy_mat, idx_lossy, itA_wire)
 
         info = {
@@ -1593,10 +1737,13 @@ class SubcellMixin:
                 continue
             ieps_val, b_row = entry
             self.ieps.array[int(flat_e)] = ieps_val
-            if B is not None and b_row is not None and getattr(B, "format", "csr") == "csr":
+            if (
+                B is not None
+                and b_row is not None
+                and getattr(B, "format", "csr") == "csr"
+            ):
                 s0, s1 = int(B.indptr[int(flat_e)]), int(B.indptr[int(flat_e) + 1])
                 B.data[s0:s1] = xp.asarray(b_row, dtype=self.dtype)
             reopened = True
         if reopened and not self.activate_cpml and hasattr(self, "iDeps"):
             self.iDeps = diags(_host(self.ieps.toarray()), dtype=self.dtype)
-

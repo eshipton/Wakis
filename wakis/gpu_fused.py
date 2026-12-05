@@ -889,6 +889,9 @@ class FusedStep:
             out += [s.J_old, s.sigma.array]
         if not self.cpml:
             out += [self._rows(k).val for k in ("tDsiDmuiDaC", "itDaiDepsDstC")]
+        op = getattr(s, "tensor_operator", None)
+        if op is not None and op.Kp is not None:
+            out += [op.rows_dev, op.Kp.data, op.Kp.indptr]
         return out
 
 

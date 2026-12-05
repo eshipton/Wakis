@@ -34,6 +34,7 @@ from scipy.constants import epsilon_0 as eps_0
 from scipy.constants import mu_0
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
+from .._arpack import arpack_v0
 from ._core import (
     ETA_0,
     CapacitiveUpdate,
@@ -585,6 +586,7 @@ class UnstructuredFIT3D:
             OPinv=OPinv,
             ncv=max(4 * n_modes + 10, 40),
             tol=1e-10,
+            v0=arpack_v0(n, K.dtype),
         )
         keep = np.flatnonzero(w2 > 1e-6 * sigma)
         w2, vec = w2[keep], vec[:, keep]

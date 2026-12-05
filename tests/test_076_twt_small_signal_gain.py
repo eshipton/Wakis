@@ -1,4 +1,4 @@
-"""Falsifiable physics, code-path mutation, and quantitative-summary tests for Tutorial 8.6 (TWT small-signal gain)."""
+"""Falsifiable physics, code-path mutation, and quantitative-summary tests for Tutorial 9.6 (TWT small-signal gain)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TUTORIAL_DIR = REPO_ROOT / "tutorials/08_vacuum_electronics/08-06_twt_small_signal_gain"
+TUTORIAL_DIR = REPO_ROOT / "tutorials/09_vacuum_electronics/09-06_twt_small_signal_gain"
 if str(TUTORIAL_DIR) not in sys.path:
     sys.path.insert(0, str(TUTORIAL_DIR))
 

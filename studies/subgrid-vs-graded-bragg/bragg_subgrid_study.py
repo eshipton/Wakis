@@ -3,7 +3,7 @@
 # Copyright (c) CERN, 2024.                   #
 # ########################################### #
 
-"""Reproducible study: 2D EIM silicon Bragg grating (Tutorial 6.1) on the subgridded
+"""Reproducible study: 2D EIM silicon Bragg grating (Tutorial 7.1) on the subgridded
 quadtree mesh (`SubgridPICSimulation`) vs the graded tensor-product Cartesian
 mesh (`PICSimulation`) — computational cost at equal accuracy.
 
@@ -48,7 +48,7 @@ from scipy.sparse.linalg import eigsh  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
-T18_DIR = REPO_ROOT / "tutorials" / "06_periodic_structures" / "06-01_bragg_grating"
+T18_DIR = REPO_ROOT / "tutorials" / "07_periodic_structures" / "07-01_bragg_grating"
 
 for _p in (str(REPO_ROOT), str(T18_DIR)):
     if _p not in sys.path:

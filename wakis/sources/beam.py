@@ -102,6 +102,8 @@ class Beam:
         t : float
             Current simulation time [s].
         """
+        t = float(t)
+        dt = float(solver.dt)
         if self.is_first_update:
             self._initialize(solver, t)
         tete = getattr(solver, "scheme", "yee") == "tete"
@@ -113,13 +115,11 @@ class Beam:
             # (`wakis.tete`, physics guide)
             profile = 0.5 * (
                 self._compute_longitudinal_profile(solver.tz[1:], t, self.zmin)
-                + self._compute_longitudinal_profile(
-                    solver.tz[1:], t + solver.dt, self.zmin
-                )
+                + self._compute_longitudinal_profile(solver.tz[1:], t + dt, self.zmin)
             )
         else:
             profile = self._compute_longitudinal_profile(
-                solver.tz[1:], t + solver.dt / 2, self.zmin
+                solver.tz[1:], t + 0.5 * dt, self.zmin
             )
         # The terminal Jz edge has zero primal length at the physical high face.
         if not solver.use_mpi or solver.rank == solver.size - 1:
@@ -131,7 +131,9 @@ class Beam:
 
     def _compute_longitudinal_profile(self, z_pos, t, zmin):
         """Return the normalized Gaussian bunch profile at ``z_pos`` and ``t``."""
-        source_offset = zmin - self.v * self.ti
+        z_pos = np.asarray(z_pos, dtype=np.float64)
+        t = np.asarray(t, dtype=np.float64)
+        source_offset = float(zmin) - self.v * float(self.ti)
         s = (z_pos - self.v * t) - source_offset
         return (
             1
@@ -206,6 +208,8 @@ class Beam:
 
     def _update_tfsf(self, solver, t, profile):
         """Update the current and transverse fields inside the TF/SF region."""
+        t = float(t)
+        dt = float(solver.dt)
         # [C] [m/s] [1/m] / [m] / [m] = [A/m²]
         Jprofile = (
             self.q
@@ -226,8 +230,8 @@ class Beam:
         tete = getattr(solver, "scheme", "yee") == "tete"
         # TE/TM stores ex, ey at half-integer and hx, hy at integer times:
         # the injected E (H) is sampled half a step later (earlier) than Yee
-        t_E = t + solver.dt / 2 if tete else t
-        t_H = t if tete else t + solver.dt / 2
+        t_E = t + 0.5 * dt if tete else t
+        t_H = t if tete else t + 0.5 * dt
         if self.at_low_boundary:
             Einj_x, Einj_y, _, _ = self.get_injected_2D_slice(
                 solver, solver.z[self.j_start], t_E, side="low"
@@ -254,7 +258,7 @@ class Beam:
 
         # At 8 sigma the omitted Gaussian charge is about 6e-16 of the bunch;
         # earlier truncation leaves an exit offset.
-        z_source = self.zmin + self.v * (t + solver.dt / 2 - self.ti)
+        z_source = self.zmin + self.v * (t + 0.5 * dt - self.ti)
         if z_source - self.high_plane > self.tfsf_truncation * self.sigmaz:
             solver.injection_done = True
             del solver.E_trans, solver.H_trans

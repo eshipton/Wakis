@@ -41,13 +41,14 @@ REQUIRED_HEADINGS = [
     "About",
     "Chapter 1 · Fields on a Grid",
     "Chapter 2 · Materials",
-    "Chapter 3 · Diffraction and Scattering",
-    "Chapter 4 · Radiation and Antennas",
-    "Chapter 5 · Guided Waves",
-    "Chapter 6 · Periodic Structures",
-    "Chapter 7 · Light Sources",
-    "Chapter 8 · Vacuum Electronics",
-    "Chapter 9 · Inverse Design",
+    "Chapter 3 · Nonlinear and Time-Varying Materials",
+    "Chapter 4 · Diffraction and Scattering",
+    "Chapter 5 · Radiation and Antennas",
+    "Chapter 6 · Guided Waves",
+    "Chapter 7 · Periodic Structures",
+    "Chapter 8 · Light Sources",
+    "Chapter 9 · Vacuum Electronics",
+    "Chapter 10 · Inverse Design",
     "Appendix · Solver Features and How-Tos",
     "Standalone scripts",
     "Upstream Wakis notebooks",
@@ -276,15 +277,15 @@ def run_mutation_checks(text: str, repo_root: Path) -> None:
         "Mutation check 3 failed: broken anchor link was not detected"
     )
 
-    # Mutation 4: missing built tutorial entry (remove 3.4 entry)
+    # Mutation 4: missing built tutorial entry (remove 4.4 entry)
     mut_tut = text.replace(
-        "- **3.4 · Tutorial 3.4",
-        "- **3.99 · Tutorial 3.99",
+        "- **4.4 · Tutorial 4.4",
+        "- **4.99 · Tutorial 4.99",
         1,
     )
     err_tut = validate_markdown(mut_tut, repo_root)
-    assert any("Built tutorial 3.4" in e for e in err_tut), (
-        "Mutation check 4 failed: missing built tutorial 3.4 was not detected"
+    assert any("Built tutorial 4.4" in e for e in err_tut), (
+        "Mutation check 4 failed: missing built tutorial 4.4 was not detected"
     )
 
     # Mutation 5: reintroduced legacy catalog ID

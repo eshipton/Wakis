@@ -240,6 +240,8 @@ The timestep $`\Delta t`$ is constrained by:
 
 Most matrix operations are precomputed and cached, enabling large-scale simulations with modest memory usage (~20M cells in <8 GB RAM/GPU).
 
+**Composing models in one step.** How dispersive, magnetic, nonlinear, gain, time-varying, tensor, network and beam models are ordered and combined in one leapfrog step (phase order derived from the flux increments, row ownership with paint/yield/exclusive policies, the generated compatibility matrix, MPI halo, checkpoint state, limits) is in [`physicsguide_sections/step_composition.md`](physicsguide_sections/step_composition.md).
+
 ### 🔌 Sources and Initial Conditions
 
 Wakis allows arbitrary initial conditions on $`\vec{E}`$, $`\vec{H}`$, and $`\vec{J}`$. Sources can be defined in multiple ways:
@@ -1356,8 +1358,8 @@ Wakis uses [PyVista](https://docs.pyvista.org/) to classify imported solids at t
 
 **Sampling methods:**
 
-- `"voxelize_rectilinear"` requires uniform spacing.
-- `"legacy"` supports nonuniform axes by inserting each interval's actual midpoint and querying `select_interior_points`.
+- The default `"auto"` uses `"voxelize_rectilinear"` for uniform spacing and signed distance for nonuniform spacing.
+- The `"legacy"` method inserts each interval's actual midpoint and uses PyVista's signed distance. Samples at distance $d \leq 0$ belong to the solid. The distance sign assumes a closed surface with outward-facing triangle winding.
 
 Both use one shared **2× reference lattice**: even indices are primal nodes; odd indices are interior dual nodes.
 
@@ -3106,10 +3108,17 @@ t_k(s)=t_i+\frac{z_{k+1/2}-z_\min+s}{v}, \qquad
 W_\parallel(s)=\frac{1}{q}\sum_k E_z(x_t,y_t,z_{k+1/2},t_k(s))\,\Delta z_k.
 $$
 
-The saved field timestep immediately preceding the requested trajectory time
-is used. `skip_cells` removes the same physical edges and lengths at both ends;
-it does not move the bunch's reference origin. The 1D integration and the
-central point of the transverse stencil follow the same trajectory.
+Because $E_z$ is stored at discrete steps $t_n=n\Delta t$ while the test
+charge arrives at $z_{k+1/2}$ at $t_k(s)=t_0+(i_0+w)\Delta t$ with
+$i_0=\lfloor(t_k(s)-t_0)/\Delta t\rfloor$ and $w\in[0,1)$, `WakeSolver`
+interpolates $E_z$ linearly between the two bracketing stored steps
+$t_{i_0}$ and $t_{i_0+1}$ (and uses the last stored step when
+$i_0=N_t-1$). This makes the time sampling second order in $\Delta t$,
+matching the leapfrog scheme; taking the nearest earlier step
+$E_z(t_{i_0})$ alone would be first order in $\Delta t$. `skip_cells` removes
+the same physical edges and lengths at both ends; it does not move the
+bunch's reference origin. The 1D integration and the central point of the
+transverse stencil follow the same trajectory.
 
 Wakis obtains the transverse wake potential from the 3D longitudinal wake
 potential using the Panofsky--Wenzel relation. With the $`s`$ and force signs
@@ -4067,7 +4076,7 @@ References:
 
 ### Triangular and hexagonal lattices on Cartesian FIT grids (`wakis.lattices`)
 
-Two-dimensional triangular (Bravais) and honeycomb (two-sublattice) photonic crystals have primitive lattice vectors at $`60^\circ`$, which do not align with orthogonal Cartesian faces. `wakis.lattices` (`HexagonalLattice`, `PWE2D`, `unfold_supercell_weight`, `unfold_signal_pair`, `berry_curvature_from_envelopes`, `dirac_berry_curvature`, `fill_circular_inclusions`, `fit_supercell_bands_at_k`, `fit_berry_curvature_patch`, example `examples/016_triangular_honeycomb_lattices.py`, tutorial `tutorials/06_periodic_structures/06-06_valley_hall_edge_states/`, test `tests/test_073_lattices.py`) maps triangular and honeycomb crystals onto Cartesian `GridFIT3D` meshes via their centred-rectangular supercell, provides an independent 2D plane-wave-expansion (`PWE2D`) solver, unfolds supercell bands back onto the primitive hexagonal Brillouin zone, and evaluates gauge-invariant Berry curvature and valley Chern numbers from both frequency-domain (`PWE2D`) and time-domain (`SolverFIT3D`) eigenfields.
+Two-dimensional triangular (Bravais) and honeycomb (two-sublattice) photonic crystals have primitive lattice vectors at $`60^\circ`$, which do not align with orthogonal Cartesian faces. `wakis.lattices` (`HexagonalLattice`, `PWE2D`, `unfold_supercell_weight`, `unfold_signal_pair`, `berry_curvature_from_envelopes`, `dirac_berry_curvature`, `fill_circular_inclusions`, `fit_supercell_bands_at_k`, `fit_berry_curvature_patch`, example `examples/016_triangular_honeycomb_lattices.py`, tutorial `tutorials/07_periodic_structures/07-06_valley_hall_edge_states/`, test `tests/test_073_lattices.py`) maps triangular and honeycomb crystals onto Cartesian `GridFIT3D` meshes via their centred-rectangular supercell, provides an independent 2D plane-wave-expansion (`PWE2D`) solver, unfolds supercell bands back onto the primitive hexagonal Brillouin zone, and evaluates gauge-invariant Berry curvature and valley Chern numbers from both frequency-domain (`PWE2D`) and time-domain (`SolverFIT3D`) eigenfields.
 
 **Primitive hexagonal cell vs centred-rectangular Cartesian supercell.** A 2D triangular Bravais lattice of pitch $`a`$ has primitive translations and reciprocal basis vectors ($`\mathbf{a}_i \cdot \mathbf{b}_j = 2\pi\delta_{ij}`$):
 
@@ -4136,7 +4145,7 @@ F_{ij} = \mathrm{Im}\,\ln\!\Big(\langle u_{i,j}|u_{i+1,j}\rangle\langle u_{i+1,j
 
 where the cell-periodic envelopes $`u_{\mathbf{k}}(\mathbf{r})`$ are weighted by $`\sqrt{\varepsilon(\mathbf{r})}`$ in TM polarization (`fit_berry_curvature_patch` extracts $`E_z(\mathbf{r}, \omega_1(\mathbf{k}))`$ from single-cell 2D FIT ring-down runs and projects onto the primitive-translation subspace $`\tfrac{1}{2}[u + T_{\boldsymbol{\tau}}u]`$). Across a domain wall between $`\delta > 0`$ and $`\delta < 0`$ (`HexagonalLattice.ribbon_supercell_sites`, `HexagonalLattice.domain_wall_bend_inclusions`), the valley Chern difference $`|\Delta C_{\tau_v}| = |(\pm 1/2) - (\mp 1/2)| = 1`$ guarantees one valley-locked chiral edge mode per valley capable of rounding sharp $`120^\circ`$ Z-bends when the bend preserves the sublattice orientation across all three segments.
 
-**Validation** (`tests/test_073_lattices.py`, `tests/test_tut_06_06_valley_hall_edge_states.py`, `examples/016_triangular_honeycomb_lattices.py`):
+**Validation** (`tests/test_073_lattices.py`, `tests/test_tut_07_06_valley_hall_edge_states.py`, `examples/016_triangular_honeycomb_lattices.py`):
 - *Supercell band unfolding:* Unfolding the 8 lowest supercell bands of the $`a \times \sqrt{3}a`$ cell onto the primitive hexagonal Brillouin zone along $`\Gamma\text{–}M\text{–}K\text{–}\Gamma`$ matches the 4 primitive-cell bands to $`4.2\times 10^{-8}`$ (`test_pwe_supercell_unfolding_and_mutation`); mutating the $`\boldsymbol{\tau}`$-phase sign (`phase_sign=-1`) selects the folded partner bands and fails the primitive-band assertion (`max |df| > 0.05`).
 - *Triangular lattice of air holes ($`r/a = 0.42`$, $`\varepsilon_{\mathrm{bg}} = 13`$):* Reproduces the complete first TE bandgap $`\omega a/(2\pi c) \in [0.290, 0.449]`$ ($`43.2\%`$ gap-to-midgap ratio) and higher-band TM gap [Ho, Chan & Soukoulis, 1990; Plihal & Maradudin, 1991; Joannopoulos *et al.*, 2008], with 2D FIT (`fit_supercell_bands_at_k`) agreeing with `PWE2D` to $`0.17\%`$–$`0.72\%`$ (`test_triangular_air_holes_te_tm_gaps_and_fit_vs_pwe`).
 - *Honeycomb Dirac cone and valley-Hall gap ($`r_0/a = 0.18`$, $`\varepsilon_{\mathrm{rod}} = 12`$):* At $`\delta = 0`$, bands 1 and 2 touch linearly at $`K`$ ($`\omega_D a/(2\pi c) = 0.2876`$, degeneracy split $`6.0\times 10^{-6}`$, $`v_D/c = 0.170`$). At $`\delta = 0.12`$, 2D FIT matches `PWE2D` at both band edges to $`0.34\%`$ and $`0.29\%`$, and 3-resolution Richardson extrapolation ($`N_x \in \{18, 24, 30\}`$, $`25.5`$ cells/$`\lambda`$) converges at order $`p = 1.75`$ to within $`0.01\%`$ of `PWE2D`.
@@ -4164,7 +4173,7 @@ References:
 
 ### Kerr ($\chi^{(3)}$) nonlinear media, delayed Raman response, and FIT-informed soliton microcombs (`wakis.nonlinear`)
 
-Centrosymmetric optical dielectrics (such as $\text{Si}_3\text{N}_4$, $\text{SiO}_2$, $\text{AlGaAs}$, and silicon) have vanishing second-order susceptibility ($\chi^{(2)} = 0$) and exhibit a dominant third-order Kerr nonlinearity $\chi^{(3)}$ [$\text{m}^2/\text{V}^2$] responsible for self-phase modulation (SPM), cross-phase modulation (XPM), third-harmonic generation (THG), four-wave mixing (FWM), nonlinear cavity resonance shifts, and dissipative Kerr soliton (DKS) frequency microcombs. `wakis.nonlinear` (`KerrMaterial`, `NonlinearMaterial`, `solver.add_nonlinear_material`, `solve_lle`, `lle_cw_bistability`, `lle_soliton_analytic`, `chi3_to_n2`, `n2_to_chi3`, `spm_phase_shift`, `thg_conversion_efficiency`, `effective_nonlinear_volume`, `kerr_cavity_frequency_shift`; example `examples/013_kerr_nonlinear_optics.py`, tutorial `tutorials/05_guided_waves/05-11_kerr_microcomb/`, test `tests/test_073_nonlinear_kerr.py`) implements sub-cycle time-domain constitutive updates coupled to `SolverFIT3D` alongside a split-step Fourier Lugiato–Lefever Equation (LLE) solver for microcomb dynamics.
+Centrosymmetric optical dielectrics (such as $\text{Si}_3\text{N}_4$, $\text{SiO}_2$, $\text{AlGaAs}$, and silicon) have vanishing second-order susceptibility ($\chi^{(2)} = 0$) and exhibit a dominant third-order Kerr nonlinearity $\chi^{(3)}$ [$\text{m}^2/\text{V}^2$] responsible for self-phase modulation (SPM), cross-phase modulation (XPM), third-harmonic generation (THG), four-wave mixing (FWM), nonlinear cavity resonance shifts, and dissipative Kerr soliton (DKS) frequency microcombs. `wakis.nonlinear` (`KerrMaterial`, `NonlinearMaterial`, `solver.add_nonlinear_material`, `solve_lle`, `lle_cw_bistability`, `lle_soliton_analytic`, `chi3_to_n2`, `n2_to_chi3`, `spm_phase_shift`, `thg_conversion_efficiency`, `effective_nonlinear_volume`, `kerr_cavity_frequency_shift`; example `examples/013_kerr_nonlinear_optics.py`, tutorial `tutorials/06_guided_waves/06-11_kerr_microcomb/`, test `tests/test_073_nonlinear_kerr.py`) implements sub-cycle time-domain constitutive updates coupled to `SolverFIT3D` alongside a split-step Fourier Lugiato–Lefever Equation (LLE) solver for microcomb dynamics.
 
 **Constitutive relation: instantaneous electronic Kerr + delayed vibrational Raman + linear ADE poles.** Following Taflove & Hagness [2005, Ch. 9] and Joseph & Taflove [1997], the macroscopic electric displacement $\mathbf{D}(\mathbf{r}, t)$ in a centrosymmetric medium with high-frequency relative permittivity $\varepsilon_\infty$, linear dispersive Drude/Lorentz/Debye poles $\mathbf{P}_{\text{L}} = \sum_p \mathbf{P}_p$, and third-order susceptibility $\chi^{(3)}$ partitioned between an instantaneous electronic fraction $(1 - f_R)$ and a delayed Raman fraction $f_R \in [0, 1]$ is
 
@@ -4254,7 +4263,7 @@ where $\tau = \kappa t / 2$, $\zeta_0 = 2(\omega_0 - \omega_p)/\kappa$ is the no
 \Delta\mu_{\text{FWHM}} = \frac{4\operatorname{arccosh}(\sqrt{2})}{\pi}\sqrt{\frac{2\zeta_0}{d_2}} \propto \sqrt{\frac{\zeta_0}{D_2}} .
 ```
 
-**Validation** (`tests/test_073_nonlinear_kerr.py`, `tests/test_tut_05_11_kerr_microcomb.py`, `examples/013_kerr_nonlinear_optics.py`):
+**Validation** (`tests/test_073_nonlinear_kerr.py`, `tests/test_tut_06_11_kerr_microcomb.py`, `examples/013_kerr_nonlinear_optics.py`):
 - *(a) 1D self-phase modulation (SPM) & real-field $3/4$ factor:* Across four optical intensities in a $L = 6\ \mu\text{m}$ Kerr slab ($\varepsilon_r = 2.25$, $\chi^{(3)} = 2\times 10^{-18}\ \text{m}^2/\text{V}^2$), the 1D FIT nonlinear phase shift $\Delta\Phi_{\text{NL}}$ agrees with $\Delta\Phi_{\text{NL}} = n_2 k_0 I L$ to **$0.10\%$** max relative error (`1.02e-3`) for both `method='newton'` and `method='fixed_point'`. Mutating the $3/4$ factor to $1$ shifts the slope by $+33\%$ and fails the test.
 - *(b) 1D third-harmonic generation (THG) & Maker-fringe $\operatorname{sinc}^2(\Delta k L/2)$:* In a phase-matched slab ($\Delta k = 0$), the $3\omega_0$ conversion efficiency scales as $I_\omega^2 L^2$ within $4.2\%$ of the undepleted-pump formula. With a Lorentz pole introducing index dispersion $\Delta n = n(3\omega_0) - n(\omega_0) \ne 0$, the THG spatial profile oscillates with coherence length $L_c = \pi / |\Delta k|$ (`4.90%` peak error) and vanishes at $L = 2 L_c$.
 - *(c) Kerr cavity resonance shift in 1D Fabry–Pérot and 2D microring cavities:* In a 1D PEC cavity ($L = 1.5\ \mu\text{m}$) partially or fully filled with a Kerr dielectric, the `harminv`-extracted frequency shift matches $\Delta f_{\text{NL}} = -f_0 c n_2 U / (n_0^2 V_{\text{eff,NL}})$ to **$1.28\%$** across 3 field amplitudes; in the 2D TM microring ($R = 2.0\ \mu\text{m}, w = 0.60\ \mu\text{m}$), the 2D FIT Kerr shift agrees with $V_{\text{eff,NL}}$ perturbation theory to **$2.01\%$**.

@@ -1,0 +1,3 @@
+# Non-deterministic tests for the step-digest A/B (M0). Node ids allowed out of the canonical comparison.
+# Fixed 2026-12-02 (ARPACK v0 seeded, default RNGs seeded): fast-suite A/A on identical code gives 0 differing tests of 2526.
+# Previously 159 tests in 32 files differed (magnitudes O(1e-1..1) in J/M arrays; seeding the unseeded ARPACK start vectors removed all of them, per-file cause not isolated).

@@ -428,6 +428,33 @@ class TFSFSource:
         self._snap_box(solver)
         self._build_line(solver)
         (h_rows, K_H), (j_rows, K_J) = self._couplings(solver)
+        j_rows_int = np.unique(np.asarray(j_rows, dtype=np.int64))
+        nl_groups = getattr(solver, "_nonlinear_groups", None) or ()
+        nl_parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in nl_groups
+            if len(g["idx_host"])
+        ]
+        if nl_parts:
+            shared = np.intersect1d(j_rows_int, np.unique(np.concatenate(nl_parts)))
+            if shared.size > 0:
+                from .step_registry import StepCompositionError
+
+                raise StepCompositionError(
+                    f"TFSF injection surface crosses a nonlinear medium ({shared.size} edges); "
+                    "move the surface into the linear background."
+                )
+        prev_j = getattr(solver, "_tfsf_j_rows", None)
+        solver._tfsf_j_rows = (
+            j_rows_int
+            if prev_j is None or prev_j.size == 0
+            else np.union1d(prev_j, j_rows_int)
+        )
+        reg = getattr(solver, "step_registry", None)
+        if reg is not None:
+            reg.declare_direct_write(
+                "H", np.asarray(h_rows, dtype=np.int64), "TFSFSource"
+            )
         xp = solver.E.xp
         self.xp = xp
         real = np.finfo(solver.E.array.dtype).dtype.type

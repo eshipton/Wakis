@@ -4,7 +4,7 @@
 # ########################################### #
 
 """
-Additional MCP template registry entries for Chapters 05-07 of the Wakis
+Additional MCP template registry entries for Chapters 07-08 of the Wakis
 tutorial textbook (`soi_euler_bend`, `soi_y_junction`,
 `quasi_bic_metasurface`, `slanted_grating_coupler`, `dfb_laser_1d`).
 """
@@ -28,7 +28,7 @@ from .registry import ALLOWED_SIMULATION_EXTRAS, TemplateEntry
 TEMPLATE_DOCS_MD_B: dict[str, str] = {
     "soi_euler_bend": (
         "### SOI 90-degree Euler waveguide bend: `soi_euler_bend`\n\n"
-        "Tutorial: `tutorials/05_guided_waves/05-02_euler_bend` (Chapter 05).\n"
+        "Tutorial: `tutorials/06_guided_waves/06-02_euler_bend` (Chapter 06).\n"
         "2D effective-index (EIM) silicon-on-insulator (SOI) 90-degree strip\n"
         "waveguide bend (`h_si = 210 nm`, `width = 400 nm`, `r_eff = 4.0 um`)\n"
         "with Kottke subpixel smoothing and a mirror-symmetric graded Cartesian\n"
@@ -41,7 +41,7 @@ TEMPLATE_DOCS_MD_B: dict[str, str] = {
     ),
     "soi_y_junction": (
         "### SOI 1x2 multimode Y-junction splitter: `soi_y_junction`\n\n"
-        "Tutorial: `tutorials/05_guided_waves/05-01_y_junction` (Chapter 05).\n"
+        "Tutorial: `tutorials/06_guided_waves/06-01_y_junction` (Chapter 06).\n"
         "2D effective-index (EIM) SOI 1x2 optical power splitter (Zhang et al.,\n"
         "Opt. Express 2013) combining a 2.0 um 13-knot cubic-spline multimode\n"
         "taper, a 200 nm bifurcation tip gap, and two 2.0 um cosine S-bend\n"
@@ -52,7 +52,7 @@ TEMPLATE_DOCS_MD_B: dict[str, str] = {
     ),
     "quasi_bic_metasurface": (
         "### Symmetry-protected quasi-BIC metasurface: `quasi_bic_metasurface`\n\n"
-        "Tutorial: `tutorials/06_periodic_structures/06-03_quasi_bic_metasurface` (Chapter 06).\n"
+        "Tutorial: `tutorials/07_periodic_structures/07-03_quasi_bic_metasurface` (Chapter 07).\n"
         "2D TE dimerized silicon bar-pair Floquet unit cell (`p = 680 nm`,\n"
         "`d = 255 nm`, `w0 = 170 nm`, `h = 190 nm`, `eps_r = 12.1104`) with\n"
         "bar-width asymmetry parameter `alpha = (w_1 - w_2) / w0` (Koshelev et\n"
@@ -64,7 +64,7 @@ TEMPLATE_DOCS_MD_B: dict[str, str] = {
     ),
     "slanted_grating_coupler": (
         "### Slanted/blazed surface-relief grating coupler: `slanted_grating_coupler`\n\n"
-        "Tutorial: `tutorials/06_periodic_structures/06-05_slanted_grating_coupler` (Chapter 06).\n"
+        "Tutorial: `tutorials/07_periodic_structures/07-05_slanted_grating_coupler` (Chapter 07).\n"
         "2D Floquet-Bloch unit cell of a slanted high-index TiO2 ridge grating\n"
         "(`period = 400 nm`, `height = 320 nm`, `slant_deg = 25 deg`, `fill_factor = 0.55`,\n"
         "`eps_ridge = 5.5225`) on an N-LAF2 glass waveguide substrate (`eps_substrate = 3.0276`)\n"
@@ -75,7 +75,7 @@ TEMPLATE_DOCS_MD_B: dict[str, str] = {
     ),
     "dfb_laser_1d": (
         "### 1D distributed-feedback (DFB) laser resonator: `dfb_laser_1d`\n\n"
-        "Tutorial: `tutorials/07_light_sources/07-07_dfb_laser` (Chapter 07).\n"
+        "Tutorial: `tutorials/08_light_sources/08-07_dfb_laser` (Chapter 08).\n"
         "1D index-coupled DFB grating cavity (`lam0 = 1.50 um`, `n0 = 3.0`,\n"
         "`n_periods = 40`, `kappa_l = 2.0`, `phase_shift = pi / 2`, `cpp = 24`)\n"
         "with reflectionless index-matched facets and optional `SaturableGain`\n"

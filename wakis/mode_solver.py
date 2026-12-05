@@ -23,6 +23,7 @@ import scipy.sparse as sp
 from scipy.constants import c as c_light
 from scipy.sparse.linalg import eigs
 
+from ._arpack import arpack_v0
 from .field import Field
 
 _PEC_BC = ("electric", "pec", "pml", "cpml")
@@ -364,7 +365,9 @@ def solve_modes(solver, frequency, center, size, n_modes=1):
     k = min(n_modes, active.size - 2)
     if k < 1:
         raise ValueError("The port plane has too few active samples.")
-    values, vectors = eigs(A, k=k, sigma=sigma, which="LM")
+    values, vectors = eigs(
+        A, k=k, sigma=sigma, which="LM", v0=arpack_v0(A.shape[0], A.dtype)
+    )
     order = np.argsort(-values.real)
     modes = []
     for i in order:

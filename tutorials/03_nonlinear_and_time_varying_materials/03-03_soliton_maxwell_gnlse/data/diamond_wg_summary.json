@@ -1,0 +1,569 @@
+{
+  "geometry_um": {
+    "W": 0.875,
+    "H": 0.95,
+    "assumption": "SiO2 substrate below and SiO2 overcladding above (Hausmann 2014); air variant computed as sensitivity"
+  },
+  "polarization": "quasi-TE, dominant E_x; Melchert 2023 does not state polarization (Hausmann 2014 says fundamental TE)",
+  "diamond_sources": {
+    "primary_peter_1923": {
+      "doi": "10.1007/BF01330487",
+      "refractiveindex_commit": "e6d15e364f70de1cad8a96a20f75689f2fba8b21",
+      "valid_range_um": [
+        0.226,
+        0.76
+      ],
+      "n_1035nm": 2.39205,
+      "extrapolated_beyond_0p76um": true
+    },
+    "alternative_phillip_1964": {
+      "doi": "10.1103/PhysRev.136.A1445",
+      "table_points_0p62_2p07um": 8,
+      "result": "table too coarse in NIR: spline gives spurious ZDWs; not used for GVD"
+    }
+  },
+  "sio2_source": {
+    "doi": "10.1364/JOSA.55.001205",
+    "valid_range_um": [
+      0.21,
+      3.71
+    ],
+    "n_1035nm": 1.44998
+  },
+  "mesh_levels_cells_per_lambda_diamond_1035nm": [
+    10,
+    20,
+    40
+  ],
+  "n_eff_extrapolated_richardson": {
+    "1035_nm": 2.2821594642206784,
+    "1540_nm": 2.16100267467444
+  },
+  "observed_order_p": {
+    "1035_nm": 2.0554711503795255,
+    "1540_nm": 2.0212743522703165
+  },
+  "zdw_per_level_nm": {
+    "10": [
+      1298.918042625911,
+      2430.413214968786
+    ],
+    "20": [
+      998.0576603995389,
+      2463.5472352006354
+    ],
+    "40": [
+      890.9746132889179,
+      2479.299882784082
+    ]
+  },
+  "zdw_richardson_extrapolated_nm": [
+    831.7995865932215,
+    2493.5764253165885
+  ],
+  "paper_zdw_nm": [
+    843,
+    2340
+  ],
+  "richardson_monotone": true,
+  "phillip_source_zdw_per_level_nm": {
+    "10": [
+      762.5533660482206,
+      826.4296852772131,
+      1242.0429337979085,
+      2384.642372142211
+    ],
+    "20": [
+      731.0156792425619,
+      913.9969227183484,
+      1175.9305620398807,
+      2418.8211668800377
+    ],
+    "40": [
+      724.905572676094,
+      930.4225595714998,
+      1162.411850045622,
+      2427.065784478484
+    ]
+  },
+  "lorentz_fit": {
+    "fit_error_by_k": {
+      "1": 0.016346330571142834,
+      "2": 0.01634633057973584,
+      "3": 0.01634633056477036,
+      "4": 0.14407389517503677
+    },
+    "models": {
+      "1": {
+        "fit_error": 0.016346330571142834,
+        "comparisons": {
+          "pump_1035_nm": {
+            "wavelength_nm": 1035.0,
+            "n_eff_spline": 2.284174149164617,
+            "n_eff_lorentz": 2.2726220503351766,
+            "n_eff_abs_error": 0.011552098829440194,
+            "n_eff_rel_error": 0.005057450997624285,
+            "beta2_spline_fs2_per_mm": -117.79007918815617,
+            "beta2_lorentz_fs2_per_mm": -305.7427539661738,
+            "beta2_abs_error_fs2_per_mm": 187.9526747780176,
+            "beta2_rel_error": 1.5956579371831878,
+            "beta3_spline_fs3_per_mm": 444.20354708660733,
+            "beta3_lorentz_fs3_per_mm": 538.6005782116351,
+            "beta3_abs_error_fs3_per_mm": 94.39703112502781,
+            "beta3_rel_error": 0.2125085036896903
+          },
+          "pump_1540_nm": {
+            "wavelength_nm": 1540.0,
+            "n_eff_spline": 2.161803457027022,
+            "n_eff_lorentz": 2.1758176933631685,
+            "n_eff_abs_error": 0.014014236336146624,
+            "n_eff_rel_error": 0.006482659786019322,
+            "beta2_spline_fs2_per_mm": -577.0519668520891,
+            "beta2_lorentz_fs2_per_mm": -1147.6551836098433,
+            "beta2_abs_error_fs2_per_mm": 570.6032167577542,
+            "beta2_rel_error": 0.9888246631763274,
+            "beta3_spline_fs3_per_mm": 1143.249863760939,
+            "beta3_lorentz_fs3_per_mm": 3281.798105860898,
+            "beta3_abs_error_fs3_per_mm": 2138.5482420999588,
+            "beta3_rel_error": 1.8705869205746464
+          },
+          "zdw_1_890.97_nm": {
+            "wavelength_nm": 890.9746132893315,
+            "n_eff_spline": 2.315686823277638,
+            "n_eff_lorentz": 2.292742982889609,
+            "n_eff_abs_error": 0.022943840388029102,
+            "n_eff_rel_error": 0.00990800662567758,
+            "beta2_spline_fs2_per_mm": -1.1058862159352145e-13,
+            "beta2_lorentz_fs2_per_mm": -189.95321249443546,
+            "beta2_abs_error_fs2_per_mm": 189.95321249443535,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": 278.4270375140893,
+            "beta3_lorentz_fs3_per_mm": 283.02575092067053,
+            "beta3_abs_error_fs3_per_mm": 4.598713406581226,
+            "beta3_rel_error": 0.016516763054480712
+          },
+          "zdw_2_2479.30_nm": {
+            "wavelength_nm": 2479.2998827841548,
+            "n_eff_spline": 1.8830391152908175,
+            "n_eff_lorentz": 1.8665358774034402,
+            "n_eff_abs_error": 0.016503237887377287,
+            "n_eff_rel_error": 0.008764150331964038,
+            "beta2_spline_fs2_per_mm": 1.908195823574488e-12,
+            "beta2_lorentz_fs2_per_mm": -7585.687116172667,
+            "beta2_abs_error_fs2_per_mm": 7585.6871161726685,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": -10582.577046221664,
+            "beta3_lorentz_fs3_per_mm": 47454.34965499086,
+            "beta3_abs_error_fs3_per_mm": 58036.92670121252,
+            "beta3_rel_error": 5.484195999492737
+          }
+        }
+      },
+      "2": {
+        "fit_error": 0.01634633057973584,
+        "comparisons": {
+          "pump_1035_nm": {
+            "wavelength_nm": 1035.0,
+            "n_eff_spline": 2.284174149164617,
+            "n_eff_lorentz": 2.272621993516166,
+            "n_eff_abs_error": 0.011552155648451023,
+            "n_eff_rel_error": 0.005057475872702593,
+            "beta2_spline_fs2_per_mm": -117.79007918815617,
+            "beta2_lorentz_fs2_per_mm": -305.74299980663085,
+            "beta2_abs_error_fs2_per_mm": 187.95292061847468,
+            "beta2_rel_error": 1.5956600242898333,
+            "beta3_spline_fs3_per_mm": 444.20354708660733,
+            "beta3_lorentz_fs3_per_mm": 538.6010384145707,
+            "beta3_abs_error_fs3_per_mm": 94.39749132796334,
+            "beta3_rel_error": 0.21250953970783681
+          },
+          "pump_1540_nm": {
+            "wavelength_nm": 1540.0,
+            "n_eff_spline": 2.161803457027022,
+            "n_eff_lorentz": 2.175817561896002,
+            "n_eff_abs_error": 0.014014104868980137,
+            "n_eff_rel_error": 0.006482598972365768,
+            "beta2_spline_fs2_per_mm": -577.0519668520891,
+            "beta2_lorentz_fs2_per_mm": -1147.656229046708,
+            "beta2_abs_error_fs2_per_mm": 570.6042621946189,
+            "beta2_rel_error": 0.9888264748621455,
+            "beta3_spline_fs3_per_mm": 1143.249863760939,
+            "beta3_lorentz_fs3_per_mm": 3281.8014941127353,
+            "beta3_abs_error_fs3_per_mm": 2138.551630351796,
+            "beta3_rel_error": 1.8705898842765847
+          },
+          "zdw_1_890.97_nm": {
+            "wavelength_nm": 890.9746132893315,
+            "n_eff_spline": 2.315686823277638,
+            "n_eff_lorentz": 2.2927429411662907,
+            "n_eff_abs_error": 0.022943882111347236,
+            "n_eff_rel_error": 0.009908024643363612,
+            "beta2_spline_fs2_per_mm": -1.1058862159352145e-13,
+            "beta2_lorentz_fs2_per_mm": -189.95336132884094,
+            "beta2_abs_error_fs2_per_mm": 189.95336132884083,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": 278.4270375140893,
+            "beta3_lorentz_fs3_per_mm": 283.0259830623089,
+            "beta3_abs_error_fs3_per_mm": 4.5989455482196036,
+            "beta3_rel_error": 0.016517596815599785
+          },
+          "zdw_2_2479.30_nm": {
+            "wavelength_nm": 2479.2998827841548,
+            "n_eff_spline": 1.8830391152908175,
+            "n_eff_lorentz": 1.8665354799293,
+            "n_eff_abs_error": 0.016503635361517555,
+            "n_eff_rel_error": 0.00876436141315563,
+            "beta2_spline_fs2_per_mm": 1.908195823574488e-12,
+            "beta2_lorentz_fs2_per_mm": -7585.697508190518,
+            "beta2_abs_error_fs2_per_mm": 7585.69750819052,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": -10582.577046221664,
+            "beta3_lorentz_fs3_per_mm": 47454.43492664678,
+            "beta3_abs_error_fs3_per_mm": 58037.01197286845,
+            "beta3_rel_error": 5.484204057232885
+          }
+        }
+      },
+      "3": {
+        "fit_error": 0.01634633056477036,
+        "comparisons": {
+          "pump_1035_nm": {
+            "wavelength_nm": 1035.0,
+            "n_eff_spline": 2.284174149164617,
+            "n_eff_lorentz": 2.272622058665512,
+            "n_eff_abs_error": 0.011552090499104661,
+            "n_eff_rel_error": 0.005057447350645119,
+            "beta2_spline_fs2_per_mm": -117.79007918815617,
+            "beta2_lorentz_fs2_per_mm": -305.7427175620819,
+            "beta2_abs_error_fs2_per_mm": 187.95263837392574,
+            "beta2_rel_error": 1.5956576281241217,
+            "beta3_spline_fs3_per_mm": 444.20354708660733,
+            "beta3_lorentz_fs3_per_mm": 538.6005100940229,
+            "beta3_abs_error_fs3_per_mm": 94.39696300741554,
+            "beta3_rel_error": 0.2125083503419453
+          },
+          "pump_1540_nm": {
+            "wavelength_nm": 1540.0,
+            "n_eff_spline": 2.161803457027022,
+            "n_eff_lorentz": 2.175817712751177,
+            "n_eff_abs_error": 0.014014255724155156,
+            "n_eff_rel_error": 0.0064826687544611425,
+            "beta2_spline_fs2_per_mm": -577.0519668520891,
+            "beta2_lorentz_fs2_per_mm": -1147.6550289208667,
+            "beta2_abs_error_fs2_per_mm": 570.6030620687776,
+            "beta2_rel_error": 0.9888243951086567,
+            "beta3_spline_fs3_per_mm": 1143.249863760939,
+            "beta3_lorentz_fs3_per_mm": 3281.797604820737,
+            "beta3_abs_error_fs3_per_mm": 2138.5477410597978,
+            "beta3_rel_error": 1.8705864823151048
+          },
+          "zdw_1_890.97_nm": {
+            "wavelength_nm": 890.9746132893315,
+            "n_eff_spline": 2.315686823277638,
+            "n_eff_lorentz": 2.2927429889833215,
+            "n_eff_abs_error": 0.022943834294316456,
+            "n_eff_rel_error": 0.00990800399418502,
+            "beta2_spline_fs2_per_mm": -1.1058862159352145e-13,
+            "beta2_lorentz_fs2_per_mm": -189.95319045070534,
+            "beta2_abs_error_fs2_per_mm": 189.95319045070522,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": 278.4270375140893,
+            "beta3_lorentz_fs3_per_mm": 283.0257165503963,
+            "beta3_abs_error_fs3_per_mm": 4.598679036306976,
+            "beta3_rel_error": 0.016516639610024468
+          },
+          "zdw_2_2479.30_nm": {
+            "wavelength_nm": 2479.2998827841548,
+            "n_eff_spline": 1.8830391152908175,
+            "n_eff_lorentz": 1.8665359361684686,
+            "n_eff_abs_error": 0.016503179122348888,
+            "n_eff_rel_error": 0.008764119124418787,
+            "beta2_spline_fs2_per_mm": 1.908195823574488e-12,
+            "beta2_lorentz_fs2_per_mm": -7585.685580370246,
+            "beta2_abs_error_fs2_per_mm": 7585.685580370247,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": -10582.577046221664,
+            "beta3_lorentz_fs3_per_mm": 47454.33705719052,
+            "beta3_abs_error_fs3_per_mm": 58036.914103412186,
+            "beta3_rel_error": 5.484194809064331
+          }
+        }
+      },
+      "4": {
+        "fit_error": 0.14407389517503677,
+        "comparisons": {
+          "pump_1035_nm": {
+            "wavelength_nm": 1035.0,
+            "n_eff_spline": 2.284174149164617,
+            "n_eff_lorentz": 2.0808294138770207,
+            "n_eff_abs_error": 0.2033447352875961,
+            "n_eff_rel_error": 0.08902330645934535,
+            "beta2_spline_fs2_per_mm": -117.79007918815617,
+            "beta2_lorentz_fs2_per_mm": -0.005151716259413545,
+            "beta2_abs_error_fs2_per_mm": 117.78492747189675,
+            "beta2_rel_error": 0.999956263580983,
+            "beta3_spline_fs3_per_mm": 444.20354708660733,
+            "beta3_lorentz_fs3_per_mm": 0.027979298391865127,
+            "beta3_abs_error_fs3_per_mm": 444.17556778821546,
+            "beta3_rel_error": 0.9999370124381596
+          },
+          "pump_1540_nm": {
+            "wavelength_nm": 1540.0,
+            "n_eff_spline": 2.161803457027022,
+            "n_eff_lorentz": 2.080829157795384,
+            "n_eff_abs_error": 0.08097429923163801,
+            "n_eff_rel_error": 0.037456827524457906,
+            "beta2_spline_fs2_per_mm": -577.0519668520891,
+            "beta2_lorentz_fs2_per_mm": -11.587681268078672,
+            "beta2_abs_error_fs2_per_mm": 565.4642855840104,
+            "beta2_rel_error": 0.9799191720439125,
+            "beta3_spline_fs3_per_mm": 1143.249863760939,
+            "beta3_lorentz_fs3_per_mm": 1462.4822467383929,
+            "beta3_abs_error_fs3_per_mm": 319.2323829774539,
+            "beta3_rel_error": 0.27923238226093283
+          },
+          "zdw_1_890.97_nm": {
+            "wavelength_nm": 890.9746132893315,
+            "n_eff_spline": 2.315686823277638,
+            "n_eff_lorentz": 2.080829477176217,
+            "n_eff_abs_error": 0.23485734610142117,
+            "n_eff_rel_error": 0.10142016776215126,
+            "beta2_spline_fs2_per_mm": -1.1058862159352145e-13,
+            "beta2_lorentz_fs2_per_mm": -0.026629133862037947,
+            "beta2_abs_error_fs2_per_mm": 0.02662913386192736,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": 278.4270375140893,
+            "beta3_lorentz_fs3_per_mm": 4.558439078421463,
+            "beta3_abs_error_fs3_per_mm": 273.8685984356678,
+            "beta3_rel_error": 0.9836278864325781
+          },
+          "zdw_2_2479.30_nm": {
+            "wavelength_nm": 2479.2998827841548,
+            "n_eff_spline": 1.8830391152908175,
+            "n_eff_lorentz": 2.0808299726422237,
+            "n_eff_abs_error": 0.19779085735140622,
+            "n_eff_rel_error": 0.105038103428276,
+            "beta2_spline_fs2_per_mm": 1.908195823574488e-12,
+            "beta2_lorentz_fs2_per_mm": 0.032424491660006986,
+            "beta2_abs_error_fs2_per_mm": 0.03242449165809879,
+            "beta2_rel_error": null,
+            "beta3_spline_fs3_per_mm": -10582.577046221664,
+            "beta3_lorentz_fs3_per_mm": 0.45571295472553,
+            "beta3_abs_error_fs3_per_mm": 10583.032759176389,
+            "beta3_rel_error": 1.0000430625690448
+          }
+        }
+      }
+    }
+  },
+  "air_cladding_variant": {
+    "mesh_cells": 20,
+    "zdw_nm_single": [
+      946.49
+    ],
+    "note": "from neff_air_N20 analysis, not extrapolated"
+  },
+  "index_shift_sensitivity": {
+    "ramp": "smoothstep from 0 at 0.76 um to full shift at 2.60 um (diamond only); SiO2 shift is constant additive",
+    "by_mesh": {
+      "N20": {
+        "baseline_zdw_nm": [
+          998.0576603995389,
+          2463.5472352006354
+        ],
+        "perturbations": {
+          "sio2_shift_-0.0050": {
+            "zdw_nm": [
+              996.9891414912133,
+              2471.1059806503517
+            ],
+            "dzdw_lower_nm": -1.0685189083255864,
+            "dzdw_upper_nm": 7.558745449716298,
+            "beta2_1035_nm_fs2_per_mm": -37.183476843687394,
+            "beta2_1540_nm_fs2_per_mm": -527.9498045206404
+          },
+          "sio2_shift_+0.0050": {
+            "zdw_nm": [
+              999.1443909815162,
+              2455.168434712611
+            ],
+            "dzdw_lower_nm": 1.0867305819772355,
+            "dzdw_upper_nm": -8.378800488024353,
+            "beta2_1035_nm_fs2_per_mm": -34.647449483052505,
+            "beta2_1540_nm_fs2_per_mm": -515.4050975486282
+          },
+          "diamond_shift_+0.0100": {
+            "zdw_nm": [
+              1026.5579176204574
+            ],
+            "dzdw_lower_nm": 28.500257220918456,
+            "dzdw_upper_nm": null,
+            "beta2_1035_nm_fs2_per_mm": -7.377639437491592,
+            "beta2_1540_nm_fs2_per_mm": -511.45722961347093
+          },
+          "diamond_shift_+0.0300": {
+            "zdw_nm": [
+              1085.051618514657
+            ],
+            "dzdw_lower_nm": 86.99395811511818,
+            "dzdw_upper_nm": null,
+            "beta2_1035_nm_fs2_per_mm": 39.7156737790371,
+            "beta2_1540_nm_fs2_per_mm": -482.365531537953
+          }
+        }
+      },
+      "N40": {
+        "baseline_zdw_nm": [
+          890.9746132889179,
+          2479.299882784082
+        ],
+        "perturbations": {
+          "sio2_shift_-0.0050": {
+            "zdw_nm": [
+              889.9932632245174,
+              2489.340992330415
+            ],
+            "dzdw_lower_nm": -0.9813500644005444,
+            "dzdw_upper_nm": 10.041109546332791,
+            "beta2_1035_nm_fs2_per_mm": -119.00344036531865,
+            "beta2_1540_nm_fs2_per_mm": -583.3919560274486
+          },
+          "sio2_shift_+0.0050": {
+            "zdw_nm": [
+              895.3279080219379,
+              2462.7496679872424
+            ],
+            "dzdw_lower_nm": 4.353294733019993,
+            "dzdw_upper_nm": -16.550214796839555,
+            "beta2_1035_nm_fs2_per_mm": -120.72845802363388,
+            "beta2_1540_nm_fs2_per_mm": -570.2028888733838
+          },
+          "diamond_shift_+0.0100": {
+            "zdw_nm": [
+              919.6803196042782
+            ],
+            "dzdw_lower_nm": 28.705706315360317,
+            "dzdw_upper_nm": null,
+            "beta2_1035_nm_fs2_per_mm": -91.22152291901152,
+            "beta2_1540_nm_fs2_per_mm": -566.2892937517928
+          },
+          "diamond_shift_+0.0300": {
+            "zdw_nm": [
+              975.0251274991251
+            ],
+            "dzdw_lower_nm": 84.05051421020721,
+            "dzdw_upper_nm": null,
+            "beta2_1035_nm_fs2_per_mm": -41.15883784992366,
+            "beta2_1540_nm_fs2_per_mm": -539.3782448789375
+          }
+        }
+      }
+    },
+    "diamond_upper_zdw": "moves out of the 700-2600 nm window for +0.01 and +0.03 (N=20 and N=40): no upper zero below 2600 nm",
+    "direction_note": "Dore-like gap is diamond n higher than Peter (+0.03 at 2.5 um); this raises, not lowers, the upper ZDW, so it cannot explain 2340 nm. A negative diamond error would be needed; not tested."
+  },
+  "gvd_fit": {
+    "pass_criterion": "|beta2 rel err| < 5 % at 1035 nm AND at 1540 nm",
+    "pass": false,
+    "band_nm": [
+      800.0,
+      2600.0
+    ],
+    "fits": [
+      {
+        "n_poles": 2,
+        "gvd_weight": 1.0,
+        "fit_rms_eps_pct": 12.116759118260788,
+        "beta2_rel_err_pct_1035": 65.82868815903576,
+        "beta2_rel_err_pct_1540": 76.42273737760846,
+        "beta3_rel_err_pct_1035": 84.49750486722026,
+        "beta3_rel_err_pct_1540": 70.11400847140567,
+        "pole_lambda_nm": [
+          770.1946350458519,
+          1883620.301223229
+        ]
+      },
+      {
+        "n_poles": 2,
+        "gvd_weight": 10.0,
+        "fit_rms_eps_pct": 18.26244297628529,
+        "beta2_rel_err_pct_1035": 66.04645172999251,
+        "beta2_rel_err_pct_1540": 76.6081343327216,
+        "beta3_rel_err_pct_1035": 84.6198984104115,
+        "beta3_rel_err_pct_1540": 70.39501247242355,
+        "pole_lambda_nm": [
+          770.6168908869369,
+          1883644.7108834386
+        ]
+      },
+      {
+        "n_poles": 2,
+        "gvd_weight": 100.0,
+        "fit_rms_eps_pct": 259.5961059515042,
+        "beta2_rel_err_pct_1035": 64.57784165007577,
+        "beta2_rel_err_pct_1540": 75.77017319601362,
+        "beta3_rel_err_pct_1035": 84.00681405276707,
+        "beta3_rel_err_pct_1540": 69.60327544763564,
+        "pole_lambda_nm": [
+          769.9931077563078,
+          1879354.9290289832
+        ]
+      },
+      {
+        "n_poles": 3,
+        "gvd_weight": 1.0,
+        "fit_rms_eps_pct": 12.116759079881774,
+        "beta2_rel_err_pct_1035": 65.82870831223524,
+        "beta2_rel_err_pct_1540": 76.42273771420062,
+        "beta3_rel_err_pct_1035": 84.49747998211055,
+        "beta3_rel_err_pct_1540": 70.11400740446737,
+        "pole_lambda_nm": [
+          16.976203086732127,
+          770.1936959078448,
+          1883630.698527697
+        ]
+      },
+      {
+        "n_poles": 3,
+        "gvd_weight": 10.0,
+        "fit_rms_eps_pct": 18.262433127153592,
+        "beta2_rel_err_pct_1035": 66.04645995015241,
+        "beta2_rel_err_pct_1540": 76.60813456250611,
+        "beta3_rel_err_pct_1035": 84.61988854635581,
+        "beta3_rel_err_pct_1540": 70.39501211142003,
+        "pole_lambda_nm": [
+          770.5814116017511,
+          770.6166098726586,
+          1883302.3657474401
+        ]
+      },
+      {
+        "n_poles": 3,
+        "gvd_weight": 100.0,
+        "fit_rms_eps_pct": 259.3702046402939,
+        "beta2_rel_err_pct_1035": 64.34576149785393,
+        "beta2_rel_err_pct_1540": 75.77286911874477,
+        "beta3_rel_err_pct_1035": 84.32581057961615,
+        "beta3_rel_err_pct_1540": 69.62329788557123,
+        "pole_lambda_nm": [
+          15.699023592064963,
+          325715.3001768589,
+          1883651.5626135059
+        ]
+      }
+    ],
+    "zdw_abs_errors": [
+      {
+        "zdw_nm": 890.9746132893315,
+        "beta2_abs_err_fs2_per_mm": 23.854604966446175,
+        "beta3_abs_err_fs3_per_mm": 224.4231942348428
+      },
+      {
+        "zdw_nm": 2479.2998827841548,
+        "beta2_abs_err_fs2_per_mm": 601.0548393069308,
+        "beta3_abs_err_fs3_per_mm": 13105.182864183509
+      }
+    ],
+    "note": "FAILS: fits place poles at ~770 nm inside the band or near DC; not a usable GVD model"
+  }
+}

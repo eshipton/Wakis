@@ -1,0 +1,824 @@
+{
+  "label": "illustrative",
+  "sweep_mode": "full",
+  "reference_case_id": "T0_30fs_dx_25nm",
+  "sweep_table": [
+    {
+      "case_id": "T0_30fs_dx_25nm",
+      "label": "illustrative",
+      "T0": 30.0,
+      "T0_fs": 30.0,
+      "T0_s": 3e-14,
+      "resolution": "1x (25.0 nm)",
+      "dx_nm": 25.0,
+      "dx_m": 2.5e-08,
+      "dt_fs": 0.07500505789867416,
+      "dt_s": 7.500505789867417e-17,
+      "cells_per_wavelength_in_medium": 39.97232773333334,
+      "N_soliton": 0.9999999999999999,
+      "beta2_discrete_s2_m": -2.0627430501798338e-23,
+      "beta2_cont_s2_m": -2.0632337963497222e-23,
+      "f_R": [
+        0.0,
+        0.18
+      ],
+      "ssfs_rms_diff_M1_vs_G1": 0.383905561007728,
+      "ssfs_rms_diff_M1_vs_G1_thz": 0.383905561007728,
+      "final_diff": 0.5952969379192812,
+      "ssfs_final_diff_M1_vs_G1_thz": 0.5952969379192812,
+      "ssfs_abs_final_diff_M1_vs_G1_thz": 0.5952969379192812,
+      "ssfs_rms_diff_M1_vs_G1_b2_thz": 0.5736544484973318,
+      "ssfs_final_diff_M1_vs_G1_b2_thz": 0.9372450359143438,
+      "ssfs_rms_diff_M1_vs_G1ns_thz": 0.4115846482884281,
+      "ssfs_final_diff_M1_vs_G1ns_thz": 0.6523638065027186,
+      "M1_final_df_thz": -1.2547396667530313,
+      "G1_final_df_thz": -1.8500366046723125,
+      "G1_b2_final_df_thz": -2.191984702667375,
+      "G1ns_final_df_thz": -1.90710347325575,
+      "M0_final_df_thz": -0.108156542996875,
+      "G0_final_df_thz": -0.000705136664875,
+      "energy_drift": 0.0018146241786181072,
+      "energy_drift_M0_max_abs_rel": 0.0018146241786181072,
+      "energy_drift_M1_max_abs_rel": 0.005851838603639359,
+      "energy_gate_pass": false,
+      "backward_fraction": {
+        "M0_t0": 2.4058832821493855e-06,
+        "M0_max": 0.0014790401951039085,
+        "M1_t0": 2.4058832821493855e-06,
+        "M1_max": 0.0016363776529296561
+      },
+      "backward_fraction_t0": 2.4058832821493855e-06,
+      "backward_fraction_max": 0.0016363776529296561,
+      "mutation_rms_M0_vs_G1_thz": 1.1188491653529653,
+      "mutation_ratio": 2.9143864507095354,
+      "mutation_discriminates": true,
+      "cells": 2618,
+      "Nx": 1,
+      "Ny": 1,
+      "Nz": 2618,
+      "steps_per_pass": 9510,
+      "steps": 83859,
+      "wall_time": 249.13937216299996,
+      "wall_time_s": 249.13937216299996,
+      "wall_time_breakdown_s": {
+        "maxwell_M0": 51.27468866699999,
+        "maxwell_M1": 54.979668249,
+        "gnlse_G0": 26.487768050000014,
+        "gnlse_G1": 38.26213235799999,
+        "gnlse_G1ns": 25.39622265199999,
+        "gnlse_G1_b2": 38.318816219,
+        "gnlse_convergence": 14.420075967999992
+      },
+      "preflight": {
+        "machine": "n2-standard-8",
+        "cells": 2618,
+        "host_bytes": 493629202.5,
+        "gpu_bytes": 0.0,
+        "estimated_seconds": 8.614236400000001,
+        "setup_seconds": 0.004712399999999999,
+        "step_seconds": 0.00010266666666666666,
+        "problems": []
+      }
+    }
+  ],
+  "sweep_runs_by_f_R": [
+    {
+      "case_id": "T0_30fs_dx_25nm",
+      "T0_fs": 30.0,
+      "resolution": "1x (25.0 nm)",
+      "dx_nm": 25.0,
+      "f_R": 0.0,
+      "energy_drift": 0.0018146241786181072,
+      "energy_gate_pass": false,
+      "backward_fraction_t0": 2.4058832821493855e-06,
+      "backward_fraction_max": 0.0014790401951039085,
+      "M0_max_abs_peak_rel_drift": 0.023160989757979422,
+      "G0_max_abs_peak_rel_drift": 0.015607024655598156,
+      "mutation_rms_M0_vs_G1_thz": 1.1188491653529653,
+      "mutation_ratio": 2.9143864507095354,
+      "cells": 2618,
+      "steps": 83859,
+      "wall_time_maxwell_s": 51.27468866699999,
+      "wall_time_gnlse_s": 26.487768050000014,
+      "preflight": {
+        "machine": "n2-standard-8",
+        "cells": 2618,
+        "host_bytes": 493629202.5,
+        "gpu_bytes": 0.0,
+        "estimated_seconds": 8.614236400000001,
+        "setup_seconds": 0.004712399999999999,
+        "step_seconds": 0.00010266666666666666,
+        "problems": []
+      }
+    },
+    {
+      "case_id": "T0_30fs_dx_25nm",
+      "T0_fs": 30.0,
+      "resolution": "1x (25.0 nm)",
+      "dx_nm": 25.0,
+      "f_R": 0.18,
+      "ssfs_rms_diff_M1_vs_G1_thz": 0.383905561007728,
+      "ssfs_final_diff_M1_vs_G1_thz": 0.5952969379192812,
+      "ssfs_rms_diff_M1_vs_G1_b2_thz": 0.5736544484973318,
+      "ssfs_final_diff_M1_vs_G1_b2_thz": 0.9372450359143438,
+      "ssfs_rms_diff_M1_vs_G1ns_thz": 0.4115846482884281,
+      "ssfs_final_diff_M1_vs_G1ns_thz": 0.6523638065027186,
+      "energy_drift": 0.005851838603639359,
+      "backward_fraction_t0": 2.4058832821493855e-06,
+      "backward_fraction_max": 0.0016363776529296561,
+      "mutation_ratio": 2.9143864507095354,
+      "cells": 2618,
+      "steps": 83859,
+      "wall_time_maxwell_s": 54.979668249,
+      "wall_time_gnlse_s": 101.97717122899998,
+      "preflight": {
+        "machine": "n2-standard-8",
+        "cells": 2618,
+        "host_bytes": 493629202.5,
+        "gpu_bytes": 0.0,
+        "estimated_seconds": 8.614236400000001,
+        "setup_seconds": 0.004712399999999999,
+        "step_seconds": 0.00010266666666666666,
+        "problems": []
+      }
+    }
+  ],
+  "resolution_check": {},
+  "parallel_execution": {
+    "cpu_count": 16,
+    "workers_requested": 7,
+    "workers_used": 7,
+    "unique_worker_pids": [
+      1338,
+      1341,
+      1342,
+      1343,
+      1344,
+      1345,
+      1346
+    ],
+    "num_tasks": 7,
+    "phase_wall_time_s": 56.47672559899999,
+    "sum_task_wall_times_s": 249.14009896000002,
+    "sum_task_cpu_times_s": 249.13206495699998,
+    "effective_parallel_speedup": 4.411376479737194,
+    "cpu_utilization_fraction_of_workers": 0.6301966399624562,
+    "cpu_utilization_fraction_of_machine": 0.2757110299835746,
+    "single_thread_env": {
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "NUMEXPR_NUM_THREADS": "1"
+    }
+  },
+  "raman_sampling": {
+    "dT_s": 6.103515625e-17,
+    "dT_fs": 0.06103515625,
+    "N_T": 16384,
+    "T_w_s": 1e-12,
+    "raman_sum_h_dT_raw": 0.9999976110991003,
+    "raman_sum_h_dT_normalized": 1.0,
+    "note": "h_R from KerrMaterial.raman_impulse_response sampled on the GNLSE T grid with dT = T_w / N_T = 0.06103515625 fs and normalized so sum(h_R) * dT = 1; identical discrete h_R used across every T0 and every spatial resolution."
+  },
+  "cases": {
+    "T0_30fs_dx_25nm": {
+      "case_id": "T0_30fs_dx_25nm",
+      "resolution": "1x (25.0 nm)",
+      "parameters": {
+        "label": "illustrative",
+        "f0_hz": 200000000000000.0,
+        "omega0_rad_s": 1256637061435917.2,
+        "wavelength_m": 1.49896229e-06,
+        "wavelength_um": 1.49896229,
+        "wavelength_medium_m": 9.993081933333334e-07,
+        "cells_per_wavelength_in_medium": 39.97232773333334,
+        "f_p_hz": 120000000000000.0,
+        "omega_p_rad_s": 753982236861550.4,
+        "delta_eps": 3.0,
+        "gamma_p_rad_s": 0.0,
+        "eps_inf": 3.9375,
+        "eps_f0_lossless": 2.25,
+        "n_f0": 1.5,
+        "n_f0_complex_real": 1.4999999999999998,
+        "n_f0_complex_imag": 0.0,
+        "n_f0_abs_error_from_1p5": 0.0,
+        "chi3_m2_v2": 2.4e-19,
+        "n2_m2_w": 3.013842507292642e-17,
+        "f_R_raman": 0.18,
+        "tau_1_s": 1.22e-14,
+        "tau_2_s": 3.2e-14,
+        "T0_s": 3e-14,
+        "T0_fs": 30.0,
+        "dx_m": 2.5e-08,
+        "dx_transverse_m": 1.0000000000000002e-06,
+        "dy_m": 1.0000000000000002e-06,
+        "dz_m": 2.5e-08,
+        "dx_nm": 25.0,
+        "Nx": 1,
+        "Ny": 1,
+        "Nz": 2618,
+        "total_cells": 2618,
+        "courant": 0.9,
+        "courant_1d": 0.8994380267950337,
+        "dt_s": 7.500505789867417e-17,
+        "dt_fs": 0.07500505789867416,
+        "k0_rad_m": 6287535.065855046,
+        "k0_cont_rad_m": 6287535.065855045,
+        "k0_discrete_rad_m": 6288954.031187631,
+        "beta1_s_m": 1.0898087296937427e-08,
+        "beta2_s2_m": -2.0627430501798338e-23,
+        "beta3_s3_m": 1.6065126704574519e-37,
+        "beta1_cont_s_m": 1.08668927888773e-08,
+        "beta2_cont_s2_m": -2.0632337963497222e-23,
+        "beta3_cont_s3_m": 1.6023726856021624e-37,
+        "beta2_rel_diff_vs_cont": 0.00023785291359447515,
+        "vg_m_s": 91759220.93054065,
+        "n_g": 3.2671643782474473,
+        "vg_cont_m_s": 92022624.9976019,
+        "n_g_cont": 3.257812500000001,
+        "gamma_w_m": 1.2633093631711317e-10,
+        "L_D_m": 4.363122202358341e-05,
+        "L_NL_m": 4.363122202358342e-05,
+        "I0_w_m2": 181423235609436.78,
+        "E0_v_m": 301877750.99927694,
+        "N_soliton": 0.9999999999999999,
+        "Z0_ohm": 376.7303134118051,
+        "Z_medium_ohm": 251.15354227453676,
+        "domain_ld_multiple": 3.0,
+        "box_t0_multiple": 23.0,
+        "n_passes_ref": 4,
+        "L_dom_m": 6.544999999999999e-05,
+        "total_distance_m": 0.0005235999999999999,
+        "box_ld_effective": 1.5000725848252237,
+        "box_t0_effective": 23.775993786151822,
+        "k_probe": 872,
+        "z_probe_m": 2.1812499999999998e-05,
+        "n_passes": 8,
+        "steps_per_pass": 9510,
+        "total_steps": 83859,
+        "T_w_s": 1e-12,
+        "N_T": 16384,
+        "dT_s": 6.103515625e-17,
+        "dz_gnlse_m": 2.180939686771076e-08,
+        "steps_per_pass_gnlse": 3001,
+        "total_steps_gnlse": 24008,
+        "band_min_hz": 120000000000000.0,
+        "band_max_hz": 300000000000000.0,
+        "energy_gate_tol": 0.003,
+        "nl_ex_edges_only": true,
+        "pole_initialization": "Quasi-static forward-wave ADE state: p^0 = Re[chi_d(f0, dt)] * E_x(z, 0) and p^(-1) = Re[chi_d(f0, dt)] * E_x(z + vg*dt, -dt) in group['lorentz']",
+        "spectrum_definition": "Positive-frequency power spectrum |S(f)|^2 of the real optical field E(t) = Re[A(t) exp(+i omega0 t)] in the band [120, 300] THz"
+      },
+      "preflight": {
+        "M0": {
+          "machine": "n2-standard-8",
+          "cells": 2618,
+          "host_bytes": 493629202.5,
+          "gpu_bytes": 0.0,
+          "estimated_seconds": 8.614236400000001,
+          "setup_seconds": 0.004712399999999999,
+          "step_seconds": 0.00010266666666666666,
+          "problems": []
+        },
+        "M1": {
+          "machine": "n2-standard-8",
+          "cells": 2618,
+          "host_bytes": 493629202.5,
+          "gpu_bytes": 0.0,
+          "estimated_seconds": 8.614236400000001,
+          "setup_seconds": 0.004712399999999999,
+          "step_seconds": 0.00010266666666666666,
+          "problems": []
+        }
+      },
+      "timings_s": {
+        "maxwell_M0": 51.27468866699999,
+        "maxwell_M1": 54.979668249,
+        "gnlse_G0": 26.487768050000014,
+        "gnlse_G1": 38.26213235799999,
+        "gnlse_G1ns": 25.39622265199999,
+        "gnlse_G1_b2": 38.318816219,
+        "gnlse_convergence": 14.420075967999992
+      },
+      "grid": {
+        "Nx": 1,
+        "Ny": 1,
+        "Nz": 2618,
+        "total_cells": 2618,
+        "dx_m": 2.5e-08,
+        "dx_transverse_m": 1.0000000000000002e-06,
+        "dy_m": 1.0000000000000002e-06,
+        "dz_m": 2.5e-08,
+        "dt_s": 7.500505789867417e-17,
+        "courant_1d": 0.8994380267950337,
+        "cells_per_wavelength_in_medium": 39.97232773333334,
+        "box_t0_multiple": 23.0,
+        "box_t0_effective": 23.775993786151822,
+        "n_passes": 8,
+        "steps_per_pass": 9510,
+        "total_steps": 83859,
+        "L_dom_m": 6.544999999999999e-05,
+        "z_probe_m": 2.1812499999999998e-05
+      },
+      "gnlse": {
+        "scheme_main": "Strang symmetric split-step (discrete dispersion) with 2-stage midpoint RK2 nonlinear sub-step and FFT spectral derivative",
+        "scheme_control_taylor_b2": "Strang symmetric split-step (taylor_b2 dispersion) with 2-stage midpoint RK2 nonlinear sub-step and FFT spectral derivative",
+        "N_T": 16384,
+        "T_w_s": 1e-12,
+        "dT_s": 6.103515625e-17,
+        "dz_m": 2.180939686771076e-08,
+        "dz_over_L_D": 0.0004998575757498246,
+        "steps_per_pass": 3001,
+        "steps": 24008,
+        "raman_sum_h_dT_raw": 0.9999976110991003,
+        "raman_sum_h_dT_normalized": 1.0,
+        "convergence_check": {
+          "distance_m": 6.544999999999999e-05,
+          "dz_coarse_m": 2.180939686771076e-08,
+          "dz_fine_m": 1.090469843385538e-08,
+          "max_rel_diff_envelope": 5.9011678695852034e-08,
+          "max_rel_diff_intensity": 4.676666357724464e-08,
+          "wall_time_s": 14.420075967999992
+        }
+      },
+      "comparisons": {
+        "a": {
+          "description": "N=1, f_R=0: M0 vs G0 vs analytic initial I0 (illustrative)",
+          "I0_w_m2": 181423235609436.78,
+          "M0_max_abs_peak_rel_drift": 0.023160989757979422,
+          "G0_max_abs_peak_rel_drift": 0.015607024655598156,
+          "M0_vs_G0_max_rel_peak_diff": 0.024979512417965324,
+          "M0_peak_rel_drift_per_pass": [
+            -0.013987327339158306,
+            -0.023160989757979422,
+            -0.01898978174900079,
+            -0.0069205128480852585,
+            0.0023742686823937653,
+            0.002190571368381411,
+            0.018847921988442762,
+            0.005217767173954391
+          ],
+          "G0_peak_rel_drift_per_pass": [
+            -0.009936532934262332,
+            -0.013014135289878492,
+            -0.014713033695792688,
+            -0.014830250617725471,
+            -0.015607024655598156,
+            -0.009417489635425325,
+            -0.006131590429522604,
+            -0.013000056479007482
+          ],
+          "M0_shape_overlap_per_pass": [
+            0.9999126297388538,
+            0.9981985830426038,
+            0.9985335864147797,
+            0.9983184054527826,
+            0.9999397241539405,
+            0.9981162136325291,
+            0.9998133469016341,
+            0.9985402757066861
+          ],
+          "G0_shape_overlap_per_pass": [
+            0.999918895572791,
+            0.9999700838075221,
+            0.9999541300576481,
+            0.9999558498761622,
+            0.9999513039954058,
+            0.9999809389982405,
+            0.9999835632527416,
+            0.9999593796184921
+          ],
+          "M0_min_shape_overlap": 0.9981162136325291,
+          "G0_min_shape_overlap": 0.999918895572791
+        },
+        "b": {
+          "description": "f_R=0.18: Raman SSFS Delta f_c(z) M1 vs G1 (exact discrete k_d), G1_b2 (Taylor beta2-only control), and G1ns (self-steepening off)",
+          "rms_diff_M1_vs_G1_thz": 0.383905561007728,
+          "final_pass_diff_M1_vs_G1_thz": 0.5952969379192812,
+          "abs_final_pass_diff_M1_vs_G1_thz": 0.5952969379192812,
+          "rms_diff_M1_vs_G1_b2_thz": 0.5736544484973318,
+          "final_pass_diff_M1_vs_G1_b2_thz": 0.9372450359143438,
+          "abs_final_pass_diff_M1_vs_G1_b2_thz": 0.9372450359143438,
+          "rms_diff_M1_vs_G1ns_thz": 0.4115846482884281,
+          "final_pass_diff_M1_vs_G1ns_thz": 0.6523638065027186,
+          "abs_final_pass_diff_M1_vs_G1ns_thz": 0.6523638065027186,
+          "M1_final_df_thz": -1.2547396667530313,
+          "G1_final_df_thz": -1.8500366046723125,
+          "G1_b2_final_df_thz": -2.191984702667375,
+          "G1ns_final_df_thz": -1.90710347325575
+        },
+        "c": {
+          "description": "Sensitivity/mutation check: M0 (Raman OFF in Maxwell) vs G1 (Raman ON in GNLSE)",
+          "rms_diff_M0_vs_G1_thz": 1.1188491653529653,
+          "final_pass_diff_M0_vs_G1_thz": 1.7418800616754375,
+          "abs_final_pass_diff_M0_vs_G1_thz": 1.7418800616754375,
+          "ratio_rms_c_over_b": 2.9143864507095354,
+          "discriminates_raman": true,
+          "status": "PASS: M0 vs G1 clearly disagrees with M1 vs G1"
+        },
+        "d": {
+          "description": "Lossless pole energy drift (f_R=0 gate < 1e-3) and backward-wave fraction",
+          "M0_energy_max_abs_rel_drift_total": 0.0018146241786181072,
+          "M0_energy_final_rel_drift_total": 0.0009305118185827244,
+          "M0_energy_max_abs_rel_drift_em_kerr": 0.03173079480019647,
+          "M0_energy_gate_pass": false,
+          "M0_backward_fraction_t0": 2.4058832821493855e-06,
+          "M0_backward_fraction_max": 0.0014790401951039085,
+          "M1_backward_fraction_t0": 2.4058832821493855e-06,
+          "M1_backward_fraction_max": 0.0016363776529296561
+        }
+      },
+      "backward_fraction": {
+        "M0": {
+          "t0": 2.4058832821493855e-06,
+          "per_pass": [
+            0.0007251355773588716,
+            0.0006655390132230939,
+            0.0013231980197018838,
+            0.0011360496437368204,
+            0.0008247040677126388,
+            0.0007520349713288419,
+            0.0008567577932327117,
+            0.0010110226845111777
+          ],
+          "max": 0.0014790401951039085
+        },
+        "M1": {
+          "t0": 2.4058832821493855e-06,
+          "per_pass": [
+            0.0007512372848622441,
+            0.0007044458562848402,
+            0.0013219502049931363,
+            0.0009745453986821336,
+            0.0005331689827217177,
+            0.0006438475168641212,
+            0.0012011252035693028,
+            0.0011233184804619368
+          ],
+          "max": 0.0016363776529296561
+        }
+      },
+      "energy_drift": {
+        "formulation": "U_total = U_EM + U_Kerr (from solver.nonlinear_field_energy()) + U_pole with U_pole = sum w_e dV_e (P_dot^2 + omega_p^2 P^2) / (2 eps_0 delta_eps omega_p^2), P = eps_0 p_cur, P_dot = eps_0 (p_cur - p_old) / dt",
+        "M0": {
+          "U_total_0_J": 1.0880193215652807e-11,
+          "U_em_kerr_0_J": 6.889963919207761e-12,
+          "U_pole_0_J": 3.990229296445046e-12,
+          "rel_drift_total_per_pass": [
+            0.0005337707975534567,
+            0.0014487617271103925,
+            0.0018146241786181072,
+            0.0014876414534521487,
+            0.00086046000093698,
+            0.00044351029777689455,
+            0.0004991416694402062,
+            0.0009305118185827244
+          ],
+          "max_abs_rel_drift_total": 0.0018146241786181072,
+          "final_rel_drift_total": 0.0009305118185827244,
+          "rel_drift_em_kerr_per_pass": [
+            -0.006999359395136184,
+            -0.00818213842003701,
+            -0.0016839488463977759,
+            0.009069193703433065,
+            0.003335388375135029,
+            0.00851261518254609,
+            -0.0046274653837674595,
+            -0.00425203076865277
+          ],
+          "max_abs_rel_drift_em_kerr": 0.03173079480019647,
+          "final_rel_drift_em_kerr": -0.00425203076865277
+        },
+        "M1": {
+          "U_total_0_J": 1.0876914081833418e-11,
+          "U_em_kerr_0_J": 6.886684785388373e-12,
+          "U_pole_0_J": 3.990229296445046e-12,
+          "rel_drift_total_per_pass": [
+            -0.0005789066680377264,
+            -0.00038414232492756106,
+            -0.0008437224763294671,
+            -0.0020825162385419427,
+            -0.0034034284661708103,
+            -0.004155035613033764,
+            -0.004417511558747367,
+            -0.004648115934707597
+          ],
+          "max_abs_rel_drift_total": 0.005851838603639359,
+          "final_rel_drift_total": -0.004648115934707597,
+          "rel_drift_em_kerr_per_pass": [
+            -0.010119678111639496,
+            -0.011919666700400677,
+            -0.007667206148146755,
+            -0.0008092584202579189,
+            -0.0003428236233592452,
+            -0.010857192078984279,
+            -0.03615380312392802,
+            -0.015287848844733554
+          ],
+          "max_abs_rel_drift_em_kerr": 0.03615380312392802,
+          "final_rel_drift_em_kerr": -0.015287848844733554
+        }
+      },
+      "ssfs": {
+        "pass_index": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "z_k_m": [
+          6.544999999999999e-05,
+          0.00013089999999999998,
+          0.00019634999999999998,
+          0.00026179999999999997,
+          0.00032724999999999996,
+          0.00039269999999999995,
+          0.00045814999999999994,
+          0.0005235999999999999
+        ],
+        "z_k_um": [
+          65.44999999999999,
+          130.89999999999998,
+          196.34999999999997,
+          261.79999999999995,
+          327.24999999999994,
+          392.69999999999993,
+          458.1499999999999,
+          523.5999999999999
+        ],
+        "fc_0_hz": {
+          "maxwell_M0": 199999999999998.78,
+          "maxwell_M1": 199999999999998.78,
+          "gnlse": 199999999999999.97
+        },
+        "Maxwell": {
+          "M0_thz": [
+            -0.10990462573715624,
+            -0.09492295538215625,
+            -0.09116971211396875,
+            -0.09375906241040625,
+            -0.0987548017420625,
+            -0.10414765920378125,
+            -0.10974314372521875,
+            -0.108156542996875
+          ],
+          "M1_thz": [
+            -0.294348766236,
+            -0.43824728668584373,
+            -0.571851535847125,
+            -0.7011695586095937,
+            -0.8313636053103125,
+            -0.9658253210810624,
+            -1.1060198532425,
+            -1.2547396667530313
+          ]
+        },
+        "GNLSE": {
+          "G0_thz": [
+            -0.000577403060125,
+            -0.00084620293746875,
+            -0.00110085197109375,
+            -0.0011694298093124999,
+            -0.00105496072409375,
+            -0.00069600738040625,
+            -0.00045549544484375,
+            -0.000705136664875
+          ],
+          "G1_thz": [
+            -0.2957241788001562,
+            -0.5595569416756875,
+            -0.7976868269240313,
+            -1.016525079103375,
+            -1.2254113699227813,
+            -1.432271780502375,
+            -1.6414401054064063,
+            -1.8500366046723125
+          ],
+          "G1_b2_thz": [
+            -0.30757995715821873,
+            -0.598593603461,
+            -0.8737693941459375,
+            -1.1366046541841561,
+            -1.3936797153925937,
+            -1.6524416963803126,
+            -1.9183754263006563,
+            -2.191984702667375
+          ],
+          "G1ns_thz": [
+            -0.2950499942318125,
+            -0.5594811366398125,
+            -0.801363290823125,
+            -1.0271690029562812,
+            -1.2456475880824687,
+            -1.4638057670453124,
+            -1.6859954399638437,
+            -1.90710347325575
+          ]
+        }
+      },
+      "peak_drift": {
+        "pass_index": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "z_k_um": [
+          65.44999999999999,
+          130.89999999999998,
+          196.34999999999997,
+          261.79999999999995,
+          327.24999999999994,
+          392.69999999999993,
+          458.1499999999999,
+          523.5999999999999
+        ],
+        "I0_w_m2": 181423235609436.78,
+        "M0": {
+          "I_peak_w_m2": [
+            178885609426038.34,
+            177221293907627.12,
+            177978047961016.03,
+            180167693776460.47,
+            181853983116002.8,
+            181820656154921.94,
+            184842686601094.3,
+            182369859812792.28
+          ],
+          "rel_drift": [
+            -0.013987327339158306,
+            -0.023160989757979422,
+            -0.01898978174900079,
+            -0.0069205128480852585,
+            0.0023742686823937653,
+            0.002190571368381411,
+            0.018847921988442762,
+            0.005217767173954391
+          ],
+          "max_abs_rel_drift": 0.023160989757979422
+        },
+        "M1": {
+          "I_peak_w_m2": [
+            168216039673700.47,
+            161534243711515.62,
+            155447476791969.6,
+            153448748005952.0,
+            157317984634878.38,
+            158053953025810.38,
+            161089366414452.53,
+            166342124736410.53
+          ],
+          "rel_drift": [
+            -0.07279770913229888,
+            -0.10962758894201219,
+            -0.14317768465659564,
+            -0.1541946240210792,
+            -0.13286749568534628,
+            -0.1288108576893381,
+            -0.11207974064997095,
+            -0.08312667791623163
+          ],
+          "max_abs_rel_drift": 0.1541946240210792
+        },
+        "G0": {
+          "I_peak_w_m2": [
+            179620517653763.2,
+            179062169076488.06,
+            178753949430715.4,
+            178732683557470.2,
+            178591758698181.9,
+            179714684168459.6,
+            180310822634280.94,
+            179064723299909.8
+          ],
+          "rel_drift": [
+            -0.009936532934262332,
+            -0.013014135289878492,
+            -0.014713033695792688,
+            -0.014830250617725471,
+            -0.015607024655598156,
+            -0.009417489635425325,
+            -0.006131590429522604,
+            -0.013000056479007482
+          ],
+          "max_abs_rel_drift": 0.015607024655598156
+        },
+        "G1": {
+          "I_peak_w_m2": [
+            172812616153576.44,
+            167189308620904.25,
+            162132592964996.3,
+            159187156802983.1,
+            158326686747822.88,
+            158259341644493.66,
+            160201840170840.25,
+            159203578672396.5
+          ],
+          "rel_drift": [
+            -0.04746150308109964,
+            -0.07845702310797142,
+            -0.10632950393393303,
+            -0.12256466891772855,
+            -0.127307556741715,
+            -0.12767876114176335,
+            -0.1169717614577297,
+            -0.12247415201476275
+          ],
+          "max_abs_rel_drift": 0.12767876114176335
+        },
+        "G1_b2": {
+          "I_peak_w_m2": [
+            176986696795884.62,
+            173789743996635.03,
+            170863704408463.03,
+            169075900290499.38,
+            168842812173653.0,
+            169992756886348.16,
+            171557814537065.53,
+            173083036821439.1
+          ],
+          "rel_drift": [
+            -0.02445408273449068,
+            -0.04207560066470717,
+            -0.058203852254658406,
+            -0.06805818051618495,
+            -0.06934295595337403,
+            -0.06300449159497878,
+            -0.05437793587591655,
+            -0.04597095162580089
+          ],
+          "max_abs_rel_drift": 0.06934295595337403
+        },
+        "G1ns": {
+          "I_peak_w_m2": [
+            173374308890972.78,
+            168393040866164.1,
+            164064708936540.06,
+            161694166400878.75,
+            160850792930112.75,
+            161053941146239.0,
+            162974745110755.6,
+            163205451348883.44
+          ],
+          "rel_drift": [
+            -0.044365467804749814,
+            -0.07182208331530227,
+            -0.09567973261300278,
+            -0.1087460993752215,
+            -0.11339475128539678,
+            -0.11227500377651889,
+            -0.10168758393437882,
+            -0.10041593734868737
+          ],
+          "max_abs_rel_drift": 0.11339475128539678
+        }
+      }
+    }
+  },
+  "timings_s": {
+    "setup": 0.005095775000000913,
+    "parallel_pool_wall": 56.47672559899999,
+    "sum_tasks_wall": 249.14009896000002,
+    "maxwell_M0": 51.27468866699999,
+    "maxwell_M1": 54.979668249,
+    "gnlse_G0": 26.487768050000014,
+    "gnlse_G1": 38.26213235799999,
+    "gnlse_G1ns": 25.39622265199999,
+    "gnlse_G1_b2": 38.318816219,
+    "gnlse_convergence": 14.420075967999992,
+    "total": 57.207420561999996
+  },
+  "figures": {
+    "spectrum_evolution": "results_nlg30abx/fig_spectrum_evolution.png",
+    "ssfs_vs_distance": "results_nlg30abx/fig_ssfs_vs_distance.png"
+  },
+  "_slim": {
+    "source": "gs://cloud-code-511302-autoresearch/data/tut33/b3b0c6f0/tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/data/batch/nlg30abx_summary.json",
+    "dropped_top_level_copies_of_reference_case": [
+      "parameters",
+      "grid",
+      "gnlse",
+      "comparisons",
+      "backward_fraction",
+      "energy_drift",
+      "ssfs",
+      "peak_drift"
+    ],
+    "dropped_lists_longer_than": 64,
+    "dropped": [
+      "/cases/T0_30fs_dx_25nm/ssfs/continuous_G0_thz",
+      "/cases/T0_30fs_dx_25nm/ssfs/continuous_G1_b2_thz",
+      "/cases/T0_30fs_dx_25nm/ssfs/continuous_G1_thz",
+      "/cases/T0_30fs_dx_25nm/ssfs/continuous_G1ns_thz",
+      "/cases/T0_30fs_dx_25nm/ssfs/continuous_z_um"
+    ]
+  }
+}

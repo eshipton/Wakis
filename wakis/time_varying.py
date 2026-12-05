@@ -100,13 +100,16 @@ References
     863-868 (2023), doi:10.1038/s41567-023-01975-y.
 """
 
+from typing import ClassVar
+
 import numpy as np
 from scipy.constants import c as c_light
 from scipy.constants import epsilon_0 as eps_0
 from scipy.constants import mu_0
 
-from .dispersive import Debye, Lorentz, _restrict_group
+from .dispersive import Debye, Lorentz
 from .field import Field
+from .step_registry import Phase, StepContext, StepModule
 
 
 def _eval_param(param, t):
@@ -501,7 +504,9 @@ class TimeVaryingMaterial(list):
             if isinstance(pole, TimeVaryingDrude):
                 wp = float(pole.omega_p_at(t))
                 w0 = float(pole.omega_0_at(t))
-                if (w0 * dt / 2.0) ** 2 + (wp * dt / 2.0) ** 2 / eps_t + c2_eff > 1.0 + 1e-6:
+                if (w0 * dt / 2.0) ** 2 + (
+                    wp * dt / 2.0
+                ) ** 2 / eps_t + c2_eff > 1.0 + 1e-6:
                     return False
         return True
 
@@ -734,7 +739,10 @@ def ptc_mathieu_gap_analytic(eps_avg, modulation_depth, omega_mod, k=None):
         "k_center_2nd": float(k_center_2nd),
         "omega_gap": float(omega_gap),
         "delta_k": float(delta_k),
-        "k_edges": (float(k_center_2nd - 0.5 * delta_k), float(k_center_2nd + 0.5 * delta_k)),
+        "k_edges": (
+            float(k_center_2nd - 0.5 * delta_k),
+            float(k_center_2nd + 0.5 * delta_k),
+        ),
         "gamma_max": float(gamma_max),
     }
     if k is not None:
@@ -817,7 +825,7 @@ def ptc_floquet_bandstructure(
         n_steps = int(n_steps_per_period)
         h = t_mod / n_steps
     else:
-        n_steps = max(1, int(round(t_mod / float(dt))))
+        n_steps = max(1, round(t_mod / float(dt)))
         h = t_mod / n_steps
 
     if dx is not None and float(dx) > 0:
@@ -930,7 +938,9 @@ def plasma_ionization_fresnel(omega1, omega_p1, omega_p2, eps_inf=1.0):
     omega_p2 = np.asarray(omega_p2, dtype=float)
     eps_inf = float(eps_inf)
     if np.any(eps_inf * omega1**2 <= omega_p1**2):
-        raise ValueError("Initial wave must be propagating: eps_inf * omega1^2 > omega_p1^2.")
+        raise ValueError(
+            "Initial wave must be propagating: eps_inf * omega1^2 > omega_p1^2."
+        )
 
     omega2 = np.sqrt(omega1**2 + (omega_p2**2 - omega_p1**2) / eps_inf)
     ratio = omega2 / omega1
@@ -1097,20 +1107,71 @@ class TimeVaryingMixin:
             return
         self._time_varying_installed = True
         self._tv_step = 0
+        self._tv_H_hook_pending = False
         if not hasattr(self, "_time_varying_groups"):
             self._time_varying_groups = []
         if not hasattr(self, "_time_varying_h_groups"):
             self._time_varying_h_groups = []
 
-        if (
-            getattr(self, "activate_abc", False)
-            and self.one_step == self._one_step_with_abc
-        ):
-            self._one_step_nontv = self._one_step_backend
-            self._one_step_backend = self._one_step_time_varying
+        if not getattr(self, "_tv_base_update_E_installed", False):
+            self._tv_base_update_E_installed = True
+            self._update_E = self._tv_update_E_hook
+
+        if self.step_registry.composer == "legacy":
+            if (
+                getattr(self, "activate_abc", False)
+                and self.one_step == self._one_step_with_abc
+            ):
+                self._one_step_nontv = self._one_step_backend
+                self._one_step_backend = self._one_step_time_varying
+            else:
+                self._one_step_nontv = self.one_step
+                self.one_step = self._one_step_time_varying
         else:
-            self._one_step_nontv = self.one_step
-            self.one_step = self._one_step_time_varying
+            self._time_varying_module = TimeVaryingEModule(self)
+            self.step_registry.register(self._time_varying_module)
+            self.step_registry.add_after_step(self._sync_tv_step)
+
+    def _sync_tv_step(self, n_steps):
+        """Synchronize ``_tv_step`` and ``nstep`` with the step registry counter."""
+        self._tv_step = n_steps
+        self.nstep = n_steps
+
+    def _tv_update_E_hook(self):
+        """
+        Instance hook wrapping ``_update_E`` so that pending time-varying
+        magnetic corrections to ``H^(n+1/2)`` [A/m] are applied before ``E``
+        [V/m] is updated from ``H^(n+1/2)``.
+        """
+        if self._tv_H_hook_pending:
+            self._tv_H_hook_pending = False
+            self._apply_time_varying_H_correction()
+        type(self)._update_E(self)
+
+    def _apply_time_varying_H_correction(self):
+        """
+        Apply the B-conserving time-varying magnetic constitutive update to
+        ``self.H`` [A/m] at half-step ``t^(n+1/2)`` [s] before ``_update_E``
+        runs.
+        """
+        h_groups = getattr(self, "_time_varying_h_groups", ())
+        dt = float(self.dt)
+        t_n, t_mhalf, t_half = self._tv_t_levels
+        H_n = self._tv_H_n
+        H = self.H.array
+        for g, Hn in zip(h_groups, H_n):
+            mat = g["material"]
+            w = g["weight"]
+            mu_n = (1.0 - w) * g["bg"] + w * mat.mu_at(t_mhalf)
+            mu_np1 = (1.0 - w) * g["bg"] + w * mat.mu_at(t_half)
+            sm_hat = w * mat.sigma_m_at(t_n) * dt / (2.0 * mu_0)
+            delta_b_curl = (H[g["idx"]] - Hn) * g["mu_s"]
+            b_np1_minus = mu_n * Hn + delta_b_curl
+            H_new = (b_np1_minus - sm_hat * Hn) / (mu_np1 + sm_hat)
+            g["B_before_switch"] = mu_0 * b_np1_minus
+            g["B_after_switch"] = mu_0 * mu_np1 * H_new
+            g["mu_eff_current"] = mu_np1
+            H[g["idx"]] = H_new
 
     def _add_time_varying_edges(self, material, idx, weight, eps_bg=None):
         """Register flat E indices `idx` with fill fractions `weight`."""
@@ -1125,11 +1186,19 @@ class TimeVaryingMixin:
         L = np.asarray(self.L.array)
         keep = (weight > 0) & (ieps[idx] != 0) & (L[idx] > 0)
         idx, weight = idx[keep], weight[keep]
-        self._install_time_varying_stepper()
+        if not hasattr(self, "_time_varying_groups"):
+            self._time_varying_groups = []
 
-        for group in self._time_varying_groups:
+        new_index = len(self._time_varying_groups)
+        for old_index, group in enumerate(self._time_varying_groups):
             old = ~np.isin(group["idx_host"], idx)
             if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"time_varying_e[{new_index}]",
+                        f"time_varying_e[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                    )
                 _restrict_tv_group(group, old)
 
         eps_s = 1.0 / (eps_0 * ieps[idx])
@@ -1166,6 +1235,14 @@ class TimeVaryingMixin:
         self._time_varying_groups = [
             g for g in self._time_varying_groups if g["idx_host"].size
         ] + [group]
+        if getattr(self, "_time_varying_installed", False):
+            if getattr(self, "_time_varying_module", None) is not None:
+                self.step_registry.register(self._time_varying_module)
+        else:
+            self._install_time_varying_stepper()
+        from . import tensor_averaging
+
+        tensor_averaging.refresh_exclusion(self)
 
     def _add_time_varying_h_edges(self, material, idx, weight, mu_bg=None):
         """Register flat H indices `idx` with fill fractions `weight`."""
@@ -1177,9 +1254,17 @@ class TimeVaryingMixin:
         idx, weight = idx[keep], weight[keep]
         self._install_time_varying_stepper()
 
-        for group in self._time_varying_h_groups:
+        new_index = len(self._time_varying_h_groups)
+        for old_index, group in enumerate(self._time_varying_h_groups):
             old = ~np.isin(group["idx_host"], idx)
             if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"time_varying_h[{new_index}]",
+                        f"time_varying_h[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                        field="H",
+                    )
                 _restrict_tv_group(group, old)
 
         mu_s = 1.0 / (mu_0 * imu[idx])
@@ -1229,61 +1314,13 @@ class TimeVaryingMixin:
         E_n = [self.E.array[g["idx"]].copy() for g in e_groups]
         H_n = [self.H.array[g["idx"]].copy() for g in h_groups]
 
-        self._one_step_nontv()
-
-        # If any magnetic group has time-varying mu_r(t) or sigma_m(t):
         if h_groups:
-            H = self.H.array
-            for g, Hn in zip(h_groups, H_n):
-                mat = g["material"]
-                w = g["weight"]
-                mu_n = (1.0 - w) * g["bg"] + w * mat.mu_at(t_mhalf)
-                mu_np1 = (1.0 - w) * g["bg"] + w * mat.mu_at(t_half)
-                sm_hat = w * mat.sigma_m_at(t_n) * dt / (2.0 * mu_0)
-                delta_b_curl = (H[g["idx"]] - Hn) * g["mu_s"]
-                b_np1_minus = mu_n * Hn + delta_b_curl
-                H_new = (b_np1_minus - sm_hat * Hn) / (mu_np1 + sm_hat)
-                g["B_before_switch"] = mu_0 * b_np1_minus
-                g["B_after_switch"] = mu_0 * mu_np1 * H_new
-                g["mu_eff_current"] = mu_np1
-                H[g["idx"]] = H_new
+            self._tv_H_n = H_n
+            self._tv_t_levels = (t_n, t_mhalf, t_half)
+            self._tv_H_hook_pending = True
 
-        if e_groups:
-            E = self.E.array
-            for g, En in zip(e_groups, E_n):
-                mat = g["material"]
-                w = g["weight"]
-                eps_n = (1.0 - w) * g["bg"] + w * mat.eps_at(t_n)
-                eps_np1 = (1.0 - w) * g["bg"] + w * mat.eps_at(t_np1)
-                s_hat = w * mat.sigma_at(t_half) * dt / (2.0 * eps_0)
-                beta_sum = w * sum(beta for _, beta, _ in g["debye"])
-
-                # Exact curl + source + CPML/TFSF increment over [t^n, t^(n+1)]:
-                # (E* - E^n) * eps_s = (dt / eps_0) * (curl H - J_src + CPML)
-                delta_d_curl = (E[g["idx"]] - En) * g["eps_s"]
-                d_np1_minus = eps_n * En + delta_d_curl
-                acc = d_np1_minus - (s_hat + beta_sum) * En
-
-                for k_idx, (pole, p, p_old) in enumerate(g["drude"]):
-                    alpha, xi, zeta = pole.ade_coefficients(t_n, dt)
-                    p_new = alpha * p + xi * p_old + zeta * En
-                    acc = acc - w * (p_new - p)
-                    g["drude"][k_idx][1] = p_new
-                    g["drude"][k_idx][2] = p
-
-                for kappa, _, p_deb in g["debye"]:
-                    acc = acc - w * (kappa - 1.0) * p_deb
-
-                den = eps_np1 + s_hat + beta_sum
-                E_new = acc / den
-
-                for k_idx, (kappa, beta, p_deb) in enumerate(g["debye"]):
-                    g["debye"][k_idx][2] = kappa * p_deb + beta * (E_new + En)
-
-                g["D_before_switch"] = eps_0 * d_np1_minus
-                g["D_after_switch"] = eps_0 * eps_np1 * E_new
-                g["eps_eff_current"] = eps_np1
-                E[g["idx"]] = E_new
+        self._one_step_nontv()
+        _apply_time_varying_groups(self, E_n, dt, t_n, t_half, t_np1)
 
         self._tv_step = n + 1
         self.nstep = self._tv_step
@@ -1334,6 +1371,9 @@ class TimeVaryingMixin:
     def reset_time_varying_state(self):
         """Zero auxiliary polarizations and reset the time-varying step counter."""
         self._tv_step = 0
+        self._tv_H_hook_pending = False
+        if hasattr(self, "step_registry"):
+            self.step_registry.n_steps = 0
         for g in getattr(self, "_time_varying_groups", ()):
             w = g["weight"]
             g["eps_eff_current"] = (1.0 - w) * g["bg"] + w * g["material"].eps_at(0.0)
@@ -1349,6 +1389,221 @@ class TimeVaryingMixin:
             g["mu_eff_current"] = (1.0 - w) * g["bg"] + w * g["material"].mu_at(0.0)
             g["B_before_switch"].fill(0.0)
             g["B_after_switch"].fill(0.0)
+
+
+def _apply_time_varying_groups(solver, E_n, dt, t_n, t_half, t_np1):
+    """
+    Apply the post-step time-varying electric constitutive update and verify
+    that any pending magnetic hook was consumed during ``_update_E``.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Active FIT solver instance.
+    E_n : list of ndarray
+        Per-group snapshots of ``E^n`` [V/m] captured before the base step.
+    dt : float
+        Time step ``dt`` [s].
+    t_n : float
+        Integer time level ``n * dt`` [s].
+    t_half : float
+        Half-integer time level ``(n + 0.5) * dt`` [s].
+    t_np1 : float
+        Next integer time level ``(n + 1) * dt`` [s].
+    """
+    if solver._tv_H_hook_pending:
+        solver._tv_H_hook_pending = False
+        raise NotImplementedError(
+            "Time-varying mu_r(t) / sigma_m(t) requires a backend whose "
+            "E update goes through `_update_E`."
+        )
+
+    e_groups = getattr(solver, "_time_varying_groups", ())
+    if e_groups:
+        E = solver.E.array
+        for g, En in zip(e_groups, E_n):
+            mat = g["material"]
+            w = g["weight"]
+            eps_n = (1.0 - w) * g["bg"] + w * mat.eps_at(t_n)
+            eps_np1 = (1.0 - w) * g["bg"] + w * mat.eps_at(t_np1)
+            s_hat = w * mat.sigma_at(t_half) * dt / (2.0 * eps_0)
+            beta_sum = w * sum(beta for _, beta, _ in g["debye"])
+
+            # Exact curl + source + CPML/TFSF increment over [t^n, t^(n+1)]:
+            # (E* - E^n) * eps_s = (dt / eps_0) * (curl H - J_src + CPML)
+            delta_d_curl = (E[g["idx"]] - En) * g["eps_s"]
+            d_np1_minus = eps_n * En + delta_d_curl
+            acc = d_np1_minus - (s_hat + beta_sum) * En
+
+            for k_idx, (pole, p, p_old) in enumerate(g["drude"]):
+                alpha, xi, zeta = pole.ade_coefficients(t_n, dt)
+                p_new = alpha * p + xi * p_old + zeta * En
+                acc = acc - w * (p_new - p)
+                g["drude"][k_idx][1] = p_new
+                g["drude"][k_idx][2] = p
+
+            for kappa, _, p_deb in g["debye"]:
+                acc = acc - w * (kappa - 1.0) * p_deb
+
+            den = eps_np1 + s_hat + beta_sum
+            E_new = acc / den
+
+            for k_idx, (kappa, beta, p_deb) in enumerate(g["debye"]):
+                g["debye"][k_idx][2] = kappa * p_deb + beta * (E_new + En)
+
+            g["D_before_switch"] = eps_0 * d_np1_minus
+            g["D_after_switch"] = eps_0 * eps_np1 * E_new
+            g["eps_eff_current"] = eps_np1
+            E[g["idx"]] = E_new
+
+
+class TimeVaryingEModule(StepModule):
+    """
+    Step-registry module for D/B-conserving time-varying electromagnetic media.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Owning FIT solver instance.
+    """
+
+    name: str = "time_varying_e"
+    phase: Phase = Phase.E_CONSTITUTIVE
+    order: int = 50
+    field: str | None = "E"
+    owner_policy: str = "paint"
+    star_policy: str = "own"
+    backends: frozenset = frozenset({"numpy"})
+    mpi: str = "none"
+    halo: tuple = ()
+    is_linear: bool = True
+    runs_inline: bool = False
+    needs_clock: bool = True
+    supports: ClassVar[dict] = {
+        "gpu": (
+            "Time-varying materials are currently supported on CPU only "
+            "(use_gpu=False)."
+        ),
+        "mpi": (
+            "Time-varying materials are currently supported in serial CPU "
+            "mode only (use_mpi=False)."
+        ),
+        "tete": "scheme='tete' does not support time-varying materials.",
+        "fused": "fused=True does not support time-varying materials.",
+    }
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` flat E row indices across all groups."""
+        groups = getattr(self.solver, "_time_varying_groups", ())
+        parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in groups
+            if len(g["idx_host"])
+        ]
+        if not parts:
+            return np.empty(0, dtype=np.int64)
+        return np.unique(np.concatenate(parts))
+
+    def restrict(self, lost_rows: np.ndarray) -> None:
+        """Relinquish ``lost_rows`` from electric time-varying groups."""
+        lost = np.asarray(lost_rows, dtype=np.int64)
+        if lost.size == 0:
+            return
+        groups = getattr(self.solver, "_time_varying_groups", ())
+        for group in groups:
+            keep = ~np.isin(group["idx_host"], lost)
+            if not keep.all():
+                _restrict_tv_group(group, keep)
+        self.solver._time_varying_groups = [g for g in groups if g["idx_host"].size]
+
+    def capture(self, ctx: StepContext):
+        """Capture ``E^n`` [V/m] per electric group and arm any magnetic ``H^(n-1/2)`` [A/m] hook."""
+        solver = self.solver
+        e_groups = getattr(solver, "_time_varying_groups", ())
+        h_groups = getattr(solver, "_time_varying_h_groups", ())
+        E_n = [solver.E.array[g["idx"]].copy() for g in e_groups]
+        H_n = [solver.H.array[g["idx"]].copy() for g in h_groups]
+        if h_groups:
+            solver._tv_H_n = H_n
+            solver._tv_t_levels = (ctx.t_n_s, ctx.t_mhalf_s, ctx.t_half_s)
+            solver._tv_H_hook_pending = True
+        return E_n
+
+    def apply(self, ctx: StepContext) -> None:
+        """Apply the time-varying constitutive update for step ``ctx.n``."""
+        _apply_time_varying_groups(
+            self.solver,
+            ctx.old[self],
+            ctx.dt_s,
+            ctx.t_n_s,
+            ctx.t_half_s,
+            ctx.t_np1_s,
+        )
+
+    def fused_hooks(self, fused) -> tuple | None:
+        """Return ``None`` (time-varying media do not support fused GPU execution)."""
+        return None
+
+    def state(self) -> dict:
+        """Return a dictionary mapping state keys to live group polarization arrays."""
+        out = {}
+        for g_idx, g in enumerate(getattr(self.solver, "_time_varying_groups", ())):
+            for k_idx, (_, p, p_old) in enumerate(g["drude"]):
+                out[f"g{g_idx}.drude{k_idx}.p"] = p
+                out[f"g{g_idx}.drude{k_idx}.p_old"] = p_old
+            for k_idx, (_, _, p_deb) in enumerate(g["debye"]):
+                out[f"g{g_idx}.debye{k_idx}.p"] = p_deb
+        return out
+
+    def set_state(self, state: dict) -> None:
+        """Copy values from ``state`` into the live group polarization arrays."""
+        live = self.state()
+        for key, value in state.items():
+            if key in live:
+                live[key][...] = value
+
+    def reset(self) -> None:
+        """Zero auxiliary polarizations and reset the time-varying step counter."""
+        self.solver.reset_time_varying_state()
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` time-varying electric edges.
+
+        Formula
+        -------
+        * State arrays: ``(2 * n_drude + n_debye) * n_rows * itemsize`` [B].
+        * Per-step capture: ``n_rows * itemsize`` [B].
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned electric edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            ``n_drude`` (int, default 0), ``n_debye`` (int, default 0).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": int, "transient": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        n_drude = int(params.get("n_drude", 0))
+        n_debye = int(params.get("n_debye", 0))
+        state_b = (2 * n_drude + n_debye) * n * itemsize
+        return {"host": state_b, "device": 0, "transient": n * itemsize}
+
+    def transpose(self, stepper) -> object | None:
+        """Return ``None`` (no adjoint transpose block for time-varying media)."""
+        return None
 
 
 def _restrict_tv_group(group, keep):
@@ -1374,6 +1629,4 @@ def _restrict_tv_group(group, keep):
             [pole, p[keep], p_old[keep]] for pole, p, p_old in group["drude"]
         ]
     if "debye" in group:
-        group["debye"] = [
-            [k, b, p_deb[keep]] for k, b, p_deb in group["debye"]
-        ]
+        group["debye"] = [[k, b, p_deb[keep]] for k, b, p_deb in group["debye"]]

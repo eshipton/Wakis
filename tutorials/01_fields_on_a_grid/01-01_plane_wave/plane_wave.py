@@ -62,11 +62,11 @@
 #
 # | Solver feature introduced here | Physical role in Tutorial 1.1 | Where it is used later |
 # |---|---|---|
-# | `GridFIT3D`, `SolverFIT3D`, `estimate`, `preflight` | Staggered primary/dual grid, leapfrog update, and RAM/runtime preflight | Every chapter (Ch. 1–9) |
-# | `GaussianSource` & `fourier_transform(f)` | Zero-DC broadband pulse $s(t)$ and analytic spectrum $S(f)$ | Ch. 1.2 (slab spectra), Ch. 2 (dispersive media), Ch. 3–7 |
-# | `CurrentSource` (soft source) + `DFTMonitor` | Transparent current sheet & source-normalized transfer function $E(f)/S(f)$ | Ch. 4.1 (dipole Purcell factor near mirrors & cavities), Ch. 7 (SLEDs) |
-# | `TFSFSource` | Unidirectional plane-wave box with round-off exterior leakage | Ch. 3.4 & 3.5 (2D cylinder & 3D sphere Lorenz–Mie scattering) |
-# | `bc_low`/`bc_high = 'cpml'` & `'bloch'` | Convolutional PML absorption and Floquet–Bloch phase-shifted periodicity | Ch. 1.2 (CPML reflection & oblique incidence), Ch. 6.1 & 6.2 (Bragg gratings & SWS) |
+# | `GridFIT3D`, `SolverFIT3D`, `estimate`, `preflight` | Staggered primary/dual grid, leapfrog update, and RAM/runtime preflight | Every chapter (Ch. 1–10) |
+# | `GaussianSource` & `fourier_transform(f)` | Zero-DC broadband pulse $s(t)$ and analytic spectrum $S(f)$ | Ch. 1.2 (slab spectra), Ch. 2 (dispersive media), Ch. 4–8 |
+# | `CurrentSource` (soft source) + `DFTMonitor` | Transparent current sheet & source-normalized transfer function $E(f)/S(f)$ | Ch. 5.1 (dipole Purcell factor near mirrors & cavities), Ch. 8 (SLEDs) |
+# | `TFSFSource` | Unidirectional plane-wave box with round-off exterior leakage | Ch. 4.4 & 4.5 (2D cylinder & 3D sphere Lorenz–Mie scattering) |
+# | `bc_low`/`bc_high = 'cpml'` & `'bloch'` | Convolutional PML absorption and Floquet–Bloch phase-shifted periodicity | Ch. 1.2 (CPML reflection & oblique incidence), Ch. 7.1 & 7.2 (Bragg gratings & SWS) |
 #
 # ---
 #
@@ -366,7 +366,7 @@ if _RUN_WALKTHROUGH:
 #
 # A single electric current sheet radiates symmetrically into both $+z$ and $-z$.
 # In scattering problems (such as Mie scattering by cylinders and spheres in
-# **Tutorials 3.4 and 3.5**), we often want a plane wave confined strictly to an
+# **Tutorials 4.4 and 4.5**), we often want a plane wave confined strictly to an
 # interior **total-field (TF)** box while the exterior **scattered-field (SF)**
 # region contains *only* waves scattered by an object inside the box.
 # `TFSFSource` evolves an auxiliary 1D FIT line with the exact longitudinal edge

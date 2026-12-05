@@ -4,7 +4,7 @@
 # ########################################### #
 
 """
-Tutorial-derived MCP template registry entries for Chapters 08 and 09 (job C).
+Tutorial-derived MCP template registry entries for Chapters 09 and 10 (job C).
 
 Defines `EXTRA_TEMPLATES` (`space_charge_wave_bloch_2d`, `sws_beam_wake_2d`,
 `adjoint_bend_gradient_2d`) and extends `TemplateEntry` with the optional
@@ -54,7 +54,7 @@ TEMPLATE_DOCS_MD_C: dict[str, str] = {
         "2D planar sheet electron beam (`b_half = 0.5 mm`, `u0 = 0.16 c`, `fp = 1.35 GHz`)\n"
         "drifting along `x` inside a parallel-plate PEC drift tunnel (`a_half = 2.0 mm`)\n"
         "with complex Bloch boundaries at `beta = 2*pi*f0 / u0` (`f0 = 5.0 GHz`,\n"
-        "Tutorial 08-01). Uses `wakis.beam_fluid.LinearizedBeam` (`runner='linearized_beam'`).\n"
+        "Tutorial 09-01). Uses `wakis.beam_fluid.LinearizedBeam` (`runner='linearized_beam'`).\n"
         "`space_charge_wave_results` extracts the fast and slow space-charge wave\n"
         "frequencies (`f_fast_hz`, `f_slow_hz`), reduced plasma frequency `f_q_hz`,\n"
         "and reduction factor `R_fit` against the Branch & Mihran (1955) planar\n"
@@ -65,7 +65,7 @@ TEMPLATE_DOCS_MD_C: dict[str, str] = {
         "### Slow-wave structure beam wakefield: `sws_beam_wake_2d`\n\n"
         "2D staggered double-vane PEC slow-wave grating (`period_m = 0.50 mm`,\n"
         "`vane_thickness_m = 0.10 mm`, `vane_height_m = 0.30 mm`,\n"
-        "`half_tunnel_m = 0.10 mm`, `n_periods = 6`, Tutorial 08-05) with two-stage\n"
+        "`half_tunnel_m = 0.10 mm`, `n_periods = 6`, Tutorial 09-05) with two-stage\n"
         "adiabatic vane-height tapers into CPML boundaries, excited by a 20 kV\n"
         "Gaussian electron bunch (`beta = 0.2719`, `sigmaz_m = 0.22 mm`,\n"
         "`q_coulomb = 1.0 pC`) with smooth-wall reference subtraction\n"
@@ -80,7 +80,7 @@ TEMPLATE_DOCS_MD_C: dict[str, str] = {
     "adjoint_bend_gradient_2d": (
         "### Waveguide bend discrete adjoint gradient: `adjoint_bend_gradient_2d`\n\n"
         "2D TM_z 90-degree dielectric waveguide bend (`eps_wg = 6.0`, `n_grid = 44`,\n"
-        "`cpl = 28` at `3.0 GHz`, Tutorial 09-01) with a central `n_design x n_design`\n"
+        "`cpl = 28` at `3.0 GHz`, Tutorial 10-01) with a central `n_design x n_design`\n"
         "`MaterialGrid` design region (`n_design = 16`, `rho_init = 0.5`).\n"
         "Uses `wakis.inverse.AdjointSimulation` (`runner='adjoint'`) to evaluate the\n"
         "guided output probe objective and exact reverse-time adjoint sensitivity\n"

@@ -1,4 +1,4 @@
-"""Tests for Tutorial 08-08: Reversed-Cherenkov wakefields in a wagon-wheel metamaterial structure.
+"""Tests for Tutorial 09-08: Reversed-Cherenkov wakefields in a wagon-wheel metamaterial structure.
 
 Validates a model inspired by X. Lu et al., Phys. Rev. Lett. 122, 014801 (2019), across all six parts:
 1. Wagon-wheel metamaterial geometry, empty-pipe TM01 cutoff, and upstream coaxial port reflectometry.
@@ -24,7 +24,7 @@ import numpy as np
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TUTORIAL_DIR = REPO_ROOT / "tutorials" / "08_vacuum_electronics" / "08-08_mtm_wakefield_wagon_wheel"
+TUTORIAL_DIR = REPO_ROOT / "tutorials" / "09_vacuum_electronics" / "09-08_mtm_wakefield_wagon_wheel"
 DATA_DIR = Path(os.environ.get("WAKIS_T88_DATA_DIR", str(TUTORIAL_DIR / "data")))
 FIGURES_DIR = Path(os.environ.get("WAKIS_T88_FIGURES_DIR", str(TUTORIAL_DIR / "figures")))
 

@@ -1,0 +1,209 @@
+{
+  "tag": "nl_dz25_melchert",
+  "mode": "nonlinear",
+  "host_json": "results/host_melchert_fig1_discrete_dz25nm.json",
+  "raman_json": "results/diamond_raman_host_melchert_fig1_discrete_dz25nm.json",
+  "raman_variant": "melchert",
+  "mutate_ir_pole_scale": 1.0,
+  "grid": {
+    "Nx": 1,
+    "Ny": 1,
+    "Nz": 2876,
+    "cells": 2876,
+    "dz_m": 2.5000000000000002e-08,
+    "dz_nm": 25.0,
+    "dx_transverse_m": 1.0000000000000002e-06,
+    "dx_transverse_nm": 1000.0,
+    "L_m": 7.190000000000001e-05,
+    "L_mm": 0.0719,
+    "box_t0_multiple": 23.0,
+    "courant": 0.9,
+    "dt_s": 7.500505789867418e-17,
+    "dt_cli_s": 7.500505789867418e-17,
+    "dt_rel_diff": 0.0,
+    "vg_m_s": 156309820.99178833,
+    "steps_per_pass": 6133,
+    "total_steps": 42647,
+    "n_passes": 7,
+    "nl_ex_edges_only": true
+  },
+  "estimate": {
+    "machine": "n2-standard-8",
+    "cells": 2876,
+    "host_bytes": 493986855,
+    "gpu_bytes": 0,
+    "seconds": 4.81508942745098,
+    "setup_seconds": 0.0051768,
+    "step_seconds": 0.00011278431372549019,
+    "breakdown": {
+      "solver (host)": 395189484.0,
+      "monitors": 0.0,
+      "dispersive": 0.0
+    },
+    "problems": []
+  },
+  "preflight": {
+    "machine": "n2-standard-8",
+    "cells": 2876,
+    "host_bytes": 493986855,
+    "gpu_bytes": 0,
+    "seconds": 4.81508942745098,
+    "setup_seconds": 0.0051768,
+    "step_seconds": 0.00011278431372549019,
+    "breakdown": {
+      "solver (host)": 395189484.0,
+      "monitors": 0.0,
+      "dispersive": 0.0
+    },
+    "problems": []
+  },
+  "timing": {
+    "warmup_steps": 50,
+    "timed_steps": 42597,
+    "total_steps": 42647,
+    "cells": 2876,
+    "n_poles": 2,
+    "total_wall_seconds": 72.10091626300002,
+    "post_warmup_wall_seconds": 72.048365556,
+    "sec_per_step": 0.0016913952991055707,
+    "sec_per_cell_step": 5.881068494803793e-07,
+    "ns_per_cell_step": 588.1068494803792
+  },
+  "sec_per_step": 0.0016913952991055707,
+  "sec_per_cell_step": 5.881068494803793e-07,
+  "launch": {
+    "E0_V_per_m": 3653821605.595907,
+    "t0_s": 2.0000000000000003e-14,
+    "t0_fs": 20.0,
+    "omega_0_rad_s": 1819953205129326.8,
+    "n_main_branch_modes": 1437,
+    "n_launched_modes": 134,
+    "n_dropped_modes": 1303,
+    "dropped_spectral_energy_fraction": 4.516088083835297e-25,
+    "outside_main_branch_fraction": 6.426092673777647e-278,
+    "launch_max_rel_err_at_zc": 7.947701970130481e-08,
+    "max_rel_err_at_zc": 7.947701970130481e-08,
+    "launch_passed": true,
+    "branch": {
+      "omega_lo_rad_s": 519310458251988.9,
+      "omega_hi_rad_s": 1.1978149374208548e+16,
+      "k_lo_rad_m": 2960.4099032741005,
+      "k_hi_rad_m": 125624996.16869384
+    }
+  },
+  "nonlinear": {
+    "raman_variant": "melchert",
+    "chi3_m2_per_V2": 1.042738984259694e-21,
+    "f_Maxwell": 0.2725532302570957,
+    "tau_1_s": 4e-15,
+    "tau_2_s": 5.7e-15,
+    "E0_V_per_m": 3653821605.595907,
+    "z_max_mm": 0.5,
+    "z_probe_m": 2.3975000000000007e-05,
+    "k_probe_index": 959,
+    "has_nan_or_inf": false,
+    "finite_fields": true,
+    "max_abs_E_V_per_m": 6608392871.044501,
+    "max_abs_E_over_E0": 1.8086249369491942,
+    "u0_j": 1.2686485510330594e-09,
+    "max_rel_energy_drift": 0.026016722427822544,
+    "pass_z_mm": [
+      0.0719,
+      0.1438,
+      0.21570000000000003,
+      0.2876,
+      0.35950000000000004,
+      0.43140000000000006,
+      0.5033000000000001
+    ],
+    "pass_hilbert_envelope_peak_V_per_m": [
+      3701933380.518794,
+      3833212586.998865,
+      4153074881.214188,
+      4972324672.674739,
+      6444610004.294533,
+      6751292523.682431,
+      6466848091.58058
+    ],
+    "pass_hilbert_envelope_peak_over_E0": [
+      1.013167521602369,
+      1.0490968089761736,
+      1.136638656592775,
+      1.360855895388958,
+      1.7637998512090662,
+      1.847734578322784,
+      1.7698861054618709
+    ],
+    "pass_spectrum_centroid_hz": [
+      289432976348835.06,
+      289447577875133.6,
+      289704368239911.0,
+      290508297153039.75,
+      296867896568882.75,
+      309409127477664.7,
+      313783102275541.0
+    ],
+    "pass_spectrum_centroid_thz": [
+      289.43297634883504,
+      289.4475778751336,
+      289.704368239911,
+      290.50829715303973,
+      296.86789656888277,
+      309.4091274776647,
+      313.783102275541
+    ],
+    "pass_spectrum_centroid_shift_thz": [
+      0.0,
+      0.0146015262985625,
+      0.2713918910759375,
+      1.0753208042046876,
+      7.434920220047688,
+      19.976151128829624,
+      24.35012592670594
+    ],
+    "pass_energy_j": [
+      1.2686485510330594e-09,
+      1.2671783295193714e-09,
+      1.2661067048374183e-09,
+      1.2645851420986897e-09,
+      1.2614303739411244e-09,
+      1.2532993584085304e-09,
+      1.243644128902164e-09,
+      1.235642473822373e-09
+    ],
+    "pass_rel_energy_drift": [
+      0.0,
+      -0.0011588879461461071,
+      -0.002003585779191,
+      -0.003202942951427195,
+      -0.00568965856308841,
+      -0.01209885323404195,
+      -0.0197094948877167,
+      -0.026016722427822544
+    ],
+    "pass_max_abs_E_over_E0": [
+      0.9999999995895337,
+      0.9990617031131656,
+      1.0389350551513703,
+      1.1366532022318474,
+      1.3744315068498236,
+      1.7522522642865184,
+      1.7476851961629956,
+      1.5367217043210952
+    ]
+  },
+  "check": {
+    "passed": true,
+    "finite_fields": true,
+    "launch_passed": true,
+    "max_abs_E_over_E0": 1.8086249369491942,
+    "max_rel_energy_drift": 0.026016722427822544
+  },
+  "pass": {
+    "passed": true,
+    "finite_fields": true,
+    "launch_passed": true,
+    "max_abs_E_over_E0": 1.8086249369491942,
+    "max_rel_energy_drift": 0.026016722427822544
+  }
+}

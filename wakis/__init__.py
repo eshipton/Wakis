@@ -6,6 +6,7 @@
 from . import (
     beam_fluid,
     boundaries,
+    chi2,
     diffraction,
     dispersive,
     field,
@@ -38,6 +39,7 @@ from . import (
 )
 from ._version import __version__
 from .beam_fluid import LinearizedBeam
+from .chi2 import Chi2Material
 from .diffraction import DiffractionMonitor
 from .field import Field
 from .field_monitors import DFTMonitor, FieldMonitor, FluxMonitor
@@ -55,10 +57,10 @@ from .gain import (
 )
 from .gridFIT3D import GridFIT3D
 from .lattices import (
+    PWE2D,
     BZPath,
     CircularInclusion,
     HexagonalLattice,
-    PWE2D,
     berry_curvature_from_envelopes,
     dirac_berry_curvature,
     fill_circular_inclusions,

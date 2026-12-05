@@ -87,6 +87,8 @@ Conventions and Discretization
        threshold gain/pump, saturation intensity, and steady-state laser output.
 """
 
+from typing import ClassVar
+
 import numpy as np
 from scipy.constants import c as c_light
 from scipy.constants import epsilon_0 as eps_0
@@ -96,6 +98,7 @@ from scipy.optimize import brentq
 from scipy.special import lambertw
 
 from .dispersive import DispersiveMaterial, Lorentz, _restrict_group
+from .step_registry import Phase, StepModule
 
 
 def _normalize_noise_components(components):
@@ -1108,8 +1111,7 @@ class FourLevelGain(GainMaterial):
             if (populations is None and W_p is not None)
             else self._effective_populations(populations=populations)
         )
-        n1, n2 = float(pops[1]), max(float(pops[2]), 0.0)
-        dn = n2 - n1
+        n2 = max(float(pops[2]), 0.0)
 
         if dt is None:
             eps_r = self.epsilon(f_arr, populations=pops)
@@ -1862,7 +1864,7 @@ def _build_group_noise_meta(solver, group):
     den_e = group["den"]
     inv_e = group["inv"]
     N = solver.N
-    Nx, Ny, Nz = solver.Nx, solver.Ny, solver.Nz
+    Nx, Ny, _Nz = solver.Nx, solver.Ny, solver.Nz
     dt = float(solver.dt)
     d_coeff = 1.0 + 0.5 * mat.gamma_a * dt
     base_fdt = (dt**2 / (eps_0 * d_coeff)) * np.sqrt(
@@ -2027,7 +2029,9 @@ class GainMixin:
         ieps = np.asarray(self.ieps.array)
         L = np.asarray(self.L.array)
         itA = np.asarray(self.itA.array)
-        keep = (weight > 0.0) & (ieps[idx] != 0.0) & (L[idx] > 0.0) & (itA[idx] > 0.0)  # skip PEC, terminal & periodic-copy edges
+        keep_e = (weight > 0.0) & (ieps[idx] != 0.0) & (L[idx] > 0.0)
+        idx_e = idx[keep_e]
+        keep = keep_e & (itA[idx] > 0.0)  # skip PEC, terminal & periodic-copy edges
         idx, weight = idx[keep], weight[keep]
         if idx.size == 0:
             return
@@ -2036,14 +2040,22 @@ class GainMixin:
             self._gain_groups = []
 
         # Restrict any overlapping existing gain groups or passive dispersive groups
-        for group in self._gain_groups:
+        new_index = len(self._gain_groups)
+        for old_index, group in enumerate(self._gain_groups):
             old = ~np.isin(group["idx_host"], idx)
             if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"gain[{new_index}]",
+                        f"gain[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                    )
                 _restrict_gain_group(group, old, solver=self)
-        for group in getattr(self, "_dispersive_groups", ()):
-            old = ~np.isin(group["idx_host"], idx)
-            if not old.all():
-                _restrict_group(group, old, self.E.xp)
+        if self.step_registry.composer == "legacy":
+            for group in getattr(self, "_dispersive_groups", ()):
+                old = ~np.isin(group["idx_host"], idx_e)
+                if not old.all():
+                    _restrict_group(group, old, self.E.xp)
 
         eps_s = 1.0 / (eps_0 * ieps[idx])
         bg = eps_s if eps_bg is None else eps_bg
@@ -2137,6 +2149,16 @@ class GainMixin:
         self._gain_groups = [
             g for g in self._gain_groups if g["idx_host"].size > 0
         ] + [group]
+        if self.step_registry.composer != "legacy":
+            module = getattr(self, "_gain_module", None)
+            if module is None:
+                module = GainModule(self)
+                self._gain_module = module
+            module.claim(idx_e)
+            self.step_registry.register(module)
+        from . import tensor_averaging
+
+        tensor_averaging.refresh_exclusion(self)
 
     def _capture_gain_E(self):
         """Capture ``E^n`` on active gain edges prior to the ``E`` update."""
@@ -2500,6 +2522,161 @@ def _sync_semiconductor_cell_volumes(group, solver):
         group["diff_solver"] = diff_solver
 
 
-from .gain_semiconductor import SemiconductorGain, adiabatic_chirp  # noqa: E402, F401
+from .gain_semiconductor import SemiconductorGain, adiabatic_chirp  # noqa: F401
+
+
+class GainModule(StepModule):
+    """
+    Step-registry module for active gain media (four-level, saturable, semiconductor).
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Owning solver instance holding ``_gain_groups``.
+    """
+
+    name: str = "gain"
+    phase: Phase = Phase.E_CONSTITUTIVE
+    order: int = 0
+    field: str | None = "E"
+    owner_policy: str = "paint"
+    star_policy: str = "own"
+    backends: frozenset = frozenset({"numpy"})
+    mpi: str = "replica"
+    halo: tuple = ()
+    is_linear: bool = False
+    runs_inline: bool = True
+    needs_clock: bool = False
+    supports: ClassVar[dict] = {
+        "tete": "scheme='tete' does not support gain (ADE) materials; use scheme='yee'.",
+        "fused": "Gain media do not support the fused GPU step (fused=True) yet; use fused=False.",
+        "gpu": "Gain media do not support GPU execution (use_gpu=True) yet; use use_gpu=False.",
+        "adjoint": "gain media have no transposed step (spec 3.4)",
+    }
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+        self._claimed = np.empty(0, dtype=np.int64)
+
+    def claim(self, idx_e: np.ndarray) -> None:
+        """Add ``idx_e`` to the sorted unique host ``int64`` claimed row set."""
+        claimed = getattr(self, "_claimed", None)
+        arr = np.asarray(idx_e, dtype=np.int64)
+        if claimed is None or claimed.size == 0:
+            self._claimed = np.unique(arr)
+        else:
+            self._claimed = np.union1d(claimed, arr)
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` union of claimed ``idx_e`` rows."""
+        claimed = getattr(self, "_claimed", None)
+        if claimed is None:
+            return np.empty(0, dtype=np.int64)
+        return claimed
+
+    def restrict(self, lost_rows: np.ndarray) -> None:
+        """Relinquish ``lost_rows`` from all gain groups and claimed rows."""
+        lost = np.asarray(lost_rows, dtype=np.int64)
+        if lost.size == 0:
+            return
+        groups = getattr(self.solver, "_gain_groups", None)
+        if groups:
+            for group in groups:
+                keep = ~np.isin(group["idx_host"], lost)
+                if not keep.all():
+                    _restrict_gain_group(group, keep, solver=self.solver)
+            self.solver._gain_groups = [
+                g for g in groups if g["idx_host"].size > 0
+            ]
+        claimed = getattr(self, "_claimed", None)
+        if claimed is not None and claimed.size > 0:
+            self._claimed = np.setdiff1d(claimed, lost, assume_unique=True)
+
+    def capture(self, ctx):
+        """Capture ``E^n`` on active gain edges prior to the base step."""
+        return self.solver._capture_gain_E()
+
+    def apply(self, ctx) -> None:
+        """Apply the local gain ADE polarization, ``E^(n+1)``, and population updates."""
+        self.solver._update_gain_E(ctx.old[self])
+
+    def state(self) -> dict:
+        """Return a mapping of live polarization and population/carrier arrays."""
+        out = {}
+        for i, g in enumerate(getattr(self.solver, "_gain_groups", ())):
+            kind = g["kind"]
+            if kind == "four_level":
+                out[f"g{i}.lorentz_a.p"] = g["lorentz_a"][3]
+                out[f"g{i}.lorentz_a.p_old"] = g["lorentz_a"][4]
+                if g["lorentz_b"] is not None:
+                    out[f"g{i}.lorentz_b.p"] = g["lorentz_b"][3]
+                    out[f"g{i}.lorentz_b.p_old"] = g["lorentz_b"][4]
+                out[f"g{i}.N"] = g["N"]
+            elif kind == "saturable":
+                out[f"g{i}.lorentz.p"] = g["lorentz"][3]
+                out[f"g{i}.lorentz.p_old"] = g["lorentz"][4]
+                out[f"g{i}.I"] = g["I"]
+            elif kind == "semiconductor":
+                for k, pole in enumerate(g["poles"]):
+                    out[f"g{i}.pole{k}.p"] = pole["p"]
+                    out[f"g{i}.pole{k}.p_old"] = pole["p_old"]
+                out[f"g{i}.N"] = g["N"]
+        return out
+
+    def reset(self) -> None:
+        """Reset all auxiliary gain polarizations, intensities, populations, and RNGs."""
+        self.solver.reset_gain_state()
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` active gain edges.
+
+        Formula
+        -------
+        * ``kind="saturable"``: ``2 * n_rows * itemsize + n_cells * 8`` [B].
+        * ``kind="four_level"``: ``2 * n_trans * n_rows * itemsize + 4 * n_cells * 8`` [B],
+          where ``n_trans = 2`` if ``has_transition_b`` else ``1``.
+        * ``kind="semiconductor"``: ``2 * n_poles * n_rows * itemsize + n_cells * 8`` [B].
+        * Per-step capture: ``n_rows * itemsize`` [B].
+        * When ``n_cells`` is omitted, ``n_cells = round(n_rows / 3)``.
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned electric edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            ``kind`` (str, default ``"saturable"``), ``n_cells`` (int, optional),
+            ``has_transition_b`` (bool, default False), ``n_poles`` (int, default 1).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": int, "transient": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        kind = str(params.get("kind", "saturable"))
+        if "n_cells" in params and params["n_cells"] is not None:
+            n_cells = int(params["n_cells"])
+        else:
+            n_cells = max(1, round(n / 3.0)) if n > 0 else 0
+        if kind == "four_level":
+            n_trans = 2 if params.get("has_transition_b", False) else 1
+            state_b = 2 * n_trans * n * itemsize + 4 * n_cells * 8
+        elif kind == "semiconductor":
+            n_poles = int(params.get("n_poles", 1))
+            state_b = 2 * n_poles * n * itemsize + n_cells * 8
+        else:
+            state_b = 2 * n * itemsize + n_cells * 8
+        return {"host": state_b, "device": 0, "transient": n * itemsize}
+
+    def transpose(self, stepper=None) -> object | None:
+        """Return ``None`` (gain media have no Hermitian transpose step)."""
+        return None
+
 
 

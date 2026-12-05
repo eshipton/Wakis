@@ -1,10 +1,10 @@
-# Bragg Grating (Tutorial 6.1) on the Subgridded Mesh vs the Graded Mesh — Fair Cost Comparison at Equal Accuracy (`--full`)
+# Bragg Grating (Tutorial 7.1) on the Subgridded Mesh vs the Graded Mesh — Fair Cost Comparison at Equal Accuracy (`--full`)
 
-This study benchmarks the 2D Effective-Index-Method (EIM) silicon-on-insulator (SOI) waveguide Bragg grating from Tutorial 6.1 (`tutorials/06_periodic_structures/06-01_bragg_grating/`) in full-convergence mode (`--full`: $T_{\text{sim}} = 1.80\;\text{ps}$, 10-cell PML, 18 tasks in `data/task_0.json`..`task_17.json`, summarized in `data/analysis_full.json`) across six spatial/temporal discretization arms in Wakis:
+This study benchmarks the 2D Effective-Index-Method (EIM) silicon-on-insulator (SOI) waveguide Bragg grating from Tutorial 7.1 (`tutorials/07_periodic_structures/07-01_bragg_grating/`) in full-convergence mode (`--full`: $T_{\text{sim}} = 1.80\;\text{ps}$, 10-cell PML, 18 tasks in `data/task_0.json`..`task_17.json`, summarized in `data/analysis_full.json`) across six spatial/temporal discretization arms in Wakis:
 
 1. **Tuned Graded Cartesian with Kottke Subpixel Smoothing (`graded_tuned`, tasks 0..2 — Fair Graded Competitor)**: `PICSimulation(..., two_d=True, use_subpixel=True)` on a tensor-product non-uniform Cartesian grid (`GridFIT3D` + `SolverFIT3D`) using `build_tuned_bragg_mesh_overrides`, whose tooth strips ($\Delta x_{\text{tooth}} = \Delta y_{\text{tooth}} = \Delta w / N$ over the $32.4\;\mu\text{m}$ grating length) and core strip ($\Delta y_{\text{core}} = 2\,\Delta y_{\text{tooth}}$) use the **same tooth and core cell sizes as the subgrid arm** across $N \in \{4, 6, 8\}$.
 2. **Tuned Graded Cartesian Staircase (`graded_tuned_staircase`, tasks 3..4)**: Identical tuned tensor-product mesh ($N \in \{4, 6\}$) with cell-center staircase permittivity sampling (`use_subpixel=False`).
-3. **Tutorial 6.1 Graded Cartesian (`graded_t18`, tasks 5..8 — Tutorial 6.1 Baseline)**: `PICSimulation(..., two_d=True, use_subpixel=True)` copying Tutorial 6.1's `build_bragg_mesh_overrides`, where tooth cells have a $3.24:1$ aspect ratio ($\Delta x_{\text{tooth}} = (\Lambda/2)/N = 3.24\,\Delta y_{\text{tooth}}$) and the central $400\;\text{nm}$ waveguide core remains at the coarse background spacing ($\Delta y_{\text{core}} = 52.72 \to 13.09\;\text{nm}$ across $N \in \{4, 6, 8, 16\}$).
+3. **Tutorial 7.1 Graded Cartesian (`graded_t18`, tasks 5..8 — Tutorial 7.1 Baseline)**: `PICSimulation(..., two_d=True, use_subpixel=True)` copying Tutorial 7.1's `build_bragg_mesh_overrides`, where tooth cells have a $3.24:1$ aspect ratio ($\Delta x_{\text{tooth}} = (\Lambda/2)/N = 3.24\,\Delta y_{\text{tooth}}$) and the central $400\;\text{nm}$ waveguide core remains at the coarse background spacing ($\Delta y_{\text{core}} = 52.72 \to 13.09\;\text{nm}$ across $N \in \{4, 6, 8, 16\}$).
 4. **Quadtree Subgrid without LTS (`subgrid`, tasks 9..12)**: `SubgridPICSimulation(..., two_d=True, lts=None)` on a 2:1-balanced quadtree (`QuadMesh` + `SubgridSolver2D`) with cut-cell harmonic-edge / area-vertex material averaging ($8\times 8$ subcell quadrature), refining the core strip to level $L-1$ and the tooth strips to level $L$ ($N \in \{4.0, 5.4, 6.0, 8.1\}$).
 5. **Quadtree Subgrid + Local Time-Stepping (`subgrid_lts3`, tasks 13..16)**: `SubgridPICSimulation(..., two_d=True, lts=3)` using the two-level damped Chebyshev leapfrog integrator (`TwoLevelChebyshevLTS`, $p=3$ fine substeps per coarse step), subcycling only the fine/cut DOFs ($33.6\%\text{--}38.5\%$ of scalar unknowns) across $N \in \{4.0, 5.4, 8.1, 15.3\}$.
 6. **Uniform Fine Mesh at Tooth Resolution (`uniform_N4`, task 17)**: `SubgridPICSimulation(..., max_level=0, lts=None)` with a uniform mesh at the $N \approx 4$ tooth cell size ($\Delta y = 12.31\;\text{nm}, \Delta x = 12.37\;\text{nm}$, $\text{cpw} = 42.8$) across the entire computational domain.
@@ -13,7 +13,7 @@ This study benchmarks the 2D Effective-Index-Method (EIM) silicon-on-insulator (
 
 ## 1. Device Parameters and `--full` Simulation Protocol
 
-All 18 `--full` tasks simulate the exact same physical device, ports, wavelength band, and S-parameter extraction pipeline from `tutorials/06_periodic_structures/06-01_bragg_grating/_helpers.py`:
+All 18 `--full` tasks simulate the exact same physical device, ports, wavelength band, and S-parameter extraction pipeline from `tutorials/07_periodic_structures/07-01_bragg_grating/_helpers.py`:
 
 | Parameter | Symbol | `--full` Value | Notes |
 | :--- | :---: | :---: | :--- |
@@ -119,7 +119,7 @@ Every ratio below explicitly names both the compared arm and the baseline (`base
 | Comparison (Arm vs Named Baseline) | `work_eff` Ratio at $1.0\;\text{nm}$ | `work_eff` Ratio at $0.5\;\text{nm}$ | 1-Core Wall-Time Ratio at $1.0\;\text{nm}$ | 1-Core Wall-Time Ratio at $0.5\;\text{nm}$ | Physical / Algorithmic Interpretation |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **`subgrid_lts3` vs `graded_tuned`** *(fair tuned graded Kottke baseline)* | **$3.61\times$ less work** ($9.31\text{e}10 / 2.58\text{e}10$) | **$6.46\times$ less work** ($2.49\text{e}11 / 3.86\text{e}10$) | **$8.54\times$ faster** ($3415\;\text{s} / 400\;\text{s}$) | **$13.41\times$ faster** ($7950\;\text{s} / 593\;\text{s}$) | Quadtree unknown reduction ($1.9\text{--}2.1\times$) $\times$ LTS3 coarse step gain ($2.67\times$, minus $22\%$ Chebyshev substep overhead); wall time adds $1.9\times$ per-cell-step backend speed. |
-| **`subgrid_lts3` vs `graded_t18`** *(Tutorial 6.1's original anisotropic graded mesh)* | **$14.86\times$ less work** ($3.83\text{e}11 / 2.58\text{e}10$) | **`graded_t18` not reached** (finest task 8 is $0.96\;\text{nm}$) | **$35.13\times$ faster** ($14045\;\text{s} / 400\;\text{s}$) | **`graded_t18` not reached** | Combines mesh-design fix ($4.12\times$) with quadtree + LTS3 ($3.61\times$). |
+| **`subgrid_lts3` vs `graded_t18`** *(Tutorial 7.1's original anisotropic graded mesh)* | **$14.86\times$ less work** ($3.83\text{e}11 / 2.58\text{e}10$) | **`graded_t18` not reached** (finest task 8 is $0.96\;\text{nm}$) | **$35.13\times$ faster** ($14045\;\text{s} / 400\;\text{s}$) | **`graded_t18` not reached** | Combines mesh-design fix ($4.12\times$) with quadtree + LTS3 ($3.61\times$). |
 | **`subgrid` (no LTS) vs `graded_tuned`** *(spatial quadtree alone vs fair graded)* | **$1.35\times$ less work** ($9.31\text{e}10 / 6.87\text{e}10$) | **$2.43\times$ less work** ($2.49\text{e}11 / 1.02\text{e}11$) | **$3.67\times$ faster** ($3415\;\text{s} / 930\;\text{s}$) | **$5.82\times$ faster** ($7950\;\text{s} / 1367\;\text{s}$) | Purely spatial quadtree gain: saves vertical grid lines in the $y$-cladding ($1.9\text{--}2.1\times$ fewer unknowns at equal $N$). |
 | **`subgrid` (no LTS) vs `graded_t18`** | **$5.58\times$ less work** ($3.83\text{e}11 / 6.87\text{e}10$) | **`graded_t18` not reached** | **$15.10\times$ faster** ($14045\;\text{s} / 930\;\text{s}$) | **`graded_t18` not reached** | Mostly mesh-design gain ($4.12\times$ from isotropic teeth + refined core) plus $1.35\times$ quadtree unknown savings. |
 | **`graded_tuned` vs `graded_t18`** *(mesh-design gain inside `SolverFIT3D`)* | **$4.12\times$ less work** ($3.83\text{e}11 / 9.31\text{e}10$) | **`graded_t18` not reached** | **$4.11\times$ faster** ($14045\;\text{s} / 3415\;\text{s}$) | **`graded_t18` not reached** | Giving the Cartesian graded mesh $\Delta x_{\text{tooth}} = \Delta y_{\text{tooth}}$ and a refined core strip reduces work $4.12\times$ without changing solvers. |
@@ -201,8 +201,8 @@ The first write-up had a single uniform run (`uniform_N4`), so its cost to reach
   /root/computational-electromagnetics/wakis/.venv/bin/python \
   studies/subgrid-vs-graded-bragg/bragg_subgrid_study.py --plot
 
-# 4. Run the pytest suite verifying Tutorial 6.1 and full subgrid-vs-graded study conclusions:
+# 4. Run the pytest suite verifying Tutorial 7.1 and full subgrid-vs-graded study conclusions:
 /root/computational-electromagnetics/bin/memguard -m 2000 -- \
   /root/computational-electromagnetics/wakis/.venv/bin/python -m pytest \
-  tests/test_tut_06_01_bragg_grating.py -v
+  tests/test_tut_07_01_bragg_grating.py -v
 ```

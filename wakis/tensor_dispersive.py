@@ -43,12 +43,14 @@ and pole), so the scheme is passive and stable under the bound of
 import inspect
 import types
 import warnings
+from typing import ClassVar
 
 import numpy as np
 from scipy.constants import epsilon_0 as eps_0
 from scipy.sparse import coo_matrix
 
 from .dispersive import DispersiveMaterial, DispersiveMixin, _ade_coefficients
+from .step_registry import Phase, StepContext, StepModule
 
 
 def _host(array):
@@ -313,22 +315,160 @@ class NetworkTranspose:
         extra[self.idx] -= lam_g
 
 
+def _apply_network(solver, e_old):
+    """Apply the dispersive sub-capacitor network correction after the base step."""
+    net = solver.dispersive_network
+    net.correct(solver, e_old)
+
+
 def one_step_network(solver):
     """Solver step followed by the dispersive network correction."""
     net = solver.dispersive_network
     e_old = solver.E.array[net.rows_dev].copy()
     solver._one_step_unnetworked()
-    net.correct(solver, e_old)
+    _apply_network(solver, e_old)
+
+
+class NetworkModule(StepModule):
+    """
+    Step-registry module for the conformal dispersive sub-capacitor network.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Solver instance holding ``dispersive_network``.
+    """
+
+    name = "network"
+    phase = Phase.E_CONSTITUTIVE
+    order = 30
+    field = "E"
+    owner_policy = "exclusive"
+    star_policy = "own"
+    backends = frozenset({"numpy", "cupy"})
+    mpi = "none"
+    halo = ()
+    is_linear = True
+    runs_inline = False
+    needs_clock = False
+    supports: ClassVar[dict] = {}
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` flat E indices of the network."""
+        net = getattr(self.solver, "dispersive_network", None)
+        if net is None:
+            return np.empty(0, dtype=np.int64)
+        return np.unique(np.asarray(net.rows, dtype=np.int64))
+
+    def capture(self, ctx: StepContext):
+        """Capture ``E^n`` [V/m] on the network edges before the base step."""
+        net = ctx.solver.dispersive_network
+        return ctx.solver.E.array[net.rows_dev].copy()
+
+    def apply(self, ctx: StepContext) -> None:
+        """Apply the dispersive network correction after the base step."""
+        _apply_network(ctx.solver, ctx.old[self])
+
+    def fused_hooks(self, fused) -> tuple | None:
+        """Return ``None`` (fused GPU step is not supported for `NetworkModule`)."""
+        return None
+
+    def state(self) -> dict:
+        """Return live auxiliary state arrays (voltages ``u`` and pole states)."""
+        net = getattr(self.solver, "dispersive_network", None)
+        if net is None:
+            return {}
+        out = {"u": net.u}
+        for k, arr in enumerate(net.pL):
+            out[f"pL{k}"] = arr
+        for k, arr in enumerate(net.pL_old):
+            out[f"pLold{k}"] = arr
+        for k, arr in enumerate(net.pD):
+            out[f"pD{k}"] = arr
+        return out
+
+    def set_state(self, state: dict) -> None:
+        """Copy values from ``state`` into the live network auxiliary arrays."""
+        live = self.state()
+        for key, value in state.items():
+            if key in live:
+                live[key][...] = value
+
+    def reset(self) -> None:
+        """Zero the sub-capacitor voltages and polarizations."""
+        net = getattr(self.solver, "dispersive_network", None)
+        if net is not None:
+            for arr in self.state().values():
+                arr[...] = 0
+            net.reset()
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` conformal dispersive network edges.
+
+        Formula
+        -------
+        * State arrays: ``(n_caps + (2 * (n_lorentz + n_drude) + n_debye) * n_pole_caps) * itemsize`` [B],
+          where ``n_caps`` defaults to ``n_rows`` and ``n_pole_caps`` defaults to ``n_caps``.
+        * Per-step capture: ``n_rows * itemsize`` [B].
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned electric edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            ``n_lorentz`` (int, default 0), ``n_drude`` (int, default 0),
+            ``n_debye`` (int, default 0), ``n_caps`` (int, optional),
+            ``n_pole_caps`` (int, optional), ``use_gpu`` (bool, default False).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": int, "transient": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        n_lor = int(params.get("n_lorentz", 0)) + int(params.get("n_drude", 0))
+        n_deb = int(params.get("n_debye", 0))
+        n_caps = int(params.get("n_caps", n))
+        n_pole_caps = int(params.get("n_pole_caps", n_caps))
+        state_b = (n_caps + (2 * n_lor + n_deb) * n_pole_caps) * itemsize
+        use_gpu = bool(params.get("use_gpu", False))
+        return {
+            "host": 0 if use_gpu else state_b,
+            "device": state_b if use_gpu else 0,
+            "transient": n * itemsize,
+        }
+
+    def transpose(self, stepper) -> object | None:
+        """Return the exact `NetworkTranspose` block for `AdjointStepper`."""
+        net = getattr(self.solver, "dispersive_network", None)
+        if net is None:
+            return None
+        return NetworkTranspose(net)
 
 
 def install(solver, net):
     """Attach `net` to `solver` (after any tensor correction)."""
+    from . import tensor_averaging
+
     solver.dispersive_network = net
-    if net.installed:
-        return
-    solver._one_step_unnetworked = solver.one_step
-    solver.one_step = types.MethodType(one_step_network, solver)
-    net.installed = True
+    solver._network_groups = [vars(net)]
+    if not net.installed:
+        if solver.step_registry.composer == "legacy":
+            solver._one_step_unnetworked = solver.one_step
+            solver.one_step = types.MethodType(one_step_network, solver)
+        else:
+            solver.step_registry.register(NetworkModule(solver))
+        net.installed = True
+    tensor_averaging.refresh_exclusion(solver)
 
 
 # ------------------------------------------------------------- construction

@@ -4,18 +4,18 @@
 # ########################################### #
 
 """
-Tutorial-derived simulation templates for Chapters 08 (Vacuum Electronics)
+Tutorial-derived simulation templates for Chapters 09 (Vacuum Electronics)
 and 09 (Inverse Design):
 
-- `space_charge_wave_bloch_2d` (Tutorial 08-01): fast and slow space-charge
+- `space_charge_wave_bloch_2d` (Tutorial 09-01): fast and slow space-charge
   waves on a drifting sheet electron beam in a parallel-plate PEC drift
   tunnel using `wakis.beam_fluid.LinearizedBeam` with complex Bloch boundary
   conditions (`runner="linearized_beam"`).
-- `sws_beam_wake_2d` (Tutorial 08-05): longitudinal wake potential, coupling
+- `sws_beam_wake_2d` (Tutorial 09-05): longitudinal wake potential, coupling
   impedance, and loss factor of a staggered double-vane slow-wave structure
   excited by a rigid Gaussian electron bunch via `SolverFIT3D.wakesolve` and
   `WakeSolver` (`runner="wake"`).
-- `adjoint_bend_gradient_2d` (Tutorial 09-01): discrete-time adjoint
+- `adjoint_bend_gradient_2d` (Tutorial 10-01): discrete-time adjoint
   sensitivity analysis of a 2D 90-degree dielectric waveguide bend using
   `wakis.inverse.AdjointSimulation` and `MaterialGrid` (`runner="adjoint"`).
 """
@@ -209,7 +209,7 @@ def extract_space_charge_doublet(
 class LinearizedBeamSimulation:
     """
     Declarative wrapper for a 2D complex-Bloch `LinearizedBeam` simulation
-    (Tutorial 08-01).
+    (Tutorial 09-01).
 
     Computes the grid axes, CFL time step, and analytical Branch-Mihran
     reference values without allocating `GridFIT3D` or `SolverFIT3D` until
@@ -462,7 +462,7 @@ def space_charge_wave_bloch_2d(
 ) -> LinearizedBeamSimulation:
     """
     2D planar sheet-beam space-charge wave Bloch cell in a parallel-plate PEC
-    drift tunnel (Tutorial 08-01).
+    drift tunnel (Tutorial 09-01).
 
     Models a cold relativistic electron sheet beam of half-thickness `b_half`
     drifting at velocity `u0` along `x` inside a grounded PEC tunnel of
@@ -553,7 +553,7 @@ class WakeSimulation:
     """
     Declarative wrapper for a 2D staggered-vane SWS wakefield simulation
     driven by a 20 kV electron bunch (`Beam`) with smooth-wall reference
-    subtraction and `WakeSolver` (Tutorial 08-05).
+    subtraction and `WakeSolver` (Tutorial 09-05).
 
     Computes the 1D mesh axes, PEC vane `Box` structures, and CFL time step
     without allocating `GridFIT3D` or `SolverFIT3D` until `run()` is called.
@@ -585,7 +585,7 @@ class WakeSimulation:
         self.n_freqs = int(n_freqs)
         self.use_gpu = bool(use_gpu)
 
-        # 20 kV electron beam synchronized to the n = -1 backward space harmonic (Tutorial 08-05)
+        # 20 kV electron beam synchronized to the n = -1 backward space harmonic (Tutorial 09-05)
         self.beam_voltage_v: float = 20.0e3
         self.u0, self.gamma0 = relativistic_gamma(voltage=self.beam_voltage_v)
         self.beta = float(self.u0 / c_light)
@@ -717,7 +717,7 @@ class WakeSimulation:
     ) -> WakeSimulation:
         """
         Execute the 2D SWS and smooth-wall reference simulations driven by a
-        20 kV `Beam` source (Tutorial 08-05), integrate `ez_scat = ez_sws - ez_ref`
+        20 kV `Beam` source (Tutorial 09-05), integrate `ez_scat = ez_sws - ez_ref`
         over the active grating along the synchronous trajectory, and extract
         the wake potential, longitudinal coupling impedance, Pierce impedance,
         loss factor, and light-cone causality metrics.
@@ -915,7 +915,7 @@ def sws_beam_wake_2d(
 ) -> WakeSimulation:
     """
     2D staggered double-vane slow-wave structure (SWS) excited by a Gaussian
-    electron bunch with smooth-wall reference subtraction and `WakeSolver` (Tutorial 08-05).
+    electron bunch with smooth-wall reference subtraction and `WakeSolver` (Tutorial 09-05).
 
     Models a planar glide-symmetric PEC grating of period `period_m`, vane
     thickness `vane_thickness_m`, vane height `vane_height_m`, and beam-tunnel
@@ -1006,7 +1006,7 @@ def sws_wake_results(sim: WakeSimulation) -> dict[str, Any]:
 class AdjointBendSimulation(AdjointSimulation):
     """
     2D 90-degree dielectric waveguide bend `AdjointSimulation` subclass
-    (Tutorial 09-01).
+    (Tutorial 10-01).
 
     Provides declarative mesh/geometry attributes (`_axis`, `structures`,
     `design_info`, `cells`, `dt_s`, `max_steps_default`, `estimate_kwargs`)
@@ -1286,7 +1286,7 @@ def adjoint_bend_gradient_2d(
 ) -> AdjointBendSimulation:
     """
     2D 90-degree dielectric waveguide bend discrete-time adjoint gradient
-    simulation (Tutorial 09-01).
+    simulation (Tutorial 10-01).
 
     Constructs a 2D TM_z (`Ez, Hx, Hy`) dielectric waveguide bend with input
     and output waveguide arms of relative permittivity `eps_wg` and a central

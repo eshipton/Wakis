@@ -1,4 +1,4 @@
-"""Tests for Tutorial 8.5: An electron bunch passing through a slow-wave structure (beam-wave impedance)."""
+"""Tests for Tutorial 9.5: An electron bunch passing through a slow-wave structure (beam-wave impedance)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TUTORIAL_DIR = REPO_ROOT / "tutorials" / "08_vacuum_electronics" / "08-05_bunch_through_sws"
+TUTORIAL_DIR = REPO_ROOT / "tutorials" / "09_vacuum_electronics" / "09-05_bunch_through_sws"
 SCRIPT_PATH = TUTORIAL_DIR / "bunch_through_sws.py"
 NOTEBOOK_PATH = TUTORIAL_DIR / "bunch_through_sws.ipynb"
 DRIVER_PATH = TUTORIAL_DIR / "generate_data.py"
@@ -277,7 +277,7 @@ def test_pierce_k_extraction_stopping_power_and_form_factor_mutations(
     k_rec = hlp.extract_pierce_k_from_peak_z(z_pk, beta_n_rad_m=beta_m1, length_m=L)
     _assert_pierce_k_agreement(k_rec, k_ax, rel_tol=1e-12)
 
-    # Discrete 7-node sheet-beam averaging factor must match Tutorial 6.2 L1 node ratio within 1%
+    # Discrete 7-node sheet-beam averaging factor must match Tutorial 7.2 L1 node ratio within 1%
     eta_cont = hlp.sheet_beam_averaging_factor(beta_m1, f_s, 0.15e-3)
     eta_nodes_l1 = hlp.sheet_beam_node_averaging_factor(beta_m1, f_s, 0.15e-3, 25.0e-6)
     assert eta_nodes_l1 > eta_cont > 1.10

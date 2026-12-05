@@ -28,14 +28,16 @@ permittivity and the stability limit.
 """
 
 import warnings
+from typing import ClassVar
 
 import numpy as np
 from scipy.constants import c as c_light
 from scipy.constants import e as q_e
 from scipy.constants import epsilon_0 as eps_0
-from scipy.constants import hbar
-from scipy.constants import mu_0
+from scipy.constants import hbar, mu_0
 from scipy.optimize import least_squares
+
+from .step_registry import Phase, StepModule
 
 #: Angular frequency [rad/s] of a photon energy of 1 eV (hbar w = 1 eV).
 EV = q_e / hbar
@@ -473,7 +475,9 @@ def _ade_coefficients_poles(poles, dt):
             )
         elif isinstance(pole, Debye):
             r = dt / (2 * pole.tau)
-            debye.append(((1 - r) / (1 + r), pole.delta_eps * r / (1 + r)))  # kappa, beta
+            debye.append(
+                ((1 - r) / (1 + r), pole.delta_eps * r / (1 + r))
+            )  # kappa, beta
     return lorentz, debye
 
 
@@ -731,11 +735,7 @@ class DispersiveMixin:
             axis_idx, axis_w = [], []
             for d in range(3):
                 at_mid = (d != c) if dual else (d == c)
-                pos = (
-                    (nodes[d][:-1] + nodes[d][1:]) / 2
-                    if at_mid
-                    else nodes[d]
-                )
+                pos = (nodes[d][:-1] + nodes[d][1:]) / 2 if at_mid else nodes[d]
                 if size[d] == 0:
                     i = np.array([np.argmin(np.abs(pos - center[d]))])
                     axis_idx.append(i)
@@ -867,45 +867,36 @@ class DispersiveMixin:
             (weight > 0) & (ieps[idx] != 0) & (L[idx] > 0)
         )  # skip PEC & zero-extent terminal edges
         idx, weight = idx[keep], weight[keep]
-        if not hasattr(self, "_dispersive_groups"):
+        first_group = not hasattr(self, "_dispersive_groups")
+        if first_group:
             self._dispersive_groups = []
-            fused = getattr(self, "_fused_step", None)
-            if (
-                fused is not None
-                and self.one_step is fused
-                and np.dtype(self.dtype) == np.float64
-            ):
-                # Fused GPU step: the ADE runs as kernels around the step
-                from .gpu_fused import ADEHooks
-
-                hooks = ADEHooks(self)
-                fused.pre.append(hooks.pre)
-                fused.post.append(hooks.post)
-            elif (
-                getattr(self, "activate_abc", False)
-                and self.one_step == self._one_step_with_abc
-            ):
-                self._one_step_nondispersive = self._one_step_backend
-                self._one_step_backend = self._one_step_dispersive
-            else:
-                self._one_step_nondispersive = self.one_step
-                self.one_step = self._one_step_dispersive
         # Later assignments override earlier ones
-        for group in self._dispersive_groups:
+        new_index = len(self._dispersive_groups)
+        for old_index, group in enumerate(self._dispersive_groups):
             old = ~np.isin(group["idx_host"], idx)
             if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"dispersive_e[{new_index}]",
+                        f"dispersive_e[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                    )
                 _restrict_group(group, old, self.E.xp)
-        if getattr(self, "_gain_groups", None):
+        if self.step_registry.composer == "legacy" and getattr(
+            self, "_gain_groups", None
+        ):
             from .gain import _restrict_gain_group
 
             for group in self._gain_groups:
                 old = ~np.isin(group["idx_host"], idx)
                 if not old.all():
                     _restrict_gain_group(group, old)
-            self._gain_groups = [
-                g for g in self._gain_groups if g["idx_host"].size > 0
-            ]
-        if getattr(self, "_nonlinear_groups", None):
+            self._gain_groups = [g for g in self._gain_groups if g["idx_host"].size > 0]
+        # Registry composer: overlap with nonlinear groups (a registered paint
+        # owner) is resolved by StepRegistry.register (later wins + warning).
+        if self.step_registry.composer == "legacy" and getattr(
+            self, "_nonlinear_groups", None
+        ):
             from .nonlinear import _restrict_nonlinear_group
 
             for group in self._nonlinear_groups:
@@ -938,6 +929,38 @@ class DispersiveMixin:
         self._dispersive_groups = [
             g for g in self._dispersive_groups if g["idx_host"].size
         ] + [group]
+        if self.step_registry.composer == "legacy":
+            if first_group:
+                fused = getattr(self, "_fused_step", None)
+                if (
+                    fused is not None
+                    and self.one_step is fused
+                    and np.dtype(self.dtype) == np.float64
+                ):
+                    # Fused GPU step: the ADE runs as kernels around the step
+                    from .gpu_fused import ADEHooks
+
+                    hooks = ADEHooks(self)
+                    fused.pre.append(hooks.pre)
+                    fused.post.append(hooks.post)
+                elif (
+                    getattr(self, "activate_abc", False)
+                    and self.one_step == self._one_step_with_abc
+                ):
+                    self._one_step_nondispersive = self._one_step_backend
+                    self._one_step_backend = self._one_step_dispersive
+                else:
+                    self._one_step_nondispersive = self.one_step
+                    self.one_step = self._one_step_dispersive
+        else:
+            module = getattr(self, "_dispersive_e_module", None)
+            if module is None:
+                module = DispersiveEModule(self)
+                self._dispersive_e_module = module
+            self.step_registry.register(module)
+        from . import tensor_averaging
+
+        tensor_averaging.refresh_exclusion(self)
 
     def _add_dispersive_h_edges(self, material, idx, weight, mu_bg=None):
         """Register flat H indices `idx` with fill fractions `weight`."""
@@ -958,9 +981,17 @@ class DispersiveMixin:
         if not hasattr(self, "_dispersive_h_groups"):
             self._dispersive_h_groups = []
         # Later assignments override earlier ones
-        for group in self._dispersive_h_groups:
+        new_index = len(self._dispersive_h_groups)
+        for old_index, group in enumerate(self._dispersive_h_groups):
             old = ~np.isin(group["idx_host"], idx)
             if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"dispersive_h[{new_index}]",
+                        f"dispersive_h[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                        field="H",
+                    )
                 _restrict_group(group, old, self.H.xp)
 
         xp = self.H.xp
@@ -1001,9 +1032,24 @@ class DispersiveMixin:
         self._dispersive_h_groups = [
             g for g in self._dispersive_h_groups if g["idx_host"].size
         ] + new_groups
+        if self.step_registry.composer != "legacy":
+            module = getattr(self, "_dispersive_h_module", None)
+            if module is None:
+                module = DispersiveHModule(self)
+                self._dispersive_h_module = module
+            self.step_registry.register(module)
 
     def _capture_dispersive_H(self):
         """Capture H^(n-1/2) on magnetic dispersive edges before the H update."""
+        reg = getattr(self, "step_registry", None)
+        if reg is not None and reg.composer != "legacy":
+            mods = reg._h_inline
+            if not mods:
+                return None
+            ctx = reg._ctx
+            for m in mods:
+                ctx.old[m] = m.capture(ctx)
+            return mods
         groups = getattr(self, "_dispersive_h_groups", None)
         if not groups:
             return None
@@ -1013,6 +1059,16 @@ class DispersiveMixin:
         """Apply the local ADE correction to H^(n+1/2) after the H update."""
         if H_n is None:
             return
+        reg = getattr(self, "step_registry", None)
+        if reg is not None and reg.composer != "legacy":
+            ctx = reg._ctx
+            for m in H_n:
+                m.apply(ctx)
+            return
+        self._apply_dispersive_h_groups(H_n)
+
+    def _apply_dispersive_h_groups(self, H_n):
+        """Apply the local ADE correction of H on every magnetic dispersive group."""
         H = self.H.array
         for g, Hn in zip(self._dispersive_h_groups, H_n):
             w = g["weight"]
@@ -1029,10 +1085,8 @@ class DispersiveMixin:
                 g["debye"][k] = (kappa, beta, kappa * m + beta * (H_new + Hn))
             H[g["idx"]] = H_new
 
-    def _one_step_dispersive(self):
-        """Non-dispersive step followed by the local ADE correction of E."""
-        E_n = [self.E.array[g["idx"]].copy() for g in self._dispersive_groups]
-        self._one_step_nondispersive()
+    def _apply_dispersive_groups(self, E_n):
+        """Apply the local ADE correction of E on every electric dispersive group."""
         E = self.E.array
         for g, En in zip(self._dispersive_groups, E_n):
             w = g["weight"]
@@ -1048,6 +1102,12 @@ class DispersiveMixin:
             for k, (kappa, beta, p) in enumerate(g["debye"]):
                 g["debye"][k] = (kappa, beta, kappa * p + beta * (E_new + En))
             E[g["idx"]] = E_new
+
+    def _one_step_dispersive(self):
+        """Non-dispersive step followed by the local ADE correction of E."""
+        E_n = [self.E.array[g["idx"]].copy() for g in self._dispersive_groups]
+        self._one_step_nondispersive()
+        self._apply_dispersive_groups(E_n)
 
     def reset_dispersive_state(self):
         """Zero the auxiliary polarizations and magnetizations."""
@@ -1074,5 +1134,292 @@ def _restrict_group(group, keep, xp):
     group["debye"] = [(k, b, p[keep_dev]) for k, b, p in group["debye"]]
 
 
-from . import material_library as _material_library  # noqa: E402, F401
+class DispersiveEModule(StepModule):
+    """
+    Step-registry module for electric ADE dispersive and subcell sheet groups.
 
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Owning solver instance holding ``_dispersive_groups``.
+    """
+
+    name: str = "dispersive_e"
+    phase: Phase = Phase.E_CONSTITUTIVE
+    order: int = 20
+    field: str | None = "E"
+    owner_policy: str = "paint"
+    star_policy: str = "own"
+    backends: frozenset = frozenset({"numpy", "cupy", "fused", "mkl"})
+    mpi: str = "replica"
+    halo: tuple = ()
+    is_linear: bool = True
+    runs_inline: bool = False
+    needs_clock: bool = False
+    supports: ClassVar[dict] = {
+        "tete": "scheme='tete' does not support dispersive (ADE) materials.",
+    }
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+        self._fused_hooks = None
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` union of all groups' ``idx_host``."""
+        groups = getattr(self.solver, "_dispersive_groups", None) or ()
+        parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in groups
+            if len(g["idx_host"])
+        ]
+        if not parts:
+            return np.empty(0, dtype=np.int64)
+        return np.unique(np.concatenate(parts))
+
+    def restrict(self, lost_rows: np.ndarray) -> None:
+        """Relinquish ``lost_rows`` from electric dispersive groups."""
+        lost = np.asarray(lost_rows, dtype=np.int64)
+        if lost.size == 0:
+            return
+        groups = getattr(self.solver, "_dispersive_groups", None)
+        if not groups:
+            return
+        xp = self.solver.E.xp
+        for group in groups:
+            keep = ~np.isin(group["idx_host"], lost)
+            if not keep.all():
+                _restrict_group(group, keep, xp)
+        self.solver._dispersive_groups = [g for g in groups if g["idx_host"].size > 0]
+
+    def capture(self, ctx):
+        """Capture ``E^n`` per dispersive group before the base step."""
+        return [
+            ctx.solver.E.array[g["idx"]].copy() for g in ctx.solver._dispersive_groups
+        ]
+
+    def apply(self, ctx) -> None:
+        """Apply the local electric ADE correction using captured ``E^n``."""
+        ctx.solver._apply_dispersive_groups(ctx.old[self])
+
+    def fused_hooks(self, fused) -> tuple | None:
+        """Return ``(pre, post)`` device-only callables for `FusedStep`, or ``None``."""
+        if fused is None or np.dtype(self.solver.dtype) != np.float64:
+            return None
+        if self._fused_hooks is None:
+            from .gpu_fused import ADEHooks
+
+            self._fused_hooks = ADEHooks(self.solver)
+        return (self._fused_hooks.pre, self._fused_hooks.post)
+
+    def state(self) -> dict:
+        """Return a mapping of live polarization arrays across all groups."""
+        out = {}
+        for gi, g in enumerate(getattr(self.solver, "_dispersive_groups", ())):
+            for k, (_, _, _, p, p_old) in enumerate(g["lorentz"]):
+                out[f"pL{gi}_{k}"] = p
+                out[f"pLold{gi}_{k}"] = p_old
+            for k, (_, _, p) in enumerate(g["debye"]):
+                out[f"pD{gi}_{k}"] = p
+        return out
+
+    def set_state(self, state: dict) -> None:
+        """Copy values from ``state`` into the live polarization arrays in place."""
+        live = self.state()
+        for key, value in state.items():
+            if key in live:
+                live[key][...] = value
+
+    def reset(self) -> None:
+        """Zero all live electric polarization arrays in place."""
+        for g in getattr(self.solver, "_dispersive_groups", ()):
+            for _, _, _, p, p_old in g["lorentz"]:
+                p[...] = 0
+                p_old[...] = 0
+            for _, _, p in g["debye"]:
+                p[...] = 0
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` electric dispersive edges.
+
+        Formula
+        -------
+        * State arrays: ``(2 * (n_lorentz + n_drude) + n_debye) * n_rows * itemsize`` [B].
+        * Per-step capture: ``n_rows * itemsize`` [B].
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned electric edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            ``n_lorentz`` (int, default 0), ``n_drude`` (int, default 0),
+            ``n_debye`` (int, default 0), ``use_gpu`` (bool, default False).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": int, "transient": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        n_lor = int(params.get("n_lorentz", 0)) + int(params.get("n_drude", 0))
+        n_deb = int(params.get("n_debye", 0))
+        state_b = (2 * n_lor + n_deb) * n * itemsize
+        use_gpu = bool(params.get("use_gpu", False))
+        return {
+            "host": 0 if use_gpu else state_b,
+            "device": state_b if use_gpu else 0,
+            "transient": n * itemsize,
+        }
+
+    def transpose(self, stepper):
+        """Return the exact Hermitian transpose block for ``stepper``, or ``None``."""
+        groups = getattr(self.solver, "_dispersive_groups", None)
+        if not groups:
+            return None
+        from .inverse.adjoint import _DispersiveTranspose
+
+        return _DispersiveTranspose(groups[0], 0)
+
+
+class DispersiveHModule(StepModule):
+    """
+    Step-registry module for magnetic ADE dispersive groups.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Owning solver instance holding ``_dispersive_h_groups``.
+    """
+
+    name: str = "dispersive_h"
+    phase: Phase = Phase.H_CONSTITUTIVE
+    order: int = 0
+    field: str | None = "H"
+    owner_policy: str = "paint"
+    star_policy: str = "own"
+    backends: frozenset = frozenset({"numpy", "cupy"})
+    mpi: str = "replica"
+    halo: tuple = ()
+    is_linear: bool = True
+    runs_inline: bool = True
+    needs_clock: bool = False
+    supports: ClassVar[dict] = {
+        "fused": (
+            "The fused GPU step does not support dispersive permeability "
+            "(mu) yet; use fused=False."
+        ),
+        "tete": "scheme='tete' does not support dispersive (ADE) materials.",
+    }
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` union of all groups' ``idx_host``."""
+        groups = getattr(self.solver, "_dispersive_h_groups", None) or ()
+        parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in groups
+            if len(g["idx_host"])
+        ]
+        if not parts:
+            return np.empty(0, dtype=np.int64)
+        return np.unique(np.concatenate(parts))
+
+    def restrict(self, lost_rows: np.ndarray) -> None:
+        """Relinquish ``lost_rows`` from magnetic dispersive groups."""
+        lost = np.asarray(lost_rows, dtype=np.int64)
+        if lost.size == 0:
+            return
+        groups = getattr(self.solver, "_dispersive_h_groups", None)
+        if not groups:
+            return
+        xp = self.solver.H.xp
+        for group in groups:
+            keep = ~np.isin(group["idx_host"], lost)
+            if not keep.all():
+                _restrict_group(group, keep, xp)
+        self.solver._dispersive_h_groups = [
+            g for g in groups if g["idx_host"].size > 0
+        ]
+
+    def capture(self, ctx):
+        """Capture ``H^(n-1/2)`` per magnetic dispersive group before the H update."""
+        return [
+            ctx.solver.H.array[g["idx"]].copy()
+            for g in ctx.solver._dispersive_h_groups
+        ]
+
+    def apply(self, ctx) -> None:
+        """Apply the local magnetic ADE correction using captured ``H^(n-1/2)``."""
+        ctx.solver._apply_dispersive_h_groups(ctx.old[self])
+
+    def state(self) -> dict:
+        """Return a mapping of live magnetization arrays across all groups."""
+        out = {}
+        for gi, g in enumerate(getattr(self.solver, "_dispersive_h_groups", ())):
+            for k, (_, _, _, m, m_old) in enumerate(g["lorentz"]):
+                out[f"pL{gi}_{k}"] = m
+                out[f"pLold{gi}_{k}"] = m_old
+            for k, (_, _, m) in enumerate(g["debye"]):
+                out[f"pD{gi}_{k}"] = m
+        return out
+
+    def reset(self) -> None:
+        """Zero all live magnetic magnetization arrays in place."""
+        for g in getattr(self.solver, "_dispersive_h_groups", ()):
+            for _, _, _, m, m_old in g["lorentz"]:
+                m[...] = 0
+                m_old[...] = 0
+            for _, _, m in g["debye"]:
+                m[...] = 0
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` magnetic dispersive edges.
+
+        Formula
+        -------
+        * State arrays: ``(2 * (n_lorentz + n_drude) + n_debye) * n_rows * itemsize`` [B].
+        * Per-step capture: ``n_rows * itemsize`` [B].
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned magnetic edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            ``n_lorentz`` (int, default 0), ``n_drude`` (int, default 0),
+            ``n_debye`` (int, default 0), ``use_gpu`` (bool, default False).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": int, "transient": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        n_lor = int(params.get("n_lorentz", 0)) + int(params.get("n_drude", 0))
+        n_deb = int(params.get("n_debye", 0))
+        state_b = (2 * n_lor + n_deb) * n * itemsize
+        use_gpu = bool(params.get("use_gpu", False))
+        return {
+            "host": 0 if use_gpu else state_b,
+            "device": state_b if use_gpu else 0,
+            "transient": n * itemsize,
+        }
+
+    def transpose(self, stepper=None) -> object | None:
+        """Return ``None`` (magnetic dispersive ADE has no transposed step)."""
+        return None
+
+
+from . import material_library as _material_library  # noqa: F401

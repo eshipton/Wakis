@@ -67,10 +67,10 @@
 #
 # | Solver feature introduced here | Physical role in Tutorial 1.2 | Where it is used later |
 # |---|---|---|
-# | `FluxMonitor` + two-run reference normalization | Incident, reflected ($1 - \Phi_r/\Phi_{r,\text{ref}}$), and transmitted ($\Phi_t/\Phi_{t,\text{ref}}$) power spectra | Ch. 2.1 & 2.2 (plasmonic slabs & metamaterials), Ch. 3.4 & 3.5 (Mie cross sections), Ch. 5 (waveguide S-parameters) |
-# | `bc_low`/`bc_high = 'cpml'` (`n_pml`, `pml_exp`) | Stretched-coordinate absorbing boundary with $<-70\;\text{dB}$ reflection | All open-region radiation, scattering, and waveguide tutorials (Ch. 2–9) |
-# | `'bloch'` boundaries + `k_bloch` + `complex128` | Oblique incidence at transverse wavevector $k_x = k_0\sin\theta$ | Ch. 6.1 & 6.2 (Bragg gratings & slow-wave Brillouin zones) |
-# | `assign_materials(..., averaging='kottke' \| 'staircase')` | Anisotropic subpixel permittivity smoothing on off-grid interfaces | Ch. 4.1 (DBR micro-RCLED), Ch. 5.2 (Euler bends), Ch. 6.1 (50 nm Bragg grating teeth), Ch. 7.2 (tilted SLEDs) |
+# | `FluxMonitor` + two-run reference normalization | Incident, reflected ($1 - \Phi_r/\Phi_{r,\text{ref}}$), and transmitted ($\Phi_t/\Phi_{t,\text{ref}}$) power spectra | Ch. 2.1 & 2.2 (plasmonic slabs & metamaterials), Ch. 4.4 & 4.5 (Mie cross sections), Ch. 6 (waveguide S-parameters) |
+# | `bc_low`/`bc_high = 'cpml'` (`n_pml`, `pml_exp`) | Stretched-coordinate absorbing boundary with $<-70\;\text{dB}$ reflection | All open-region radiation, scattering, and waveguide tutorials (Ch. 2–10) |
+# | `'bloch'` boundaries + `k_bloch` + `complex128` | Oblique incidence at transverse wavevector $k_x = k_0\sin\theta$ | Ch. 7.1 & 7.2 (Bragg gratings & slow-wave Brillouin zones) |
+# | `assign_materials(..., averaging='kottke' \| 'staircase')` | Anisotropic subpixel permittivity smoothing on off-grid interfaces | Ch. 5.1 (DBR micro-RCLED), Ch. 6.2 (Euler bends), Ch. 7.1 (50 nm Bragg grating teeth), Ch. 8.2 (tilted SLEDs) |
 #
 # ---
 #

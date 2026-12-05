@@ -56,6 +56,7 @@ import scipy.sparse as sp
 from scipy.constants import epsilon_0 as eps_0
 from scipy.constants import mu_0
 from scipy.sparse.linalg import eigsh
+from .._arpack import arpack_v0
 
 from ..dispersive import _ade_coefficients
 from ..unstructured._core import (
@@ -623,6 +624,7 @@ class CurvilinearFIT2D:
         shift = (k_target / np.sqrt(eps_0 * mu_0)) ** 2 if k_target else -1e-3 * (
             self.K.diagonal().mean() / self.mass.mean())  # fmt: skip
         w2 = eigsh(self.K, k=n_modes + 1, M=M, sigma=shift, which="LM",
+                   v0=arpack_v0(self.K.shape[0], self.K.dtype),
                    return_eigenvectors=False)  # fmt: skip
         w2 = np.sort(w2[w2 > 1e-8 * np.abs(w2).max()])
         return np.sqrt(w2[:n_modes] * eps_0 * mu_0)

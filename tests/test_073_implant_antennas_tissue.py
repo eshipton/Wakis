@@ -3,7 +3,7 @@
 # Copyright (c) CERN, 2026.                   #
 # ########################################### #
 
-"""Tests for Tutorial 4.9: Electric vs magnetic implant antennas in lossy tissue."""
+"""Tests for Tutorial 5.9: Electric vs magnetic implant antennas in lossy tissue."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 TUTORIAL_DIR = (
     REPO_ROOT
     / "tutorials"
-    / "04_radiation_and_antennas"
-    / "04-09_implant_antennas_tissue"
+    / "05_radiation_and_antennas"
+    / "05-09_implant_antennas_tissue"
 )
 SCRIPT_PATH = TUTORIAL_DIR / "implant_antennas_tissue.py"
 NOTEBOOK_PATH = TUTORIAL_DIR / "implant_antennas_tissue.ipynb"

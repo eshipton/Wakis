@@ -21,6 +21,7 @@ NumPy/SciPy or CuPy (``backend='cupy'``).
 
 import numpy as np
 
+from .._arpack import arpack_v0
 from .gpu import BlockOps, get_xp
 from .lts import SubgridLTS, lts_dt_max, stability_ratio
 from .media import step_dispersive, update_dispersive_dt
@@ -444,6 +445,7 @@ class SubgridLTSFIT3D(SubgridFIT3D):
         kk = min(A.shape[0] - 2, k + 8)
         lam = sla.eigsh(A, k=kk, M=sp.diags(D).tocsc(), sigma=sigma, which="LA",
                         ncv=min(A.shape[0] - 1, max(4 * kk, 40)), tol=1e-12,
+                        v0=arpack_v0(A.shape[0], A.dtype),
                         return_eigenvectors=False)  # fmt: skip
         lam = np.sort(np.abs(lam))[:k]
         w = 2 / self.dt * np.arcsin(np.clip(0.5 * self.dt * np.sqrt(lam), 0, 1))

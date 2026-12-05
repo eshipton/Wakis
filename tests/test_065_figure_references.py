@@ -26,15 +26,15 @@ from tools.check_figure_refs import (  # noqa: E402
 MAX_GIF_BYTES = 5 * 1024 * 1024
 
 EXPECTED_TUTORIAL_GIFS = [
-    "tutorials/07_light_sources/07-06_led_reciprocity/figures/02_reciprocal_wave_movie.gif",
-    "tutorials/04_radiation_and_antennas/04-03_dipole_near_mirror/figures/05_dipole_mirror_interference.gif",
-    "tutorials/07_light_sources/07-03_microled_horn/figures/06_pulse_propagation_dgrin.gif",
-    "tutorials/06_periodic_structures/06-02_sws_cold_test/figures/09_bloch_mode_animation.gif",
-    "tutorials/07_light_sources/07-02_sled_tilted_facet/figures/pulse_propagation_7deg.gif",
-    "tutorials/05_guided_waves/05-01_y_junction/figures/09_pulse_propagation.gif",
-    "tutorials/05_guided_waves/05-05_crossing/figures/09_pulse_propagation.gif",
-    "tutorials/05_guided_waves/05-06_mmi_1x4/figures/09_pulse_propagation.gif",
-    "tutorials/05_guided_waves/05-08_directional_coupler/figures/09_pulse_propagation.gif",
+    "tutorials/08_light_sources/08-06_led_reciprocity/figures/02_reciprocal_wave_movie.gif",
+    "tutorials/05_radiation_and_antennas/05-03_dipole_near_mirror/figures/05_dipole_mirror_interference.gif",
+    "tutorials/08_light_sources/08-03_microled_horn/figures/06_pulse_propagation_dgrin.gif",
+    "tutorials/07_periodic_structures/07-02_sws_cold_test/figures/09_bloch_mode_animation.gif",
+    "tutorials/08_light_sources/08-02_sled_tilted_facet/figures/pulse_propagation_7deg.gif",
+    "tutorials/06_guided_waves/06-01_y_junction/figures/09_pulse_propagation.gif",
+    "tutorials/06_guided_waves/06-05_crossing/figures/09_pulse_propagation.gif",
+    "tutorials/06_guided_waves/06-06_mmi_1x4/figures/09_pulse_propagation.gif",
+    "tutorials/06_guided_waves/06-08_directional_coupler/figures/09_pulse_propagation.gif",
 ]
 
 

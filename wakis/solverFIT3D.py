@@ -30,6 +30,7 @@ from .materials import material_lib
 from .nonlinear import NonlinearMixin
 from .plotting import PlotMixinSolver as PlotMixin
 from .routines import RoutinesMixin
+from .step_registry import StepRegistry, StepRegistryMixin
 from .subcell import SubcellMixin
 from .time_varying import TimeVaryingMixin
 
@@ -91,6 +92,7 @@ class SolverFIT3D(
     NonlinearMixin,
     SubcellMixin,
     TimeVaryingMixin,
+    StepRegistryMixin,
 ):
     def __init__(
         self,
@@ -280,6 +282,7 @@ class SolverFIT3D(
         self.use_conductivity = False  # Will turn true with conductive material or pml
         self.imported_mkl = imported_mkl  # Use MKL backend when available
         self.one_step = self._one_step
+        self.step_registry = StepRegistry(self)
         self.scheme = str(scheme).lower()
         if self.scheme not in ("yee", "tete"):
             raise ValueError(f"Invalid scheme={scheme!r}; expected 'yee' or 'tete'.")
@@ -368,6 +371,7 @@ class SolverFIT3D(
         self.M = None
         # Off-diagonal permittivity couplings (wakis.tensor_averaging)
         self.tensor_operator = None
+        self._owned_edge_sets = {}
 
         # Curl operator
         if verbose:
@@ -763,6 +767,7 @@ class SolverFIT3D(
 
         self.solverInitializationTime = time.time() - t0
         self.update_logger(["solverInitializationTime"])
+        self.step_registry.seal()
 
     def _install_fused(self):
         """Replace the CuPy step by `wakis.gpu_fused.FusedStep` when possible."""
@@ -2309,6 +2314,54 @@ class SolverFIT3D(
             for c in range(3):
                 field.array[layer(c, recv)].set(recv_h[c])
 
+    def _mpi_allreduce_max(self, value) -> float:
+        """
+        Reduce scalar ``value`` across MPI ranks with ``MPI.MAX``.
+
+        Collective under MPI: must be called the same number of times on every
+        rank. Accepts Python floats or 0-d NumPy/CuPy arrays.
+
+        Parameters
+        ----------
+        value : float or 0-d array_like
+            Local scalar value to reduce.
+
+        Returns
+        -------
+        float
+            Global maximum across MPI ranks, or ``float(value)`` in serial mode.
+        """
+        val = float(value)
+        if not getattr(self, "use_mpi", False):
+            return val
+        from mpi4py import MPI
+
+        return float(self.comm.allreduce(val, op=MPI.MAX))
+
+    def _mpi_allreduce_sum(self, value) -> float:
+        """
+        Reduce scalar ``value`` across MPI ranks with ``MPI.SUM``.
+
+        Collective under MPI: must be called the same number of times on every
+        rank. Accepts Python floats or 0-d NumPy/CuPy arrays.
+
+        Parameters
+        ----------
+        value : float or 0-d array_like
+            Local scalar value to reduce.
+
+        Returns
+        -------
+        float
+            Global sum across MPI ranks, or ``float(value)`` in serial mode.
+        """
+        val = float(value)
+        if not getattr(self, "use_mpi", False):
+            return val
+        from mpi4py import MPI
+
+        return float(self.comm.allreduce(val, op=MPI.SUM))
+
     def mpi_gather(self, field, x=None, y=None, z=None, component=None):
         """
         Gather a component or slice of a distributed Field from all MPI ranks.
@@ -2673,6 +2726,7 @@ class SolverFIT3D(
         self.reset_nonlinear_state()
         self.reset_time_varying_state()
         self.reset_beam_state()
+        self.step_registry.reset()
 
     def update_logger(self, attrs):
         """

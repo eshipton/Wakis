@@ -389,7 +389,7 @@ if "google.colab" in sys.modules:
 #
 # Here $\sigma_m(\omega) = \omega\mu_0\mu''(\omega)$ $[\Omega/\text{m}]$ is the
 # equivalent AC magnetic conductivity and **$h_m$ $[\Omega/\text{m}]$ is the
-# hesitivity** (its peak value). Chapter 4 uses these exact material models to
+# hesitivity** (its peak value). Chapter 5 uses these exact material models to
 # test when flux-channel antennas follow the hesitivity law and where finite skin
 # depth and trapped $\text{TE}_{01}$ core modes break it.
 #
@@ -2803,9 +2803,9 @@ def plot_all():
 #    pass `fused=False` when running magnetic ADEs on GPU.
 #
 # > **Forward pointers:**
-# > - **Tutorial 3.6 · Plasmonic cylinder** examines how multi-pole ADE count
+# > - **Tutorial 4.6 · Plasmonic cylinder** examines how multi-pole ADE count
 # >   trades scattering accuracy against runtime in 2D/3D open-region problems.
-# > - **Chapter 4 · Magnetic antennas** builds directly on the verified
+# > - **Chapter 5 · Magnetic antennas** builds directly on the verified
 # >   $\text{CoZrNb}$ laminate (`czn_eq881`), $\text{Co}_2\text{Z}$ hexaferrite
 # >   (`co2z_unaligned`), and $\text{NiZn}$ spinel (`nizn_debye`) models from
 # >   this tutorial to test electrically small permeable-core dipoles, loops,

@@ -1,4 +1,4 @@
-"""End-to-end and analytical validation tests for Tutorial 7.8 (Microdisk WGM Laser).
+"""End-to-end and analytical validation tests for Tutorial 8.8 (Microdisk WGM Laser).
 
 Covers:
 1. Exact 2D Bessel/Hankel complex WGM roots (TM and TE, azimuthal orders m=4..9,
@@ -35,8 +35,8 @@ import pytest
 TUT_DIR = (
     Path(__file__).resolve().parent.parent
     / "tutorials"
-    / "07_light_sources"
-    / "07-08_microdisk_laser"
+    / "08_light_sources"
+    / "08-08_microdisk_laser"
 )
 _SPEC = importlib.util.spec_from_file_location("_helpers_074_microdisk", TUT_DIR / "_helpers.py")
 assert _SPEC is not None and _SPEC.loader is not None

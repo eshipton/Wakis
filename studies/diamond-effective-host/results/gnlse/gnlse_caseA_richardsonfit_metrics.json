@@ -1,0 +1,237 @@
+{
+ "tag": "caseA_richardsonfit",
+ "git_commit": "4ca0e3b3a2a1b3ec531b8c37062b53d0c626810c",
+ "settings": {
+  "case": "A",
+  "raman": [
+   "melchert",
+   "phonon_line"
+  ],
+  "dispersion": [
+   "host"
+  ],
+  "host_json": "results/host_modesolver_richardson_discrete_dz25nm.json",
+  "prefactor": "standard",
+  "z_max_a_mm": 6.0,
+  "z_max_b_mm": 12.0,
+  "z_save_mm": 0.02,
+  "trace_every_mm": 0.1,
+  "t_window_ps": 32.0,
+  "n_t": 131072,
+  "dz_um": 0.5,
+  "dz_b_um": 2.0,
+  "gate_fs": 60.0,
+  "omega_min_frac": 0.2,
+  "absorber_ramp_rad_fs": 0.2,
+  "absorber_alpha_per_mm": 20.0,
+  "no_convergence": false,
+  "workers": 2
+ },
+ "runs": {
+  "caseA_host_melchert": {
+   "run_id": "caseA_host_melchert",
+   "case": "A",
+   "dispersion": "host",
+   "raman": "melchert",
+   "prefactor": "standard",
+   "wavelength_nm": 1035.0,
+   "wavelength_tag": "1035nm",
+   "omega0_rad_s": 1819953205129326.8,
+   "omega0_rad_fs": 1.8199532051293268,
+   "t0_fs": 20.0,
+   "P0_W": 1660.0,
+   "gamma_W_per_m": 9.6,
+   "beta2_w0_ps2_per_m": -0.13440357637436703,
+   "L_D_mm": 2.9761112820825706,
+   "L_NL_mm": 0.06275100401606425,
+   "N_stated": 7,
+   "N_actual": 6.886748825916904,
+   "L_D_over_N_mm": 0.43215040323273735,
+   "z_max_mm": 6.0,
+   "dz_um": 0.5,
+   "raman_info": {
+    "variant": "melchert",
+    "f_R": 0.2,
+    "tau_1_s": 4e-15,
+    "tau_2_s": 5.7e-15,
+    "raw_integral": 0.9995366934189649,
+    "normalized_integral": 1.0,
+    "T_R_s": 7.526686854353547e-16
+   },
+   "metrics": {
+    "C_ph_initial": 1.1404263594838295e-15,
+    "C_ph_max_rel_drift": 4.3897974467849293e-07,
+    "C_ph_valid_max_rel_drift": 0.00033030384966883567,
+    "C_ph_absorbed": 3.367644528506456e-19,
+    "C_ph_absorbed_rel": 0.0002952969738467543,
+    "P_peak_max_W": 5878.1229393889735,
+    "peak_power_ratio": 3.541037915294562,
+    "z_SC_mm": 0.45999999999999996,
+    "fwhm_SC_fs": 4.441838657187201,
+    "t_SC_fs": 2.5198387622482215,
+    "F_SC": 7.937015772451977,
+    "z_fiss_mm": 0.36,
+    "ssfs_at_3mm": {
+     "z_mm": 3.0,
+     "Omega_c_rad_fs": -0.5012581722794208,
+     "Omega_c_THz": -79.77771588347869,
+     "lambda_c_nm": 1428.4209164252236
+    },
+    "ssfs_at_zmax": {
+     "z_mm": 6.0,
+     "Omega_c_rad_fs": -0.5258150978726867,
+     "Omega_c_THz": -83.68607197878681,
+     "lambda_c_nm": 1455.5259262876389
+    },
+    "fission_comparison": {
+     "z_fiss_mm": 0.36,
+     "L_D_over_N_used_mm": 0.43215040323273735,
+     "diff_vs_L_D_over_N_mm": -0.07215040323273736,
+     "melchert_inferred_L_fiss_estimate_mm": 0.44,
+     "diff_vs_melchert_inferred_mm": -0.08000000000000002,
+     "evidence_class": "INFERRED",
+     "evidence_note": "INFERRED: decoded from the vector plots of arXiv:2211.00492v1 (audit melchert2023_parameters.md Sec. 5); not printed in the text"
+    },
+    "caseA_3mm_spectrum": {
+     "z_eval_mm": 3.0,
+     "Omega_zdw_rad_fs": 0.39088601675329476,
+     "dw_peak_Omega_rad_fs": 2.5211281045058094,
+     "dw_peak_wavelength_nm": 433.91298917346757,
+     "dw_peak_dB": -9.323864983096357,
+     "red_edge_minus40dB_Omega_rad_fs": -0.8568693962666162,
+     "red_edge_minus40dB_wavelength_nm": 1955.854256892996,
+     "blue_edge_minus40dB_Omega_rad_fs": 2.8317530781295,
+     "blue_edge_minus40dB_wavelength_nm": 404.937769628316,
+     "melchert_comparison": {
+      "evidence_class": "INFERRED",
+      "evidence_note": "INFERRED: decoded from the vector plots of arXiv:2211.00492v1 (audit melchert2023_parameters.md Sec. 5); not printed in the text",
+      "dw_peak_ref_range_rad_fs": [
+       0.9,
+       1.0
+      ],
+      "dw_peak_in_ref_range": false,
+      "dw_peak_diff_from_mid_rad_fs": 1.5711281045058094,
+      "blue_edge_ref_rad_fs": 1.4,
+      "blue_edge_diff_rad_fs": 1.4317530781295003,
+      "red_edge_ref_rad_fs": -0.35,
+      "red_edge_diff_rad_fs": -0.5068693962666162
+     }
+    }
+   },
+   "convergence": {
+    "dz_coarse_um": 0.5,
+    "dz_fine_um": 0.25,
+    "P_peak_max_rel_diff": 3.316815589963731e-05,
+    "spectrum_eval_z_mm": 3.0,
+    "spectrum_above_minus40dB_max_diff_dB": 0.0022559806339685906,
+    "spectrum_above_minus40dB_max_rel_diff": 0.0005195936798405211,
+    "z_SC_diff_mm": 0.0,
+    "t_SC_rel_diff": 4.83333570055192e-07
+   },
+   "wall_time_s": 1682.7461936129998
+  },
+  "caseA_host_phonon_line": {
+   "run_id": "caseA_host_phonon_line",
+   "case": "A",
+   "dispersion": "host",
+   "raman": "phonon_line",
+   "prefactor": "standard",
+   "wavelength_nm": 1035.0,
+   "wavelength_tag": "1035nm",
+   "omega0_rad_s": 1819953205129326.8,
+   "omega0_rad_fs": 1.8199532051293268,
+   "t0_fs": 20.0,
+   "P0_W": 1660.0,
+   "gamma_W_per_m": 9.6,
+   "beta2_w0_ps2_per_m": -0.13440357637436703,
+   "L_D_mm": 2.9761112820825706,
+   "L_NL_mm": 0.06275100401606425,
+   "N_stated": 7,
+   "N_actual": 6.886748825916904,
+   "L_D_over_N_mm": 0.43215040323273735,
+   "z_max_mm": 6.0,
+   "dz_um": 0.5,
+   "raman_info": {
+    "variant": "phonon_line",
+    "f_R": 0.2,
+    "tau_1_s": 3.985613707864974e-15,
+    "tau_2_s": 6.799999999999999e-12,
+    "raw_integral": 0.99531038937172,
+    "normalized_integral": 1.0000000000000016,
+    "T_R_s": -2.8149468801252954e-14
+   },
+   "metrics": {
+    "C_ph_initial": 1.1404263594838295e-15,
+    "C_ph_max_rel_drift": 4.691595963297846e-07,
+    "C_ph_valid_max_rel_drift": 0.00034399447998965395,
+    "C_ph_absorbed": 3.3659606903168943e-19,
+    "C_ph_absorbed_rel": 0.0002951493239633963,
+    "P_peak_max_W": 5941.792822333916,
+    "peak_power_ratio": 3.5793932664662145,
+    "z_SC_mm": 0.41999999999999993,
+    "fwhm_SC_fs": 3.462575356050112,
+    "t_SC_fs": 1.9643062868262093,
+    "F_SC": 10.181711545766431,
+    "z_fiss_mm": 0.36,
+    "ssfs_at_3mm": {
+     "z_mm": 3.0,
+     "Omega_c_rad_fs": -0.5122598840945022,
+     "Omega_c_THz": -81.52869270132139,
+     "lambda_c_nm": 1440.4383176158246
+    },
+    "ssfs_at_zmax": {
+     "z_mm": 6.0,
+     "Omega_c_rad_fs": -0.5872713533425015,
+     "Omega_c_THz": -93.46713882072618,
+     "lambda_c_nm": 1528.0922361097626
+    },
+    "fission_comparison": {
+     "z_fiss_mm": 0.36,
+     "L_D_over_N_used_mm": 0.43215040323273735,
+     "diff_vs_L_D_over_N_mm": -0.07215040323273736,
+     "melchert_inferred_L_fiss_estimate_mm": 0.44,
+     "diff_vs_melchert_inferred_mm": -0.08000000000000002,
+     "evidence_class": "INFERRED",
+     "evidence_note": "INFERRED: decoded from the vector plots of arXiv:2211.00492v1 (audit melchert2023_parameters.md Sec. 5); not printed in the text"
+    },
+    "caseA_3mm_spectrum": {
+     "z_eval_mm": 3.0,
+     "Omega_zdw_rad_fs": 0.39088601675329476,
+     "dw_peak_Omega_rad_fs": 2.539192262263951,
+     "dw_peak_wavelength_nm": 432.11486778743745,
+     "dw_peak_dB": -7.6853825334166945,
+     "red_edge_minus40dB_Omega_rad_fs": -0.8855364292306229,
+     "red_edge_minus40dB_wavelength_nm": 2015.8580366851756,
+     "blue_edge_minus40dB_Omega_rad_fs": 2.9148089339087804,
+     "blue_edge_minus40dB_wavelength_nm": 397.8344660185036,
+     "melchert_comparison": {
+      "evidence_class": "INFERRED",
+      "evidence_note": "INFERRED: decoded from the vector plots of arXiv:2211.00492v1 (audit melchert2023_parameters.md Sec. 5); not printed in the text",
+      "dw_peak_ref_range_rad_fs": [
+       0.9,
+       1.0
+      ],
+      "dw_peak_in_ref_range": false,
+      "dw_peak_diff_from_mid_rad_fs": 1.589192262263951,
+      "blue_edge_ref_rad_fs": 1.4,
+      "blue_edge_diff_rad_fs": 1.5148089339087805,
+      "red_edge_ref_rad_fs": -0.35,
+      "red_edge_diff_rad_fs": -0.535536429230623
+     }
+    }
+   },
+   "convergence": {
+    "dz_coarse_um": 0.5,
+    "dz_fine_um": 0.25,
+    "P_peak_max_rel_diff": 1.372349587240169e-05,
+    "spectrum_eval_z_mm": 3.0,
+    "spectrum_above_minus40dB_max_diff_dB": 0.008017967824493155,
+    "spectrum_above_minus40dB_max_rel_diff": 0.0018479106051928766,
+    "z_SC_diff_mm": 0.0,
+    "t_SC_rel_diff": 8.584120150747584e-07
+   },
+   "wall_time_s": 1661.871581248
+  }
+ },
+ "total_wall_time_s": 1682.777517957
+}

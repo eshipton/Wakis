@@ -1,4 +1,4 @@
-"""Tests for Tutorial 8.3 extension: A Maxwellian Perspective on Particle Acceleration (Parts B & C)."""
+"""Tests for Tutorial 9.3 extension: A Maxwellian Perspective on Particle Acceleration (Parts B & C)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TUT_DIR = ROOT / "tutorials" / "08_vacuum_electronics" / "08-03_vacuum_laser_acceleration"
+TUT_DIR = ROOT / "tutorials" / "09_vacuum_electronics" / "09-03_vacuum_laser_acceleration"
 if str(TUT_DIR) not in sys.path:
     sys.path.insert(0, str(TUT_DIR))
 

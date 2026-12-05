@@ -43,6 +43,7 @@ from scipy.constants import epsilon_0 as eps_0
 from scipy.constants import mu_0
 from scipy.sparse.linalg import eigsh
 
+from .._arpack import arpack_v0
 from ..dispersive import _ade_coefficients
 from ._core import (
     ETA_0,
@@ -782,7 +783,14 @@ class PolygonFIT2D:
         if sigma == 0:
             sigma = -1e-3 * (self.K.diagonal().mean() / self.mass.mean())
         k = n_modes + (1 if self.pol == "TE" else 0)
-        w2, vec = eigsh(self.K, k=k, M=M, sigma=sigma, which="LM")
+        w2, vec = eigsh(
+            self.K,
+            k=k,
+            M=M,
+            sigma=sigma,
+            which="LM",
+            v0=arpack_v0(self.K.shape[0], self.K.dtype),
+        )
         o = np.argsort(w2)
         w2, vec = w2[o], vec[:, o]
         keep = np.abs(w2) > 1e-8 * np.abs(w2).max()

@@ -16,6 +16,7 @@ import pytest
 import scipy.sparse as sp
 from scipy.constants import c
 
+from wakis._arpack import arpack_v0
 from wakis.unstructured import SimplexMesh, UnstructuredFIT3D, ball_mesh
 from wakis.unstructured.analytic import layered_pillbox_tm0, sphere_in_cavity
 from wakis.unstructured.cad import region_sizes, size_from_cpw
@@ -190,6 +191,7 @@ def test_lts_partition_coarse_block_is_stable(ball):
 
     minv = 1 / np.sqrt(s.cap[coarse])
     lam = eigsh(sp.diags(minv) @ Kcc @ sp.diags(minv), k=1, which="LA",
+                v0=arpack_v0(Kcc.shape[0], Kcc.dtype),
                 return_eigenvectors=False, tol=1e-8)[0]  # fmt: skip
     assert lam <= (2 / dt_c) ** 2 * (1 + 1e-6)
 

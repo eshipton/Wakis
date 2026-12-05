@@ -40,6 +40,20 @@ def _clear_all_scw_lru_caches() -> None:
     t087._cached_m3_disk_run.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _release_scw_lru_caches():
+    """
+    Clear the in-memory SCW caches after every test of this file.
+
+    The `@lru_cache` results hold `LinearizedBeam` objects and, through them,
+    `SolverFIT3D` instances; left populated they keep those solvers alive for the
+    rest of the pytest session (the step-digest plugin then records them under
+    every later test of the same process).
+    """
+    yield
+    _clear_all_scw_lru_caches()
+
+
 def _make_fake_simulators() -> tuple[Any, Any, dict[str, int], list[dict[str, Any]]]:
     """Create cheap deterministic fake `LinearizedBeam` and `ParticleSolver` runners."""
     params = scw.compute_analytic_parameters()

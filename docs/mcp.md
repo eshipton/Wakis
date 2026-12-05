@@ -1,6 +1,6 @@
 # Model Context Protocol (MCP) Server (`wakis.mcp_server`)
 
-The Model Context Protocol (MCP) is an open JSON-RPC 2.0 protocol (`modelcontextprotocol.io`) that lets AI coding and engineering assistants (such as Claude Code, Claude Desktop, or any MCP client) call structured tools, read read-only resources, and load domain prompts from a local server over standard input/output (`stdio`). `wakis.mcp_server` exposes Wakis electromagnetic simulations **through the 20 allowlisted templates of `wakis.templates` only** (the six core design templates plus 14 tutorial textbook templates spanning Chapters 01–09): the assistant selects a template, inspects its physical parameters and analytical design values, renders the computational mesh, runs a memory and wall-time preflight check (`wakis.estimate`), launches the time-domain FIT simulation in an isolated worker subprocess under hard resource caps (or exports the job folder for a remote machine), reads S-parameters and engineering metrics, and renders publication-styled plots (`wakis.figstyle`). The assistant never writes or executes arbitrary code through this server; all physical numbers come from the Wakis solver.
+The Model Context Protocol (MCP) is an open JSON-RPC 2.0 protocol (`modelcontextprotocol.io`) that lets AI coding and engineering assistants (such as Claude Code, Claude Desktop, or any MCP client) call structured tools, read read-only resources, and load domain prompts from a local server over standard input/output (`stdio`). `wakis.mcp_server` exposes Wakis electromagnetic simulations **through the 20 allowlisted templates of `wakis.templates` only** (the six core design templates plus 14 tutorial textbook templates spanning Chapters 01–10): the assistant selects a template, inspects its physical parameters and analytical design values, renders the computational mesh, runs a memory and wall-time preflight check (`wakis.estimate`), launches the time-domain FIT simulation in an isolated worker subprocess under hard resource caps (or exports the job folder for a remote machine), reads S-parameters and engineering metrics, and renders publication-styled plots (`wakis.figstyle`). The assistant never writes or executes arbitrary code through this server; all physical numbers come from the Wakis solver.
 
 ## Installation
 
@@ -86,9 +86,9 @@ The table below lists all 11 tools registered by `wakis.mcp_server.server.create
 5. `dielectric_slab_cell` (`wakis.templates.periodic.dielectric_slab_cell`) — run with `reference=True` (`tests/test_027_templates.py:107`), analyzed with `reflection_transmission` (`R`, `T`, `R_plus_T`).
 6. `patch_array_cell` (`wakis.templates.periodic.patch_array_cell`) — run with `reference=True, energy_decay=1e-5` (`tests/test_027_templates.py:124`), analyzed with `reflection_transmission` (`R`, `T`, `R_plus_T`).
 
-### Tutorial Textbook Templates: Chapters 01–04 (`wakis.templates.tutorial_cases_a`)
+### Tutorial Textbook Templates: Chapters 01–05 (`wakis.templates.tutorial_cases_a`)
 
-Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and validated in `tests/test_156_mcp_templates_ch01_04.py`:
+Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and validated in `tests/test_156_mcp_templates_ch01_05.py`:
 
 #### Ch01 `oblique_dielectric_slab`
 
@@ -121,9 +121,9 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
   - Frequency `spectra` & `results.npz`: `f_hz`, `R`, `T`, `R_plus_T`, `A`, `SE_db`, `R_analytic`, `T_analytic`, `SE_analytic_db`.
 - **Physics check:** Validated against the exact magnetodielectric/conductive transfer matrix (`exact_emi_slab_rt`), Schelkunoff's shielding decomposition $\mathrm{SE}(f) = \mathrm{SE}_R(f) + \mathrm{SE}_A(f) + \mathrm{SE}_M(f)$ (`schelkunoff_shielding_decomposition`), and thin-sheet impedance theory (`wakis.subcell.sheet_transmission_reflection`) without artificial clipping of $R(f)$ or $T(f)$. At default parameters (`2 x 2 x 68 = 272` cells), `rms_error_R = 0.00413`, `rms_error_T = 0.00417`, `mean_A = 0.2603`, and `mean_SE_db = 4.597 dB` (`rms_SE_db = 0.0378 dB`).
 
-#### Ch02 `temporal_interface_1d`
+#### Ch03 `temporal_interface_1d`
 
-- **Tutorial source:** [`tutorials/02_materials/02-05_time_varying_media`](../tutorials/02_materials/02-05_time_varying_media) (Chapter 02: *Materials and Dispersion — Time-Varying Media*).
+- **Tutorial source:** [`tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media`](../tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media) (Chapter 03: *Nonlinear and Time-Varying Materials — Time-Varying Media*).
 - **Builder & analyzer:** `wakis.templates.tutorial_cases_a.temporal_interface_1d`, `temporal_interface_results`.
 - **Parameters & defaults:**
   - `eps1`: `2.25` `[-]` — Initial relative permittivity before the temporal step ($n_1 = 1.5$).
@@ -138,9 +138,9 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
   - Time-series `spectra` & `results.npz`: `t_s`, `e_probe`, `d_probe`, `b_probe`.
 - **Physics check:** Validated against the Morgenthaler (1958) / Galiffi et al. (2022) temporal Fresnel formulas (`wakis.time_varying.temporal_fresnel_coefficients`), with $\omega_1, \omega_2$ measured directly from the pre- and post-switch field traces, $\tau_D, \rho_D$ measured from `solver.get_D()`, signed reflection coefficients $\rho_E, \rho_D < 0$ for $\varepsilon_2 > \varepsilon_1$, and `d_continuity_rel_err` measuring the single-step discrete Ampère curl-$\mathbf{H}$ jump residual (`1 x 1 x 160` cells): `tau_E = 0.479994` vs `0.480000` (rel. err. `1.17e-5`), `rho_E = -0.120006` vs `-0.120000` (rel. err. `4.67e-5`), `tau_D = 1.333318` vs `1.333333`, `rho_D = -0.333349` vs `-0.333333`, `omega_ratio = 0.599994` vs `0.600000` (rel. err. `1.04e-5`), `action_ratio = 0.999979`, and `d_continuity_rel_err = 2.67e-16`.
 
-#### Ch03 `mie_cylinder_2d`
+#### Ch04 `mie_cylinder_2d`
 
-- **Tutorial source:** [`tutorials/03_diffraction_and_scattering/03-04_mie_cylinder`](../tutorials/03_diffraction_and_scattering/03-04_mie_cylinder) (Chapter 03: *Diffraction and Scattering — 2D Cylinder Mie Scattering*).
+- **Tutorial source:** [`tutorials/04_diffraction_and_scattering/04-04_mie_cylinder`](../tutorials/04_diffraction_and_scattering/04-04_mie_cylinder) (Chapter 04: *Diffraction and Scattering — 2D Cylinder Mie Scattering*).
 - **Builder & analyzer:** `wakis.templates.tutorial_cases_a.mie_cylinder_2d`, `mie_cylinder_results`.
 - **Parameters & defaults:**
   - `radius`: `1.0e-6` `[m]` — Cylinder radius $a$.
@@ -154,9 +154,9 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
   - Frequency `spectra` & `results.npz`: `f_hz`, `x_size`, `Q_sca`, `Q_ext`, `Q_abs`, `Q_sca_mie`, `Q_ext_mie`, `Q_sca_rayleigh`, `C_sca_m`, `C_ext_m`.
 - **Physics check:** Validated against the exact 2D Bessel/Hankel Mie series (`wakis.analytic.mie_cylinder.cylinder_efficiencies` for dielectrics and `pec_cylinder_efficiencies` with exact $b_n = J_n(x)/H_n^{(1)}(x)$, $a_n = J_n'(x)/H_n^{(1)\prime}(x)$ for PEC) and optical theorem $Q_{\mathrm{abs}} = Q_{\mathrm{ext}} - Q_{\mathrm{sca}} = 0$ for a lossless cylinder (`87 x 87 x 1 = 7,569` cells): `rel_rms_error_Q_sca = 0.0263` (`2.63%`), `rel_rms_error_Q_ext = 0.0276` (`2.76%`), and `max_abs_Q_abs = 0.0390`.
 
-#### Ch03 `single_slit_diffraction_2d`
+#### Ch04 `single_slit_diffraction_2d`
 
-- **Tutorial source:** [`tutorials/03_diffraction_and_scattering/03-01_single_slit`](../tutorials/03_diffraction_and_scattering/03-01_single_slit) (Chapter 03: *Diffraction and Scattering — Single-Slit Diffraction*).
+- **Tutorial source:** [`tutorials/04_diffraction_and_scattering/04-01_single_slit`](../tutorials/04_diffraction_and_scattering/04-01_single_slit) (Chapter 04: *Diffraction and Scattering — Single-Slit Diffraction*).
 - **Builder & analyzer:** `wakis.templates.tutorial_cases_a.single_slit_diffraction_2d`, `single_slit_results`.
 - **Parameters & defaults:**
   - `slit_width`: `1.2e-6` `[m]` — Aperture width $a$ along $x$.
@@ -170,9 +170,9 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
   - Angular `spectra` & `results.npz`: `theta_deg`, `I_farfield`, `I_fraunhofer`, `I_rayleigh_sommerfeld` (sampled across the full forward half-space $[-90^\circ, +90^\circ]$).
 - **Physics check:** Validated against the Fraunhofer single-slit first diffraction null $\theta_1 = \arcsin(\lambda/a) = 30.0^\circ$, 2D Rayleigh–Sommerfeld (`rayleigh_sommerfeld_single_slit_pattern`) and Fraunhofer (`fraunhofer_single_slit_pattern`) angular intensity profiles, and 2D Parseval energy conservation over $[-\pi/2, +\pi/2]$ between near-field aperture flux and integrated `Near2FarMonitor` angular intensity (`213 x 87 x 1 = 18,531` cells): `transmission_efficiency = 0.9553`, `parseval_ratio = 0.99969`, `first_null_deg = 32.0 deg` vs `30.0 deg` (`first_null_error_deg = 2.0 deg`), `l2_error_fraunhofer = 0.0617`, and `l2_error_rayleigh_sommerfeld = 0.0991`.
 
-#### Ch04 `dipole_near_mirror_2d`
+#### Ch05 `dipole_near_mirror_2d`
 
-- **Tutorial source:** [`tutorials/04_radiation_and_antennas/04-03_dipole_near_mirror`](../tutorials/04_radiation_and_antennas/04-03_dipole_near_mirror) (Chapter 04: *Radiation and Antennas — Dipole Near a Mirror*).
+- **Tutorial source:** [`tutorials/05_radiation_and_antennas/05-03_dipole_near_mirror`](../tutorials/05_radiation_and_antennas/05-03_dipole_near_mirror) (Chapter 05: *Radiation and Antennas — Dipole Near a Mirror*).
 - **Builder & analyzer:** `wakis.templates.tutorial_cases_a.dipole_near_mirror_2d`, `dipole_near_mirror_results`.
 - **Parameters & defaults:**
   - `wavelength`: `1.0e-6` `[m]` — Center free-space wavelength $\lambda_0$.
@@ -185,13 +185,13 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
   - Frequency `spectra` & `results.npz`: `f_hz`, `h_over_lambda`, `kh`, `purcell_factor`, `purcell_flux`, `purcell_analytic`.
 - **Physics check:** Validated against exact 2D Bessel image-dipole theory (`pec_mirror_purcell_2d`, where $F_P(kh) = 1 - J_0(2kh)$ for `"y"` polarization) and Chance–Prock–Silbey (1978) Sommerfeld integrals (`_drude_ag_cps_purcell_2d` for `"drude_ag"`), and Poynting's theorem equivalence between local dipole work $-\mathrm{Re}\{E_p(\mathbf{r}_0) I^*(\omega)\}$ and enclosing flux (`Near2FarMonitor` / `FluxMonitor`, with `flux_box` strictly restricted to $z > 0$ above the metal). At default PEC `"y"` parameters (`49 x 3 x 43 = 6,321` cells), `purcell_center = 1.2413` vs `purcell_analytic_center = 1.2265` (`rel_error_center = 0.0120`), `purcell_flux_center = 1.2415` (flux-vs-work relative difference `1.76e-4`), and full-band `rms_error_purcell = 0.0155`; for `"drude_ag"` (`"y"` polarization), `purcell_center = 1.3753` vs `purcell_flux_center = 1.3753` (`4.6e-7` relative difference) and CPS analytic `1.3618` (`rel_error_center = 0.0099`).
 
-### Tutorial Textbook Templates (Chapters 05–07)
+### Tutorial Textbook Templates (Chapters 06–08)
 
-`wakis.mcp_server.registry_tutorial_b` registers five additional templates from Chapters 05–07 of the Wakis tutorial textbook (`wakis.templates.tutorial_cases_b`, validated in `tests/test_157_mcp_templates_ch05_07.py`):
+`wakis.mcp_server.registry_tutorial_b` registers five additional templates from Chapters 06–08 of the Wakis tutorial textbook (`wakis.templates.tutorial_cases_b`, validated in `tests/test_157_mcp_templates_ch06_08.py`):
 
 #### `soi_euler_bend`
 
-- **Chapter / Tutorial:** Chapter 05 · [`tutorials/05_guided_waves/05-02_euler_bend`](../tutorials/05_guided_waves/05-02_euler_bend/euler_bend.py)
+- **Chapter / Tutorial:** Chapter 06 · [`tutorials/06_guided_waves/06-02_euler_bend`](../tutorials/06_guided_waves/06-02_euler_bend/euler_bend.py)
 - **Builder / Analyzer:** `wakis.templates.tutorial_cases_b.soi_euler_bend` / `soi_euler_bend_results`
 - **Parameters (defaults & units):**
   - `r_eff = 4.0e-6` [m]: Effective $90^\circ$ bend footprint radius $R_{\mathrm{eff}}$.
@@ -207,7 +207,7 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
 
 #### `soi_y_junction`
 
-- **Chapter / Tutorial:** Chapter 05 · [`tutorials/05_guided_waves/05-01_y_junction`](../tutorials/05_guided_waves/05-01_y_junction/y_junction.py)
+- **Chapter / Tutorial:** Chapter 06 · [`tutorials/06_guided_waves/06-01_y_junction`](../tutorials/06_guided_waves/06-01_y_junction/y_junction.py)
 - **Builder / Analyzer:** `wakis.templates.tutorial_cases_b.soi_y_junction` / `soi_y_junction_results`
 - **Parameters (defaults & units):**
   - `wavelength_min = 1.50e-6` [m], `wavelength_max = 1.60e-6` [m]: Vacuum wavelength band.
@@ -225,7 +225,7 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
 
 #### `quasi_bic_metasurface`
 
-- **Chapter / Tutorial:** Chapter 06 · [`tutorials/06_periodic_structures/06-03_quasi_bic_metasurface`](../tutorials/06_periodic_structures/06-03_quasi_bic_metasurface/quasi_bic_metasurface.py)
+- **Chapter / Tutorial:** Chapter 07 · [`tutorials/07_periodic_structures/07-03_quasi_bic_metasurface`](../tutorials/07_periodic_structures/07-03_quasi_bic_metasurface/quasi_bic_metasurface.py)
 - **Builder / Analyzer:** `wakis.templates.tutorial_cases_b.quasi_bic_metasurface` / `quasi_bic_metasurface_results`
 - **Parameters (defaults & units):**
   - `alpha = 0.10` *(dimensionless)*: Bar-width asymmetry parameter $(w_1 - w_2) / w_0$.
@@ -244,7 +244,7 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
 
 #### `slanted_grating_coupler`
 
-- **Chapter / Tutorial:** Chapter 06 · [`tutorials/06_periodic_structures/06-05_slanted_grating_coupler`](../tutorials/06_periodic_structures/06-05_slanted_grating_coupler/slanted_grating_coupler.py)
+- **Chapter / Tutorial:** Chapter 07 · [`tutorials/07_periodic_structures/07-05_slanted_grating_coupler`](../tutorials/07_periodic_structures/07-05_slanted_grating_coupler/slanted_grating_coupler.py)
 - **Builder / Analyzer:** `wakis.templates.tutorial_cases_b.slanted_grating_coupler` / `slanted_grating_coupler_results`
 - **Parameters (defaults & units):**
   - `wavelength = 525.0e-9` [m]: Design vacuum wavelength $\lambda_0$.
@@ -263,7 +263,7 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
 
 #### `dfb_laser_1d`
 
-- **Chapter / Tutorial:** Chapter 07 · [`tutorials/07_light_sources/07-07_dfb_laser`](../tutorials/07_light_sources/07-07_dfb_laser/dfb_laser.py)
+- **Chapter / Tutorial:** Chapter 08 · [`tutorials/08_light_sources/08-07_dfb_laser`](../tutorials/08_light_sources/08-07_dfb_laser/dfb_laser.py)
 - **Builder / Analyzer:** `wakis.templates.tutorial_cases_b.dfb_laser_1d` / `dfb_laser_1d_results`
 - **Parameters (defaults & units):**
   - `lam0 = 1.50e-6` [m]: Bragg vacuum wavelength $\lambda_0$ ($f_B = 199.862\;\text{THz}$).
@@ -280,13 +280,13 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
   - Scalar metrics: `lasing_mode_f_hz`, `lasing_mode_q`, `alpha_th_l`, `delta_th_l`, `stopband_low_f_hz`, `stopband_high_f_hz`, `stopband_width_hz`, `stopband_delta_l`, `stopband_alpha_th_l`, `cwt_alpha_th_l`, `cwt_delta_th_l`, `cwt_stopband_low_f_hz`, `cwt_stopband_high_f_hz`, `cwt_stopband_delta_l`.
 - **Physics check:** Agreement with Kogelnik & Shank (1972) and Haus & Shank (1976) coupled-wave theory (CWT): for the quarter-wave-shifted grating ($\Phi = \pi/2, \kappa L = 2.0$), the fundamental defect mode lies at the stopband center ($f_0 = 199.844\;\text{THz}, \delta_{\mathrm{th},0} L = -0.0111\;\text{rad}$ vs CWT $0$, $\alpha_{\mathrm{th},0} L = 0.69670$ vs CWT $0.69713$, $0.06\%$ error) with side-mode stopband edges at $f_{-1} = 191.612\;\text{THz}$ and $f_{+1} = 208.001\;\text{THz}$ ($\delta_{\pm 1} L = 5.1523\;\text{rad}$ vs CWT $5.1577\;\text{rad}$, $0.10\%$ error; $\alpha_{\mathrm{th},\pm 1} L = 1.4286$ vs CWT $1.4298$, $0.08\%$ error); for the uniform grating ($\Phi = 0, \kappa L = 2.0$), the stopband-edge doublet is at $\delta_{\pm 1} L = 3.3759\;\text{rad}$ vs CWT $3.3797\;\text{rad}$ ($0.11\%$ error) and $\alpha_{\mathrm{th},1} L = 0.9837$ vs CWT $0.9847$ ($0.10\%$ error).
 
-### Tutorial Textbook Templates (Chapters 08 and 09)
+### Tutorial Textbook Templates (Chapters 09 and 10)
 
 Templates registered in `wakis/mcp_server/registry_tutorial_c.py` (`wakis/templates/tutorial_cases_c.py`) extend the worker with three specialized runners (`runner="linearized_beam"`, `"wake"`, and `"adjoint"`):
 
 #### `space_charge_wave_bloch_2d`
 
-- **Tutorial link:** [`tutorials/08_vacuum_electronics/08-01_space_charge_waves`](../tutorials/08_vacuum_electronics/08-01_space_charge_waves/08-01_space_charge_waves.md)
+- **Tutorial link:** [`tutorials/09_vacuum_electronics/09-01_space_charge_waves`](../tutorials/09_vacuum_electronics/09-01_space_charge_waves/09-01_space_charge_waves.md)
 - **Runner:** `linearized_beam` (`wakis.beam_fluid.LinearizedBeam` coupled to complex-Bloch `SolverFIT3D`)
 - **Parameters and defaults:**
   - `b_half = 0.5e-3` `[m]` — sheet-beam half-thickness along $y$
@@ -304,7 +304,7 @@ Templates registered in `wakis/mcp_server/registry_tutorial_c.py` (`wakis/templa
 
 #### `sws_beam_wake_2d`
 
-- **Tutorial link:** [`tutorials/08_vacuum_electronics/08-05_bunch_through_sws`](../tutorials/08_vacuum_electronics/08-05_bunch_through_sws/08-05_bunch_through_sws.md)
+- **Tutorial link:** [`tutorials/09_vacuum_electronics/09-05_bunch_through_sws`](../tutorials/09_vacuum_electronics/09-05_bunch_through_sws/09-05_bunch_through_sws.md)
 - **Runner:** `wake` (20 kV `Beam` + smooth-wall reference subtraction + `WakeSolver`)
 - **Parameters and defaults:**
   - `period_m = 0.50e-3` `[m]` — grating axial period $L$
@@ -323,7 +323,7 @@ Templates registered in `wakis/mcp_server/registry_tutorial_c.py` (`wakis/templa
 
 #### `adjoint_bend_gradient_2d`
 
-- **Tutorial link:** [`tutorials/09_inverse_design/09-01_adjoint_gradients`](../tutorials/09_inverse_design/09-01_adjoint_gradients/09-01_adjoint_gradients.md)
+- **Tutorial link:** [`tutorials/10_inverse_design/10-01_adjoint_gradients`](../tutorials/10_inverse_design/10-01_adjoint_gradients/10-01_adjoint_gradients.md)
 - **Runner:** `adjoint` (`wakis.inverse.AdjointSimulation` + `MaterialGrid`)
 - **Parameters and defaults:**
   - `n_grid = 44` `[cells]` — 2D grid cells per side along $x$ and $y$

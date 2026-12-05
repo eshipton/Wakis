@@ -1,0 +1,502 @@
+{
+  "inputs": {
+    "sources_path": "/work/wt/studies/diamond-effective-host/sources/material_sources.json",
+    "host_json": "/work/wt/studies/diamond-effective-host/results/host_melchert_fig1_discrete_dz12p5nm.json",
+    "pump_wavelength_nm": 1035.0,
+    "pump_omega0_rad_s": 1819953205129326.8,
+    "t0_fs": 20.0,
+    "box_t0_multiples": [
+      23.0,
+      50.0,
+      100.0
+    ]
+  },
+  "grid": {
+    "dz_nm": 12.5,
+    "dx_transverse_nm": 1000.0000000000001,
+    "dz_m": 1.2500000000000001e-08,
+    "dx_transverse_m": 1.0000000000000002e-06,
+    "courant": 0.9,
+    "dt_s": 3.752009865231515e-17,
+    "courant_3d": 0.8999999999999999
+  },
+  "variants": {
+    "melchert": {
+      "name": "melchert",
+      "f_R_target": 0.2,
+      "tau_1_s": 4e-15,
+      "tau_1_fs": 4.0,
+      "tau_2_s": 5.7e-15,
+      "tau_2_fs": 5.7,
+      "tau_2_ps": 0.0057,
+      "Omega_R_rad_s": 305415620325503.2,
+      "Gamma_R_rad_s": 175438596491228.06,
+      "omega_R": 305415620325503.2,
+      "gamma_R": 175438596491228.06,
+      "line_centre_thz": 39.78873577297384,
+      "line_centre_cm-1": 1327.2093647190363,
+      "lorentzian_fwhm_thz": 55.84383968136678,
+      "lorentzian_fwhm_cm-1": 1862.749985570577,
+      "numerical_fwhm_thz": 48.68200136971366,
+      "numerical_fwhm_cm-1": 1623.8567739323737,
+      "fwhm_rel_diff": 0.12824759816869802,
+      "gain_peak_freq_thz": 40.71825995471067,
+      "gain_peak_cm-1": 1358.2149539836212,
+      "gain_peak_im_hr": 0.9480224415518146,
+      "h_R_at_tau1_s_inv": 155637257483651.8,
+      "H_R_2omega0": {
+        "continuous": {
+          "real": -0.007024195494368377,
+          "imag": -0.0006819145663948167,
+          "abs": 0.007057218277690328
+        },
+        "discrete": {
+          "real": -0.007035403451572894,
+          "imag": -0.0006819482639943568,
+          "abs": 0.007068377123581388
+        }
+      },
+      "envelope_mapping": {
+        "f_env_target": 0.2,
+        "f_maxwell": 0.2725532302570957,
+        "f_maxwell_with_h2": 0.2725532302570957,
+        "f_maxwell_without_h2": 0.27272727272727276,
+        "f_maxwell_diff": -0.00017404247017704932,
+        "abs_f_maxwell_diff": 0.00017404247017704932,
+        "f_env_recomputed": 0.2,
+        "f_env_roundtrip_error": 0.0,
+        "Re_K": 0.9085107675236522,
+        "Im_K": -6.195267261009135e-05,
+        "Im_K_over_Re_K": -6.819145663948168e-05,
+        "abs_Im_K_over_Re_K": 6.819145663948168e-05,
+        "discrete": {
+          "f_maxwell": 0.27255295272869423,
+          "Re_K": 0.9085098424289807,
+          "Im_K": -6.1955670986623e-05,
+          "Im_K_over_Re_K": -6.819482639943569e-05
+        }
+      },
+      "T_R_fs": 0.7523200660098723,
+      "T_R_s": 7.523200660098724e-16,
+      "periodic_box_memory": [
+        {
+          "box_t0_multiple": 23.0,
+          "t_pass_s": 4.600000000000001e-13,
+          "t_pass_fs": 460.0,
+          "residual_phonon_amplitude": 8.946916625579353e-36
+        },
+        {
+          "box_t0_multiple": 50.0,
+          "t_pass_s": 1.0000000000000002e-12,
+          "t_pass_fs": 1000.0000000000001,
+          "residual_phonon_amplitude": 6.426664538149525e-77
+        },
+        {
+          "box_t0_multiple": 100.0,
+          "t_pass_s": 2.0000000000000004e-12,
+          "t_pass_fs": 2000.0000000000002,
+          "residual_phonon_amplitude": 4.130201708590865e-153
+        }
+      ],
+      "periodic_box_memory_by_multiple": {
+        "23": {
+          "box_t0_multiple": 23.0,
+          "t_pass_s": 4.600000000000001e-13,
+          "t_pass_fs": 460.0,
+          "residual_phonon_amplitude": 8.946916625579353e-36
+        },
+        "50": {
+          "box_t0_multiple": 50.0,
+          "t_pass_s": 1.0000000000000002e-12,
+          "t_pass_fs": 1000.0000000000001,
+          "residual_phonon_amplitude": 6.426664538149525e-77
+        },
+        "100": {
+          "box_t0_multiple": 100.0,
+          "t_pass_s": 2.0000000000000004e-12,
+          "t_pass_fs": 2000.0000000000002,
+          "residual_phonon_amplitude": 4.130201708590865e-153
+        }
+      },
+      "chi3_m2_per_V2": 2.2468966929680887e-21
+    },
+    "phonon_line": {
+      "name": "phonon_line",
+      "f_R_target": 0.2,
+      "tau_1_s": 3.985613707864974e-15,
+      "tau_1_fs": 3.9856137078649736,
+      "tau_2_s": 6.799999999999999e-12,
+      "tau_2_fs": 6799.999999999999,
+      "tau_2_ps": 6.8,
+      "Omega_R_rad_s": 250902431862569.56,
+      "Gamma_R_rad_s": 147058823529.41177,
+      "omega_R": 250902431862569.56,
+      "gamma_R": 147058823529.41177,
+      "line_centre_thz": 39.9323554056,
+      "line_centre_cm-1": 1332.0,
+      "lorentzian_fwhm_thz": 0.04681027737996922,
+      "lorentzian_fwhm_cm-1": 1.5614227820223956,
+      "numerical_fwhm_thz": 0.046810273359909615,
+      "numerical_fwhm_cm-1": 1.5614226479276412,
+      "fwhm_rel_diff": 8.587985010249605e-08,
+      "gain_peak_freq_thz": 39.9323554056,
+      "gain_peak_cm-1": 1332.0,
+      "gain_peak_im_hr": 853.0683415976881,
+      "h_R_at_tau1_s_inv": 211003443177260.2,
+      "H_R_2omega0": {
+        "continuous": {
+          "real": -0.004774168750294201,
+          "imag": -3.8761189219373173e-07,
+          "abs": 0.004774168766029189
+        },
+        "discrete": {
+          "real": -0.0047816315486661895,
+          "imag": -3.8761708740500456e-07,
+          "abs": 0.0047816315643770405
+        }
+      },
+      "envelope_mapping": {
+        "f_env_target": 0.2,
+        "f_maxwell": 0.2726089562581802,
+        "f_maxwell_with_h2": 0.2726089562581802,
+        "f_maxwell_without_h2": 0.27272727272727276,
+        "f_maxwell_diff": -0.00011831646909254978,
+        "abs_f_maxwell_diff": 0.00011831646909254978,
+        "f_env_recomputed": 0.20000000000000004,
+        "f_env_roundtrip_error": 2.7755575615628914e-17,
+        "Re_K": 0.9086965208606005,
+        "Im_K": -3.522215778806383e-08,
+        "Im_K_over_Re_K": -3.8761189219373185e-08,
+        "abs_Im_K_over_Re_K": 3.8761189219373185e-08,
+        "discrete": {
+          "f_maxwell": 0.2726087713907523,
+          "Re_K": 0.9086959046358408,
+          "Im_K": -3.5222605989180045e-08,
+          "Im_K_over_Re_K": -3.876170874050046e-08
+        }
+      },
+      "T_R_fs": 0.000934418304188795,
+      "T_R_s": 9.344183041887951e-19,
+      "periodic_box_memory": [
+        {
+          "box_t0_multiple": 23.0,
+          "t_pass_s": 4.600000000000001e-13,
+          "t_pass_fs": 460.0,
+          "residual_phonon_amplitude": 0.9345902707639678
+        },
+        {
+          "box_t0_multiple": 50.0,
+          "t_pass_s": 1.0000000000000002e-12,
+          "t_pass_fs": 1000.0000000000001,
+          "residual_phonon_amplitude": 0.8632431969112068
+        },
+        {
+          "box_t0_multiple": 100.0,
+          "t_pass_s": 2.0000000000000004e-12,
+          "t_pass_fs": 2000.0000000000002,
+          "residual_phonon_amplitude": 0.7451888170134805
+        }
+      ],
+      "periodic_box_memory_by_multiple": {
+        "23": {
+          "box_t0_multiple": 23.0,
+          "t_pass_s": 4.600000000000001e-13,
+          "t_pass_fs": 460.0,
+          "residual_phonon_amplitude": 0.9345902707639678
+        },
+        "50": {
+          "box_t0_multiple": 50.0,
+          "t_pass_s": 1.0000000000000002e-12,
+          "t_pass_fs": 1000.0000000000001,
+          "residual_phonon_amplitude": 0.8632431969112068
+        },
+        "100": {
+          "box_t0_multiple": 100.0,
+          "t_pass_s": 2.0000000000000004e-12,
+          "t_pass_fs": 2000.0000000000002,
+          "residual_phonon_amplitude": 0.7451888170134805
+        }
+      },
+      "chi3_m2_per_V2": 2.246437388294949e-21
+    }
+  },
+  "melchert": {
+    "name": "melchert",
+    "f_R_target": 0.2,
+    "tau_1_s": 4e-15,
+    "tau_1_fs": 4.0,
+    "tau_2_s": 5.7e-15,
+    "tau_2_fs": 5.7,
+    "tau_2_ps": 0.0057,
+    "Omega_R_rad_s": 305415620325503.2,
+    "Gamma_R_rad_s": 175438596491228.06,
+    "omega_R": 305415620325503.2,
+    "gamma_R": 175438596491228.06,
+    "line_centre_thz": 39.78873577297384,
+    "line_centre_cm-1": 1327.2093647190363,
+    "lorentzian_fwhm_thz": 55.84383968136678,
+    "lorentzian_fwhm_cm-1": 1862.749985570577,
+    "numerical_fwhm_thz": 48.68200136971366,
+    "numerical_fwhm_cm-1": 1623.8567739323737,
+    "fwhm_rel_diff": 0.12824759816869802,
+    "gain_peak_freq_thz": 40.71825995471067,
+    "gain_peak_cm-1": 1358.2149539836212,
+    "gain_peak_im_hr": 0.9480224415518146,
+    "h_R_at_tau1_s_inv": 155637257483651.8,
+    "H_R_2omega0": {
+      "continuous": {
+        "real": -0.007024195494368377,
+        "imag": -0.0006819145663948167,
+        "abs": 0.007057218277690328
+      },
+      "discrete": {
+        "real": -0.007035403451572894,
+        "imag": -0.0006819482639943568,
+        "abs": 0.007068377123581388
+      }
+    },
+    "envelope_mapping": {
+      "f_env_target": 0.2,
+      "f_maxwell": 0.2725532302570957,
+      "f_maxwell_with_h2": 0.2725532302570957,
+      "f_maxwell_without_h2": 0.27272727272727276,
+      "f_maxwell_diff": -0.00017404247017704932,
+      "abs_f_maxwell_diff": 0.00017404247017704932,
+      "f_env_recomputed": 0.2,
+      "f_env_roundtrip_error": 0.0,
+      "Re_K": 0.9085107675236522,
+      "Im_K": -6.195267261009135e-05,
+      "Im_K_over_Re_K": -6.819145663948168e-05,
+      "abs_Im_K_over_Re_K": 6.819145663948168e-05,
+      "discrete": {
+        "f_maxwell": 0.27255295272869423,
+        "Re_K": 0.9085098424289807,
+        "Im_K": -6.1955670986623e-05,
+        "Im_K_over_Re_K": -6.819482639943569e-05
+      }
+    },
+    "T_R_fs": 0.7523200660098723,
+    "T_R_s": 7.523200660098724e-16,
+    "periodic_box_memory": [
+      {
+        "box_t0_multiple": 23.0,
+        "t_pass_s": 4.600000000000001e-13,
+        "t_pass_fs": 460.0,
+        "residual_phonon_amplitude": 8.946916625579353e-36
+      },
+      {
+        "box_t0_multiple": 50.0,
+        "t_pass_s": 1.0000000000000002e-12,
+        "t_pass_fs": 1000.0000000000001,
+        "residual_phonon_amplitude": 6.426664538149525e-77
+      },
+      {
+        "box_t0_multiple": 100.0,
+        "t_pass_s": 2.0000000000000004e-12,
+        "t_pass_fs": 2000.0000000000002,
+        "residual_phonon_amplitude": 4.130201708590865e-153
+      }
+    ],
+    "periodic_box_memory_by_multiple": {
+      "23": {
+        "box_t0_multiple": 23.0,
+        "t_pass_s": 4.600000000000001e-13,
+        "t_pass_fs": 460.0,
+        "residual_phonon_amplitude": 8.946916625579353e-36
+      },
+      "50": {
+        "box_t0_multiple": 50.0,
+        "t_pass_s": 1.0000000000000002e-12,
+        "t_pass_fs": 1000.0000000000001,
+        "residual_phonon_amplitude": 6.426664538149525e-77
+      },
+      "100": {
+        "box_t0_multiple": 100.0,
+        "t_pass_s": 2.0000000000000004e-12,
+        "t_pass_fs": 2000.0000000000002,
+        "residual_phonon_amplitude": 4.130201708590865e-153
+      }
+    },
+    "chi3_m2_per_V2": 2.2468966929680887e-21
+  },
+  "phonon_line": {
+    "name": "phonon_line",
+    "f_R_target": 0.2,
+    "tau_1_s": 3.985613707864974e-15,
+    "tau_1_fs": 3.9856137078649736,
+    "tau_2_s": 6.799999999999999e-12,
+    "tau_2_fs": 6799.999999999999,
+    "tau_2_ps": 6.8,
+    "Omega_R_rad_s": 250902431862569.56,
+    "Gamma_R_rad_s": 147058823529.41177,
+    "omega_R": 250902431862569.56,
+    "gamma_R": 147058823529.41177,
+    "line_centre_thz": 39.9323554056,
+    "line_centre_cm-1": 1332.0,
+    "lorentzian_fwhm_thz": 0.04681027737996922,
+    "lorentzian_fwhm_cm-1": 1.5614227820223956,
+    "numerical_fwhm_thz": 0.046810273359909615,
+    "numerical_fwhm_cm-1": 1.5614226479276412,
+    "fwhm_rel_diff": 8.587985010249605e-08,
+    "gain_peak_freq_thz": 39.9323554056,
+    "gain_peak_cm-1": 1332.0,
+    "gain_peak_im_hr": 853.0683415976881,
+    "h_R_at_tau1_s_inv": 211003443177260.2,
+    "H_R_2omega0": {
+      "continuous": {
+        "real": -0.004774168750294201,
+        "imag": -3.8761189219373173e-07,
+        "abs": 0.004774168766029189
+      },
+      "discrete": {
+        "real": -0.0047816315486661895,
+        "imag": -3.8761708740500456e-07,
+        "abs": 0.0047816315643770405
+      }
+    },
+    "envelope_mapping": {
+      "f_env_target": 0.2,
+      "f_maxwell": 0.2726089562581802,
+      "f_maxwell_with_h2": 0.2726089562581802,
+      "f_maxwell_without_h2": 0.27272727272727276,
+      "f_maxwell_diff": -0.00011831646909254978,
+      "abs_f_maxwell_diff": 0.00011831646909254978,
+      "f_env_recomputed": 0.20000000000000004,
+      "f_env_roundtrip_error": 2.7755575615628914e-17,
+      "Re_K": 0.9086965208606005,
+      "Im_K": -3.522215778806383e-08,
+      "Im_K_over_Re_K": -3.8761189219373185e-08,
+      "abs_Im_K_over_Re_K": 3.8761189219373185e-08,
+      "discrete": {
+        "f_maxwell": 0.2726087713907523,
+        "Re_K": 0.9086959046358408,
+        "Im_K": -3.5222605989180045e-08,
+        "Im_K_over_Re_K": -3.876170874050046e-08
+      }
+    },
+    "T_R_fs": 0.000934418304188795,
+    "T_R_s": 9.344183041887951e-19,
+    "periodic_box_memory": [
+      {
+        "box_t0_multiple": 23.0,
+        "t_pass_s": 4.600000000000001e-13,
+        "t_pass_fs": 460.0,
+        "residual_phonon_amplitude": 0.9345902707639678
+      },
+      {
+        "box_t0_multiple": 50.0,
+        "t_pass_s": 1.0000000000000002e-12,
+        "t_pass_fs": 1000.0000000000001,
+        "residual_phonon_amplitude": 0.8632431969112068
+      },
+      {
+        "box_t0_multiple": 100.0,
+        "t_pass_s": 2.0000000000000004e-12,
+        "t_pass_fs": 2000.0000000000002,
+        "residual_phonon_amplitude": 0.7451888170134805
+      }
+    ],
+    "periodic_box_memory_by_multiple": {
+      "23": {
+        "box_t0_multiple": 23.0,
+        "t_pass_s": 4.600000000000001e-13,
+        "t_pass_fs": 460.0,
+        "residual_phonon_amplitude": 0.9345902707639678
+      },
+      "50": {
+        "box_t0_multiple": 50.0,
+        "t_pass_s": 1.0000000000000002e-12,
+        "t_pass_fs": 1000.0000000000001,
+        "residual_phonon_amplitude": 0.8632431969112068
+      },
+      "100": {
+        "box_t0_multiple": 100.0,
+        "t_pass_s": 2.0000000000000004e-12,
+        "t_pass_fs": 2000.0000000000002,
+        "residual_phonon_amplitude": 0.7451888170134805
+      }
+    },
+    "chi3_m2_per_V2": 2.246437388294949e-21
+  },
+  "kerr": {
+    "n2_target_m2_per_W": 8.2e-20,
+    "invariance_note": "A 1D Maxwell run is invariant under n2 -> a n2, I0 -> I0/a at fixed soliton order N; n2 only sets the reported field amplitude.",
+    "n0_discrete": 2.652134718965114,
+    "ng_discrete": 2.7629191988885236,
+    "chi3_by_variant_m2_per_V2": {
+      "melchert": 2.2468966929680887e-21,
+      "phonon_line": 2.246437388294949e-21
+    },
+    "chi3_melchert_m2_per_V2": 2.2468966929680887e-21,
+    "chi3_phonon_line_m2_per_V2": 2.246437388294949e-21,
+    "chi3_kerr_only_m2_per_V2": 2.041329839074794e-21,
+    "gamma_waveguide_W_inv_m_inv": 9.6,
+    "P0_W": 1660.0,
+    "t0_s": 2.0000000000000003e-14,
+    "t0_fs": 20.0,
+    "beta2_fit_s2_per_m": -1.2883792852450861e-25,
+    "beta2_target_s2_per_m": -1.300946514333975e-25,
+    "N_fit": 7.033925909172121,
+    "N_target": 6.999869368486786,
+    "N_paper": 7.0,
+    "gamma_1D_m_per_W": 4.977982562209914e-13,
+    "I0_W_per_m2": 3.201296870940707e+16,
+    "E0_V_per_m": 3015750898.5462613,
+    "L_D_m": 0.0031046758092195563,
+    "L_D_mm": 3.104675809219556,
+    "L_fiss_m": 0.00044138591297515823,
+    "L_fiss_mm": 0.4413859129751582,
+    "self_steepening": {
+      "s_host": 0.9582281853439787,
+      "s_melchert": 1.0,
+      "diff": -0.04177181465602131
+    }
+  },
+  "self_steepening": {
+    "s_host": 0.9582281853439787,
+    "s_melchert": 1.0,
+    "diff": -0.04177181465602131
+  },
+  "periodic_box_memory": {
+    "melchert": [
+      {
+        "box_t0_multiple": 23.0,
+        "t_pass_s": 4.600000000000001e-13,
+        "t_pass_fs": 460.0,
+        "residual_phonon_amplitude": 8.946916625579353e-36
+      },
+      {
+        "box_t0_multiple": 50.0,
+        "t_pass_s": 1.0000000000000002e-12,
+        "t_pass_fs": 1000.0000000000001,
+        "residual_phonon_amplitude": 6.426664538149525e-77
+      },
+      {
+        "box_t0_multiple": 100.0,
+        "t_pass_s": 2.0000000000000004e-12,
+        "t_pass_fs": 2000.0000000000002,
+        "residual_phonon_amplitude": 4.130201708590865e-153
+      }
+    ],
+    "phonon_line": [
+      {
+        "box_t0_multiple": 23.0,
+        "t_pass_s": 4.600000000000001e-13,
+        "t_pass_fs": 460.0,
+        "residual_phonon_amplitude": 0.9345902707639678
+      },
+      {
+        "box_t0_multiple": 50.0,
+        "t_pass_s": 1.0000000000000002e-12,
+        "t_pass_fs": 1000.0000000000001,
+        "residual_phonon_amplitude": 0.8632431969112068
+      },
+      {
+        "box_t0_multiple": 100.0,
+        "t_pass_s": 2.0000000000000004e-12,
+        "t_pass_fs": 2000.0000000000002,
+        "residual_phonon_amplitude": 0.7451888170134805
+      }
+    ]
+  }
+}

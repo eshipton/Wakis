@@ -1,7 +1,7 @@
 # Copyright 2026 Wakis contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for Tutorial 8.7: Metamaterial SWS & Reversed Cherenkov Radiation.
+"""Tests for Tutorial 9.7: Metamaterial SWS & Reversed Cherenkov Radiation.
 
 Verifies:
 1. CeSRR geometric partition identities and mesh resolution requirements
@@ -37,8 +37,8 @@ import pytest
 TUT_DIR = (
     Path(__file__).resolve().parent.parent
     / "tutorials"
-    / "08_vacuum_electronics"
-    / "08-07_metamaterial_sws_reversed_cherenkov"
+    / "09_vacuum_electronics"
+    / "09-07_metamaterial_sws_reversed_cherenkov"
 )
 if str(TUT_DIR) not in sys.path:
     sys.path.insert(0, str(TUT_DIR))

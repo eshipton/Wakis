@@ -75,6 +75,44 @@ _DISPERSIVE_BYTES = 88.0
 _DISPERSIVE_TRANSIENT = 160.0
 _STEADY_FRACTION = 0.7
 
+# Auxiliary material and tensor-averaging memory (float64; see studies/estimate-aux-calibration/README.md):
+# _NONLINEAR_BYTES = 208.0 B/edge steady (wakis/nonlinear.py:1014-1026, 1258-1276, 1293-1351)
+# _NONLINEAR_TRANSIENT = 240.0 B/edge setup (wakis/nonlinear.py:1134, 1210-1280; wakis/dispersive.py:793-813)
+_NONLINEAR_BYTES = 208.0  # wakis/nonlinear.py:1014-1026, 1258-1276, 1293-1351
+_NONLINEAR_TRANSIENT = 240.0  # wakis/nonlinear.py:1134, 1210-1280
+
+# _GAIN_BYTES = 200.0 B/edge steady (wakis/gain.py:2062-2069, 2145, 2173; wakis/gain_semiconductor.py:1353-1501)
+# _GAIN_TRANSIENT = 240.0 B/edge setup (wakis/gain.py:1985, 2030-2135; wakis/gain_semiconductor.py:1336-1354; wakis/dispersive.py:793-813)
+_GAIN_BYTES = (
+    200.0  # wakis/gain.py:2062-2069, 2145, 2173; wakis/gain_semiconductor.py:1353-1501
+)
+_GAIN_TRANSIENT = (
+    240.0  # wakis/gain.py:1985, 2030-2135; wakis/gain_semiconductor.py:1336-1354
+)
+
+# _TIME_VARYING_BYTES = 152.0 B/edge steady (wakis/time_varying.py:1145-1163, 1227-1276)
+# _TIME_VARYING_TRANSIENT = 184.0 B/edge setup (wakis/time_varying.py:1066, 1124-1164; wakis/dispersive.py:793-813)
+_TIME_VARYING_BYTES = 152.0  # wakis/time_varying.py:1145-1163, 1227-1276
+_TIME_VARYING_TRANSIENT = 184.0  # wakis/time_varying.py:1066, 1124-1164
+
+# _PLASMA_BYTES = 88.0 B/edge steady (wakis/plasma.py:78; wakis/dispersive.py:932-942, 1037-1050)
+# _PLASMA_TRANSIENT = 160.0 B/edge setup (wakis/plasma.py:78; wakis/dispersive.py:793, 872-942)
+_PLASMA_BYTES = 88.0  # wakis/plasma.py:78; wakis/dispersive.py:932-942, 1037-1050
+_PLASMA_TRANSIENT = 160.0  # wakis/plasma.py:78; wakis/dispersive.py:793, 872-942
+
+# Tensor constants are a 3-grid fit (studies/estimate-aux-calibration/summary.json,
+# run estaux-cal3) to be re-measured after the wakis/tensor_averaging.py fix:
+# _TENSOR_BYTES = 3240.0 B/cell host steady (wakis/tensor_averaging.py:232-242, 400-415; wakis/tensor_dispersive.py:125-156)
+# _TENSOR_GPU_BYTES = 456.0 B/cell GPU steady (wakis/tensor_averaging.py:423-424, 474-482; wakis/tensor_dispersive.py:125-156)
+# _TENSOR_TRANSIENT = 5910.0 B/cell host setup (wakis/tensor_averaging.py:67-93, 168-196, 302-415)
+_TENSOR_BYTES = (
+    3240.0 * 1.05
+)  # 3-size mean fit + 5 % margin (worst setup ratio 0.98 without it) (summary.json: peak_traced_bytes - baseline_peak_traced_bytes); re-measure after tensor_averaging.py fix
+_TENSOR_GPU_BYTES = 456.0  # unchanged: wakis/tensor_averaging.py:423-424, 474-482; wakis/tensor_dispersive.py:125-156
+_TENSOR_TRANSIENT = (
+    5910.0 * 1.05
+)  # 3-size mean fit + 5 % margin (worst setup ratio 0.98 without it) (summary.json: build_peak_traced_bytes - baseline_build_peak_traced_bytes); re-measure after tensor_averaging.py fix
+
 # Sustained throughput [cells * steps / s] of warmed-up float64 runs versus
 # cell count, interpolated in log(cells) (constant beyond the ends). One CPU
 # core (SciPy sparse), NVIDIA L4; 'mkl' from docs/performance.md (8 cores,
@@ -130,15 +168,15 @@ _UNSTRUCTURED_STEP = 52e-9  # s per tetrahedron per step
 
 # Target machines: usable host RAM and GPU memory [bytes]
 MACHINES = {
-    "laptop": dict(ram=2e9, gpu=0),  # memguard cap for local runs
-    "n2-standard-4": dict(ram=16e9, gpu=0),
-    "n2-standard-8": dict(ram=32e9, gpu=0),
-    "n2-standard-16": dict(ram=64e9, gpu=0),
-    "n2-highmem-8": dict(ram=64e9, gpu=0),
-    "n2-highmem-16": dict(ram=128e9, gpu=0),
-    "g2-standard-16": dict(ram=64e9, gpu=24e9),
-    "g2-standard-24": dict(ram=96e9, gpu=24e9),
-    "g2-standard-32": dict(ram=128e9, gpu=24e9),
+    "laptop": {"ram": 2e9, "gpu": 0},  # memguard cap for local runs
+    "n2-standard-4": {"ram": 16e9, "gpu": 0},
+    "n2-standard-8": {"ram": 32e9, "gpu": 0},
+    "n2-standard-16": {"ram": 64e9, "gpu": 0},
+    "n2-highmem-8": {"ram": 64e9, "gpu": 0},
+    "n2-highmem-16": {"ram": 128e9, "gpu": 0},
+    "g2-standard-16": {"ram": 64e9, "gpu": 24e9},
+    "g2-standard-24": {"ram": 96e9, "gpu": 24e9},
+    "g2-standard-32": {"ram": 128e9, "gpu": 24e9},
 }
 _OS_RESERVE = 0.85  # fraction of RAM a job may use (OS, Python, page cache)
 
@@ -177,8 +215,10 @@ class Estimate:
             f"cells: {self.cells:,}",
             f"peak host RAM: {self.host_bytes / gb:.2f} GB",
             f"peak GPU memory: {self.gpu_bytes / gb:.2f} GB",
-            f"run time: {self.seconds / 60:.1f} min (setup {self.setup_seconds:.0f} s, "
-            f"{self.step_seconds * 1e3:.2f} ms/step)",
+            (
+                f"run time: {self.seconds / 60:.1f} min (setup {self.setup_seconds:.0f} s, "
+                f"{self.step_seconds * 1e3:.2f} ms/step)"
+            ),
         ]
         lines += [f"  {k}: {v / gb:.3f} GB" for k, v in self.breakdown.items()]
         return "\n".join(lines)
@@ -230,6 +270,12 @@ def estimate(
     conformal=False,
     interface_cells=None,
     fused=False,
+    nonlinear_edges=0,
+    gain_edges=0,
+    time_varying_edges=0,
+    plasma_edges=0,
+    tensor_cells=0,
+    modules=None,
 ):
     """
     Estimate peak memory and run time of a Wakis simulation.
@@ -273,6 +319,38 @@ def estimate(
         GPU only: `SolverFIT3D(fused=True)` time step (measured throughput of
         the fused kernels instead of the CuPy path, no CPML launch floor; the
         CPML step keeps ~380 B per cell of extra GPU memory).
+    nonlinear_edges : int, optional
+        Owned E edges with Kerr/Raman nonlinear materials [edges] (per-edge,
+        host RAM only: `_NONLINEAR_BYTES` = 208 B/edge steady, 240 B/edge
+        setup transient; `wakis/nonlinear.py` is CPU-only).
+    gain_edges : int, optional
+        Owned E edges with active gain media (`FourLevelGain`, `SaturableGain`,
+        `SemiconductorGain`) [edges] (per-edge, host RAM only: `_GAIN_BYTES` =
+        200 B/edge steady, 240 B/edge setup transient; `wakis/gain.py` and
+        `wakis/gain_semiconductor.py` are CPU-only).
+    time_varying_edges : int, optional
+        Owned E/H edges with time-varying materials [edges] (per-edge, host RAM
+        only: `_TIME_VARYING_BYTES` = 152 B/edge steady, 184 B/edge setup
+        transient; `wakis/time_varying.py` is CPU-only).
+    plasma_edges : int, optional
+        Owned E edges with cold-plasma Drude ADE materials [edges] (per-edge,
+        host RAM and GPU memory: `_PLASMA_BYTES` = 88 B/edge steady on host and
+        device when `backend='gpu'`, 160 B/edge setup transient on host).
+    tensor_cells : int, optional
+        Grid cells with tensor-averaging or dispersive sub-capacitor coupling
+        matrices (`TensorOperator` / `DispersiveNetwork`) [cells] (per-cell,
+        3 edges/cell: `_TENSOR_BYTES` = 3240 B/cell steady on host,
+        `_TENSOR_GPU_BYTES` = 456 B/cell on GPU when `backend='gpu'`
+        (unchanged), and `_TENSOR_TRANSIENT` = 5910 B/cell setup transient on
+        host).
+    modules : iterable of (str or type, int, dict), optional
+        Step-registry modules as ``(name_or_class, n_rows, params)`` triples,
+        where ``name_or_class`` is a `StepModule` subclass or a module name in
+        `wakis.step_registry.module_catalogue()`, ``n_rows`` is the number of
+        owned rows [edges], and ``params`` is a dict of keyword arguments
+        forwarded to ``cls.estimate_bytes(n_rows / n_ranks, dtype=dtype,
+        **params)`` returning ``{'host': ..., 'device': ..., 'transient': ...}``
+        [bytes].
 
     Returns
     -------
@@ -335,25 +413,98 @@ def estimate(
     edges = dispersive_edges / n_ranks
     disp = _DISPERSIVE_BYTES * edges * factor
     breakdown["dispersive"] = disp
+    nl_edges = (nonlinear_edges or 0) / n_ranks
+    if nl_edges:
+        breakdown["nonlinear (host)"] = _NONLINEAR_BYTES * nl_edges * factor
+    g_edges = (gain_edges or 0) / n_ranks
+    if g_edges:
+        breakdown["gain (host)"] = _GAIN_BYTES * g_edges * factor
+    tv_edges = (time_varying_edges or 0) / n_ranks
+    if tv_edges:
+        breakdown["time-varying (host)"] = _TIME_VARYING_BYTES * tv_edges * factor
+    p_edges = (plasma_edges or 0) / n_ranks
+    plasma = _PLASMA_BYTES * p_edges * factor
+    if p_edges:
+        breakdown["plasma"] = plasma
+    t_cells = (tensor_cells or 0) / n_ranks
+    if t_cells:
+        breakdown["tensor (host)"] = _TENSOR_BYTES * t_cells * factor
+
+    mod_transient = 0.0
+    mod_device = 0.0
+    mod_step_seconds = 0.0
+    if modules is not None:
+        from . import step_registry
+
+        cat_fn = getattr(step_registry, "module_catalogue", None)
+        catalogue = None
+        for name_or_cls, n_rows, params in modules:
+            if isinstance(name_or_cls, str):
+                if catalogue is None:
+                    catalogue = cat_fn() if callable(cat_fn) else {}
+                if name_or_cls not in catalogue:
+                    raise ValueError(f"Unknown step module {name_or_cls!r}.")
+                cls = catalogue[name_or_cls]
+                mod_name = getattr(cls, "name", "") or name_or_cls
+            else:
+                cls = name_or_cls
+                mod_name = getattr(cls, "name", "") or cls.__name__
+            p_dict = params or {}
+            mb = cls.estimate_bytes(n_rows / n_ranks, dtype=dtype, **p_dict)
+            breakdown[f"{mod_name} (module host)"] = float(mb.get("host", 0.0)) * factor
+            if "static" in mb:
+                breakdown[f"{mod_name} (module static)"] = float(mb["static"]) * factor
+            mod_transient += (
+                float(mb.get("transient", 0.0)) + float(mb.get("scratch", 0.0))
+            ) * factor
+            mod_device += float(mb.get("device", 0.0)) * factor
+            if hasattr(cls, "estimate_seconds"):
+                mod_step_seconds += (
+                    float(cls.estimate_seconds(n_rows / n_ranks, **p_dict)) * factor
+                )
 
     host = sum(breakdown.values())
     if setup_peak > host:
         breakdown["conformal setup peak (host)"] = setup_peak
-    # Filling many dispersive edges peaks above the steady solver
-    disp_peak = (
-        _STEADY_FRACTION * breakdown["solver (host)"]
-        + _DISPERSIVE_TRANSIENT * edges * factor
+    # Filling many dispersive or auxiliary edges/cells peaks above the steady solver
+    transient_bytes = (
+        _DISPERSIVE_TRANSIENT * edges
+        + _NONLINEAR_TRANSIENT * nl_edges
+        + _GAIN_TRANSIENT * g_edges
+        + _TIME_VARYING_TRANSIENT * tv_edges
+        + _PLASMA_TRANSIENT * p_edges
+        + _TENSOR_TRANSIENT * t_cells
+    ) * factor
+    if modules is not None:
+        transient_bytes += mod_transient
+    disp_peak = _STEADY_FRACTION * breakdown["solver (host)"] + transient_bytes
+    # `TensorOperator` assembly runs after `GridFIT3D` and `SolverFIT3D` are
+    # already built, and `_TENSOR_TRANSIENT` (5910 B/cell) is measured as
+    # `(build_peak_traced_bytes - baseline_build_peak_traced_bytes) / tensor_cells`
+    # on top of the full baseline peak. Because `0.7 * breakdown["solver (host)"]`
+    # subtracts 0.3 of the 392 MB fixed base plus cell terms (130-209 MB on
+    # 32^3-64^3 grids), `disp_peak` cannot reach the measured tensor setup peak;
+    # include `tensor_setup_peak` on top of the non-tensor steady host memory.
+    solver_steady_host_without_tensor = host - breakdown.get("tensor (host)", 0.0)
+    tensor_setup_peak = (
+        solver_steady_host_without_tensor + _TENSOR_TRANSIENT * t_cells * factor
+        if t_cells
+        else 0.0
     )
-    host = max(host, setup_peak, disp_peak)
+    host = max(host, setup_peak, disp_peak, tensor_setup_peak)
     if backend == "gpu":
         gpu += (
             mon
             + disp
+            + plasma
+            + _TENSOR_GPU_BYTES * t_cells * factor
             + (
                 breakdown.get("adjoint state", 0)
                 + breakdown.get("adjoint stored increments", 0)
             )
         )
+        if modules is not None:
+            gpu += mod_device
 
     # Run time: setup (on the host) + steps
     work = per_rank * factor
@@ -374,12 +525,100 @@ def estimate(
         step = max(step, _GPU_CPML_FLOOR)
     da, db = _DISPERSIVE_STEP
     step += edges * (da + db * n_poles) * factor
+    step += mod_step_seconds
     sa, sb, sc = (_SETUP_GPU if backend == "gpu" else _SETUP)[mode or "plain"]
     setup = sa + sb * per_rank + sc * n_iface
     extra_solves = int(adjoint.get("extra_forward_solves", 0)) if adjoint else 0
     time_steps = steps * ((2.2 + extra_solves) if adjoint else 1.0) + recompute
     seconds = (1 + extra_solves) * setup + time_steps * step
     return Estimate(cells, host * safety, gpu * safety, seconds, breakdown, setup, step)
+
+
+def estimate_from_solver(solver, **kwargs):
+    """
+    Estimate peak memory and run time by inspecting an initialized `SolverFIT3D`.
+
+    Counts owned edges and cells directly from the solver's registered material
+    groups (`_dispersive_groups`, `_nonlinear_groups`, `_gain_groups`,
+    `_time_varying_groups`, `_time_varying_h_groups`) and tensor-averaging
+    operators (`tensor_operator`, `dispersive_network`), then delegates to
+    `estimate(...)`. Any keyword argument passed in `**kwargs` overrides the
+    inspected value.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Initialized FIT solver instance.
+    **kwargs
+        Optional overrides forwarded to `estimate(...)` (e.g. `steps`,
+        `safety`, `backend`, `monitors`, `adjoint`).
+
+    Returns
+    -------
+    Estimate
+    """
+    cells = int(solver.N)
+    dtype_name = np.dtype(getattr(solver, "dtype", np.float64)).name
+    backend = "gpu" if getattr(solver, "use_gpu", False) else "cpu"
+    cpml = bool(getattr(solver, "activate_cpml", False))
+    fused = bool(getattr(solver, "fused", False))
+    conformal = (
+        getattr(getattr(solver, "grid", None), "_conformal_mode", False) or False
+    )
+
+    disp_edges = 0
+    plasma_edges = 0
+    max_poles = 1
+    for g in getattr(solver, "_dispersive_groups", ()):
+        n_e = int(g["idx_host"].size)
+        mat = g.get("material")
+        if getattr(mat, "name", None) == "cold plasma":
+            plasma_edges += n_e
+        else:
+            disp_edges += n_e
+            poles = getattr(mat, "poles", None)
+            if poles:
+                max_poles = max(max_poles, len(poles))
+
+    nl_edges = sum(
+        int(g["idx_host"].size) for g in getattr(solver, "_nonlinear_groups", ())
+    )
+    gain_edges = sum(
+        int(g["idx_host"].size) for g in getattr(solver, "_gain_groups", ())
+    )
+    tv_edges = sum(
+        int(g["idx_host"].size) for g in getattr(solver, "_time_varying_groups", ())
+    ) + sum(
+        int(g["idx_host"].size) for g in getattr(solver, "_time_varying_h_groups", ())
+    )
+
+    tensor_cell_ids = []
+    op = getattr(solver, "tensor_operator", None)
+    if op is not None and getattr(op, "edges", None) is not None and op.edges.size:
+        tensor_cell_ids.append(op.edges % cells)
+    net = getattr(solver, "dispersive_network", None)
+    if net is not None and getattr(net, "rows", None) is not None and net.rows.size:
+        tensor_cell_ids.append(net.rows % cells)
+    tensor_cells = (
+        int(np.unique(np.concatenate(tensor_cell_ids)).size) if tensor_cell_ids else 0
+    )
+
+    params = {
+        "dtype": dtype_name,
+        "backend": backend,
+        "cpml": cpml,
+        "dispersive_edges": disp_edges,
+        "n_poles": max_poles,
+        "conformal": conformal,
+        "fused": fused,
+        "nonlinear_edges": nl_edges,
+        "gain_edges": gain_edges,
+        "time_varying_edges": tv_edges,
+        "plasma_edges": plasma_edges,
+        "tensor_cells": tensor_cells,
+    }
+    params.update(kwargs)
+    return estimate(cells, **params)
 
 
 def adjoint_plan(cells, steps, design_edges, budget_gb=None, dtype="float64",
@@ -414,9 +653,9 @@ def adjoint_plan(cells, steps, design_edges, budget_gb=None, dtype="float64",
         if block is None:
             block = max(1, -(-(steps - 1) // mem.beta(checkpoints, 2)))
         n_blocks = -(-(steps - 1) // block)
-        plan = dict(mode="checkpoint", slots=checkpoints, block=block,
-                    bytes=checkpoints * state + (block + 1) * row,
-                    recompute_steps=mem.revolve_cost(n_blocks - 1, checkpoints) * block)  # fmt: skip
+        plan = {"mode": "checkpoint", "slots": checkpoints, "block": block,
+                    "bytes": checkpoints * state + (block + 1) * row,
+                    "recompute_steps": mem.revolve_cost(n_blocks - 1, checkpoints) * block}  # fmt: skip
     else:
         if budget_gb is None:
             raise ValueError("Give budget_gb or checkpoints.")
@@ -508,6 +747,11 @@ def main():
     ap.add_argument("--interface-cells", type=int, default=None)
     ap.add_argument("--dispersive-edges", type=int, default=0)
     ap.add_argument("--poles", type=int, default=1)
+    ap.add_argument("--nonlinear-edges", type=int, default=0)
+    ap.add_argument("--gain-edges", type=int, default=0)
+    ap.add_argument("--time-varying-edges", type=int, default=0)
+    ap.add_argument("--plasma-edges", type=int, default=0)
+    ap.add_argument("--tensor-cells", type=int, default=0)
     ap.add_argument("--adjoint-design-edges", type=int, default=0)
     ap.add_argument("--ranks", type=int, default=1)
     ap.add_argument("--fused", action="store_true", help="GPU fused step")
@@ -527,6 +771,11 @@ def main():
         conformal=a.conformal or False,
         interface_cells=a.interface_cells,
         fused=a.fused,
+        nonlinear_edges=a.nonlinear_edges,
+        gain_edges=a.gain_edges,
+        time_varying_edges=a.time_varying_edges,
+        plasma_edges=a.plasma_edges,
+        tensor_cells=a.tensor_cells,
     )
     print(est)
     if a.machine:

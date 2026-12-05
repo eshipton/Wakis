@@ -85,6 +85,22 @@ On the staggered FIT leapfrog grid with timestep ``dt``:
      - ``'explicit_ade'``: explicit predictor-corrector ``P_NL`` auxiliary
        differential equation update.
 
+chi2 (per-edge)
+---------------
+For a `Chi2Material` with ``stencil='edge'``, the instantaneous second-order
+susceptibility along primary edge axis ``a in {x, y, z}`` adds a quadratic term
+to the same per-edge displacement update::
+
+    eps_s (E* - E^n) + ... = (eps_e + w chi2_aaa E + w (1 - f_R) chi3 E^2 + ...) E
+
+in ``D``-form, solved per edge in closed quadratic form when the instantaneous
+Kerr coefficient vanishes or via Newton iteration alongside ``chi^(3)``. This
+per-edge stencil has two fundamental limits: first, it retains no
+cross-component tensor terms (only ``chi2_xxx``, ``chi2_yyy``, ``chi2_zzz`` in
+the grid frame are coupled); second, the instantaneous ``chi^(2)`` model
+requires Kleinman (full permutation) symmetry so that the polarization derives
+from an electromagnetic energy potential and conserves energy.
+
 References
 ----------
 [1] A. Taflove and S. C. Hagness, *Computational Electrodynamics: The
@@ -116,29 +132,31 @@ References
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import numpy as np
 from scipy.constants import c as c_light
 from scipy.constants import epsilon_0 as eps_0
-from scipy.constants import hbar
-from scipy.constants import mu_0
 
 from .dispersive import DispersiveMaterial, _ade_coefficients, _restrict_group
+from .step_registry import Phase, StepContext, StepModule
 
 __all__ = [
-    "NonlinearMaterial",
     "KerrMaterial",
+    "NonlinearMaterial",
     "NonlinearMixin",
+    "NonlinearModule",
     "chi3_to_n2",
-    "n2_to_chi3",
-    "optical_intensity",
-    "field_from_intensity",
-    "spm_phase_shift",
-    "thg_conversion_efficiency",
     "effective_nonlinear_volume",
+    "field_from_intensity",
     "kerr_cavity_frequency_shift",
     "lle_cw_bistability",
     "lle_soliton_analytic",
+    "n2_to_chi3",
+    "optical_intensity",
     "solve_lle",
+    "spm_phase_shift",
+    "thg_conversion_efficiency",
 ]
 
 
@@ -657,6 +675,17 @@ def kerr_cavity_frequency_shift(
     }
 
 
+DEFAULT_CPML_TAPER_CELLS = 20
+"""
+Default length [cells] of the raised-cosine ramp of the chi2/chi3 weights before a
+CPML entrance. The backward second harmonic launched where the nonlinearity ends is
+proportional to the Fourier transform of the ramp's derivative at
+``dk = k2 + 2 k1`` (about ``2 k2``); for a raised cosine of length ``l`` it is
+``|cos(dk l / 2)| / |1 - (dk l / pi)^2|`` times the hard-clip value, i.e. 1/15 at
+``l`` = one harmonic wavelength (20 cells at 20 cells per harmonic wavelength).
+"""
+
+
 class NonlinearMaterial(list):
     """
     Base class for nonlinear optical materials in `SolverFIT3D`.
@@ -744,10 +773,20 @@ class KerrMaterial(NonlinearMaterial):
     tol : float, optional
         Relative convergence tolerance for ``'newton'`` or ``'fixed_point'``.
         Default ``1e-13``.
-    coupling : {'edge', 'cell'}, optional
+    coupling : {'edge', 'cell', 'octant'}, optional
         Whether ``|E|^2`` in the instantaneous Kerr update is evaluated per edge
-        (``'edge'``, default) or summed over ``E_x^2 + E_y^2 + E_z^2`` in each
-        Yee cell (``'cell'``).
+        (``'edge'``, default), summed over ``E_x^2 + E_y^2 + E_z^2`` of the three
+        edges leaving each node (``'cell'``, first order), or averaged over the 8
+        corner octants of the primary cells around each edge (``'octant'``,
+        second order, energy conserving; ``method='newton'`` only).
+    cpml_taper_cells : int or None, optional
+        Length [cells] of the raised-cosine ramp that takes the ``chi^(2)`` and
+        ``chi^(3)`` weights from 1 to 0 at the entrance of a CPML layer (the
+        layer itself is linear). ``None`` uses `DEFAULT_CPML_TAPER_CELLS`; ``0``
+        is the hard clip (abrupt end of the nonlinearity at the entrance).
+        Only CPML faces whose layer the material enters (some sample strictly
+        inside the layer) are tapered; a structure that ends at or before the
+        CPML entrance keeps its full nonlinearity.
     degeneracy_factor : float, optional
         Multiplier on the instantaneous ``chi^(3)`` term (default ``1.0``; set to
         ``4.0 / 3.0`` to simulate dropping the ``3/4`` real-field factor in
@@ -775,6 +814,7 @@ class KerrMaterial(NonlinearMaterial):
         coupling="edge",
         degeneracy_factor=1.0,
         name=None,
+        cpml_taper_cells=None,
     ):
         super().__init__(eps_inf=eps_inf, sigma=sigma, name=name)
         if n2 is not None:
@@ -827,11 +867,20 @@ class KerrMaterial(NonlinearMaterial):
         self.tol = float(tol)
 
         coupling_clean = str(coupling).strip().lower()
-        if coupling_clean not in ("edge", "cell"):
+        if coupling_clean not in ("edge", "cell", "octant"):
             raise ValueError(
-                f"Unknown coupling mode {coupling!r}; expected 'edge' or 'cell'."
+                f"Unknown coupling mode {coupling!r}; expected 'edge', 'cell' or 'octant'."
             )
+        if coupling_clean == "octant" and self.method != "newton":
+            raise ValueError("coupling='octant' supports method='newton' only.")
         self.coupling = coupling_clean
+
+        taper = DEFAULT_CPML_TAPER_CELLS if cpml_taper_cells is None else cpml_taper_cells
+        if int(taper) != taper or int(taper) < 0:
+            raise ValueError(
+                f"cpml_taper_cells must be a non-negative integer, got {cpml_taper_cells!r}."
+            )
+        self.cpml_taper_cells = int(taper)
 
     @property
     def n2(self):
@@ -887,7 +936,11 @@ class KerrMaterial(NonlinearMaterial):
         """
         eps_lin = self.epsilon_linear(f)
         if intensity is not None:
-            n_real = float(np.real(np.sqrt(eps_lin))) if np.ndim(eps_lin) == 0 else np.real(np.sqrt(eps_lin))
+            n_real = (
+                float(np.real(np.sqrt(eps_lin)))
+                if np.ndim(eps_lin) == 0
+                else np.real(np.sqrt(eps_lin))
+            )
             e2 = 2.0 * np.asarray(intensity, dtype=float) / (c_light * eps_0 * n_real)
         else:
             e2 = np.abs(np.asarray(E_amp)) ** 2
@@ -910,12 +963,20 @@ class KerrMaterial(NonlinearMaterial):
         disc = self.omega_R**2 - self.gamma_R**2
         if disc > 0.0:
             omega_d = np.sqrt(disc)
-            h = (self.omega_R**2 / omega_d) * np.exp(-self.gamma_R * t_pos) * np.sin(omega_d * t_pos)
+            h = (
+                (self.omega_R**2 / omega_d)
+                * np.exp(-self.gamma_R * t_pos)
+                * np.sin(omega_d * t_pos)
+            )
         elif disc == 0.0:
             h = (self.omega_R**2) * t_pos * np.exp(-self.gamma_R * t_pos)
         else:
             kappa_d = np.sqrt(-disc)
-            h = (self.omega_R**2 / kappa_d) * np.exp(-self.gamma_R * t_pos) * np.sinh(kappa_d * t_pos)
+            h = (
+                (self.omega_R**2 / kappa_d)
+                * np.exp(-self.gamma_R * t_pos)
+                * np.sinh(kappa_d * t_pos)
+            )
         h = np.where(t_arr >= 0.0, h, 0.0)
         return float(h) if scalar else h
 
@@ -986,7 +1047,9 @@ class KerrMaterial(NonlinearMaterial):
             if courant > np.sqrt(self.eps_inf) * (1.0 + 1e-12):
                 return False
         if max_E > 0.0 and self.chi3_eff < 0.0:
-            eps_diff = self.eps_inf + 3.0 * (1.0 - self.f_R) * self.chi3_eff * (float(max_E) ** 2)
+            eps_diff = self.eps_inf + 3.0 * (1.0 - self.f_R) * self.chi3_eff * (
+                float(max_E) ** 2
+            )
             if eps_diff <= 0.0 or courant > np.sqrt(eps_diff):
                 return False
         return True
@@ -999,11 +1062,47 @@ class KerrMaterial(NonlinearMaterial):
         )
 
 
-def _solve_cubic_kerr_edge(a, b, rhs, E_init, max_iter=6, tol=1e-13):
+_last_solver_iters: int = 0
+
+
+def _xp(*arrays):
+    """Return ``cupy`` if any argument is a CUDA device array, else ``numpy``."""
+    for a in arrays:
+        if a is not None and hasattr(a, "__cuda_array_interface__"):
+            import cupy as cp
+
+            return cp
+    return np
+
+
+def _count_bad(bad_mask, owned, reduce_max, xp) -> int:
+    """Return count of True entries on ``owned`` rows, reduced across MPI ranks if ``reduce_max`` is given."""
+    if owned is not None:
+        bad_mask = bad_mask[owned]
+    n_local = int(xp.count_nonzero(bad_mask)) if bad_mask.size else 0
+    if reduce_max is not None:
+        return int(reduce_max(float(n_local)))
+    return n_local
+
+
+def _max_abs_owned(arr, owned, reduce_max, xp) -> float:
+    """Return ``max|arr[owned]|`` (``0.0`` if empty), reduced with ``reduce_max`` if given."""
+    sub = arr[owned] if owned is not None else arr
+    val = float(xp.max(xp.abs(sub))) if sub.size else 0.0
+    if reduce_max is not None:
+        return float(reduce_max(val))
+    return val
+
+
+def _solve_cubic_kerr_edge(
+    a, b, rhs, E_init, max_iter=6, tol=1e-13, owned=None, reduce_max=None
+):
     """
     Solve ``a * E + b * E^3 = rhs`` elementwise via Newton-Raphson for real fields.
     """
-    if np.iscomplexobj(rhs) or np.iscomplexobj(E_init):
+    global _last_solver_iters
+    xp = _xp(rhs, E_init, a, b)
+    if xp.iscomplexobj(rhs) or xp.iscomplexobj(E_init):
         raise NotImplementedError(
             "Kerr nonlinear updates require real-valued fields (float64/float32); "
             "complex-dtype fields are not supported because applying |E|^2 E to a "
@@ -1013,11 +1112,19 @@ def _solve_cubic_kerr_edge(a, b, rhs, E_init, max_iter=6, tol=1e-13):
     # Real fields: f(E) = a * E + b * E^3 - rhs = 0, f'(E) = a + 3 * b * E^2
     e2_init = E_init * E_init
     denom0 = a + b * e2_init
-    E = np.where(denom0 > 1e-30, rhs / denom0, rhs / a)
+    E = xp.where(denom0 > 1e-30, rhs / denom0, rhs / a)
+    n_iter = 0
     for _ in range(max_iter):
+        n_iter += 1
         e2 = E * E
         deriv = a + 3.0 * b * e2
-        if np.any(deriv <= 0.0):
+        if owned is None and reduce_max is None:
+            if xp.any(deriv <= 0.0):
+                raise FloatingPointError(
+                    "Non-hyperbolic Kerr state encountered (a + 3 * b * E^2 <= 0); "
+                    "reduce field amplitude or check self-defocusing chi3 < 0 limit."
+                )
+        elif _count_bad(deriv <= 0.0, owned, reduce_max, xp) > 0:
             raise FloatingPointError(
                 "Non-hyperbolic Kerr state encountered (a + 3 * b * E^2 <= 0); "
                 "reduce field amplitude or check self-defocusing chi3 < 0 limit."
@@ -1025,59 +1132,677 @@ def _solve_cubic_kerr_edge(a, b, rhs, E_init, max_iter=6, tol=1e-13):
         f_val = (a + b * e2) * E - rhs
         dE = f_val / deriv
         E = E - dE
-        if np.max(np.abs(dE)) <= tol * (np.max(np.abs(E)) + 1e-30):
-            break
+        if owned is None and reduce_max is None:
+            if xp.max(xp.abs(dE)) <= tol * (xp.max(xp.abs(E)) + 1e-30):
+                break
+        else:
+            max_de = _max_abs_owned(dE, owned, reduce_max, xp)
+            max_e = _max_abs_owned(E, owned, reduce_max, xp)
+            if max_de <= tol * (max_e + 1e-30):
+                break
+    _last_solver_iters = n_iter
     return E
 
 
-def _solve_cubic_kerr_cell(a, b, rhs, E_init, inv, n_cells, max_iter=6, tol=1e-13):
+def _solve_local_poly(
+    c3, c2, a, rhs, E_init, max_iter=6, tol=1e-13, owned=None, reduce_max=None
+):
+    """
+    Solve ``c3 * E^3 + c2 * E^2 + a * E = rhs`` elementwise for real arrays.
+    """
+    global _last_solver_iters
+    xp = _xp(rhs, E_init, c3, c2, a)
+    if xp.iscomplexobj(rhs) or xp.iscomplexobj(E_init):
+        raise NotImplementedError(
+            "Kerr nonlinear updates require real-valued fields (float64/float32); "
+            "complex-dtype fields are not supported because applying |E|^2 E to a "
+            "complex phasor overpredicts SPM by 4/3 and omits 3*omega THG."
+        )
+
+    rhs_arr = xp.asarray(rhs)
+    out_dtype = rhs_arr.dtype if np.issubdtype(rhs_arr.dtype, np.floating) else float
+    shape = rhs_arr.shape
+    rhs_f = xp.asarray(rhs_arr, dtype=out_dtype)
+    c3_arr = xp.broadcast_to(xp.asarray(c3, dtype=out_dtype), shape)
+    c2_arr = xp.broadcast_to(xp.asarray(c2, dtype=out_dtype), shape)
+    a_arr = xp.broadcast_to(xp.asarray(a, dtype=out_dtype), shape)
+    e_init_arr = xp.broadcast_to(xp.asarray(E_init, dtype=out_dtype), shape)
+
+    out = xp.empty(shape, dtype=out_dtype)
+    _last_solver_iters = 0
+    if owned is None and reduce_max is None:
+        if rhs_f.size == 0:
+            return out
+
+        quad_mask = c3_arr == 0.0
+        if xp.any(quad_mask):
+            a_q = a_arr[quad_mask]
+            c2_q = c2_arr[quad_mask]
+            rhs_q = rhs_f[quad_mask]
+            disc = a_q * a_q + 4.0 * c2_q * rhs_q
+            bad_q = disc <= 0.0
+            if xp.any(bad_q):
+                n = int(xp.count_nonzero(bad_q))
+                raise FloatingPointError(
+                    f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n} edges "
+                    "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                )
+            out[quad_mask] = (2.0 * rhs_q) / (a_q + xp.sqrt(disc))
+
+        newton_mask = ~quad_mask
+        if xp.any(newton_mask):
+            a_n = a_arr[newton_mask]
+            c2_n = c2_arr[newton_mask]
+            c3_n = c3_arr[newton_mask]
+            rhs_n = rhs_f[newton_mask]
+            E = e_init_arr[newton_mask].copy()
+            n_iter = 0
+            for _ in range(max_iter):
+                n_iter += 1
+                deriv = a_n + (2.0 * c2_n + 3.0 * c3_n * E) * E
+                bad_n = deriv <= 0.0
+                if xp.any(bad_n):
+                    n = int(xp.count_nonzero(bad_n))
+                    raise FloatingPointError(
+                        f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n} edges "
+                        "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                    )
+                f_val = (a_n + (c2_n + c3_n * E) * E) * E - rhs_n
+                dE = f_val / deriv
+                E = E - dE
+                if xp.max(xp.abs(dE)) <= tol * (xp.max(xp.abs(E)) + 1e-30):
+                    break
+            _last_solver_iters = n_iter
+            out[newton_mask] = E
+
+        return out
+
+    owned_arr = (
+        xp.broadcast_to(xp.asarray(owned, dtype=bool), shape)
+        if owned is not None
+        else None
+    )
+    quad_mask = c3_arr == 0.0
+    a_q = a_arr[quad_mask]
+    c2_q = c2_arr[quad_mask]
+    rhs_q = rhs_f[quad_mask]
+    disc = a_q * a_q + 4.0 * c2_q * rhs_q
+    bad_q = disc <= 0.0
+    own_q = owned_arr[quad_mask] if owned_arr is not None else None
+    n_bad_q = _count_bad(bad_q, own_q, reduce_max, xp)
+    if n_bad_q > 0:
+        raise FloatingPointError(
+            f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n_bad_q} edges "
+            "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+        )
+    if a_q.size:
+        out[quad_mask] = (2.0 * rhs_q) / (a_q + xp.sqrt(disc))
+
+    newton_mask = ~quad_mask
+    has_newton_local = float(bool(xp.any(newton_mask))) if newton_mask.size else 0.0
+    has_newton = (
+        (reduce_max(has_newton_local) > 0.0)
+        if reduce_max is not None
+        else bool(has_newton_local)
+    )
+    if has_newton:
+        a_n = a_arr[newton_mask]
+        c2_n = c2_arr[newton_mask]
+        c3_n = c3_arr[newton_mask]
+        rhs_n = rhs_f[newton_mask]
+        E = e_init_arr[newton_mask].copy()
+        own_n = owned_arr[newton_mask] if owned_arr is not None else None
+        n_iter = 0
+        for _ in range(max_iter):
+            n_iter += 1
+            deriv = a_n + (2.0 * c2_n + 3.0 * c3_n * E) * E
+            bad_n = deriv <= 0.0
+            n_bad_n = _count_bad(bad_n, own_n, reduce_max, xp)
+            if n_bad_n > 0:
+                raise FloatingPointError(
+                    f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n_bad_n} edges "
+                    "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                )
+            f_val = (a_n + (c2_n + c3_n * E) * E) * E - rhs_n
+            dE = f_val / deriv
+            E = E - dE
+            max_de = _max_abs_owned(dE, own_n, reduce_max, xp)
+            max_e = _max_abs_owned(E, own_n, reduce_max, xp)
+            if max_de <= tol * (max_e + 1e-30):
+                break
+        _last_solver_iters = n_iter
+        if E.size:
+            out[newton_mask] = E
+
+    return out
+
+
+def _solve_cubic_kerr_cell(
+    a, b, rhs, E_init, inv, n_cells, max_iter=6, tol=1e-13, owned=None, reduce_max=None
+):
     """
     Solve ``(a_e + b_e * u_{cell(e)}) * E_e = rhs_e`` where ``u_c = sum_{e in c} |E_e|^2``.
     """
-    e2_init = np.abs(E_init) ** 2
-    u_cell = np.bincount(inv, weights=e2_init, minlength=n_cells)
+    global _last_solver_iters
+    xp = _xp(rhs, E_init, a, b)
+    inv_xp = inv if xp is np else xp.asarray(inv)
+    e2_init = xp.abs(E_init) ** 2
+    u_cell = xp.bincount(inv_xp, weights=e2_init, minlength=n_cells)
+    if owned is not None:
+        owned_arr = xp.asarray(owned, dtype=bool)
+        if owned_arr.shape == u_cell.shape:
+            own_cell = owned_arr
+            own_edge = owned_arr[inv_xp]
+        else:
+            own_edge = owned_arr
+            own_cell = (
+                xp.bincount(inv_xp, weights=owned_arr.astype(float), minlength=n_cells)
+                > 0.0
+            )
+    else:
+        own_cell = None
+        own_edge = None
+    n_iter = 0
     for _ in range(max_iter):
-        u_edge = u_cell[inv]
+        n_iter += 1
+        u_edge = u_cell[inv_xp]
         denom = a + b * u_edge
-        if np.any(denom <= 0.0):
+        if owned is None and reduce_max is None:
+            if xp.any(denom <= 0.0):
+                raise FloatingPointError(
+                    "Non-hyperbolic Kerr cell state encountered (a + b * |E|^2 <= 0)."
+                )
+        elif _count_bad(denom <= 0.0, own_edge, reduce_max, xp) > 0:
             raise FloatingPointError(
                 "Non-hyperbolic Kerr cell state encountered (a + b * |E|^2 <= 0)."
             )
         E = rhs / denom
-        e2 = np.abs(E) ** 2
-        f_cell = u_cell - np.bincount(inv, weights=e2, minlength=n_cells)
-        df_du = 1.0 + np.bincount(
-            inv, weights=2.0 * b * e2 / denom, minlength=n_cells
+        e2 = xp.abs(E) ** 2
+        f_cell = u_cell - xp.bincount(inv_xp, weights=e2, minlength=n_cells)
+        df_du = 1.0 + xp.bincount(
+            inv_xp, weights=2.0 * b * e2 / denom, minlength=n_cells
         )
-        if np.any(df_du <= 0.0):
+        if owned is None and reduce_max is None:
+            if xp.any(df_du <= 0.0):
+                raise FloatingPointError(
+                    "Non-hyperbolic Kerr Jacobian encountered in cell-coupled solve."
+                )
+        elif _count_bad(df_du <= 0.0, own_cell, reduce_max, xp) > 0:
             raise FloatingPointError(
                 "Non-hyperbolic Kerr Jacobian encountered in cell-coupled solve."
             )
         du = f_cell / df_du
-        u_cell = np.maximum(0.0, u_cell - du)
-        if np.max(np.abs(du)) <= tol * (np.max(u_cell) + 1e-30):
-            break
-    return rhs / (a + b * u_cell[inv])
+        u_cell = xp.maximum(0.0, u_cell - du)
+        if owned is None and reduce_max is None:
+            if xp.max(xp.abs(du)) <= tol * (xp.max(u_cell) + 1e-30):
+                break
+        else:
+            max_du = _max_abs_owned(du, own_cell, reduce_max, xp)
+            max_u = _max_abs_owned(u_cell, own_cell, reduce_max, xp)
+            if max_du <= tol * (max_u + 1e-30):
+                break
+    _last_solver_iters = n_iter
+    return rhs / (a + b * u_cell[inv_xp])
 
 
-def _solve_fixed_point_kerr(a, b, rhs, E_init, max_iter=6, tol=1e-13, inv=None, n_cells=0):
+def _solve_fixed_point_kerr(
+    a,
+    b,
+    rhs,
+    E_init,
+    max_iter=6,
+    tol=1e-13,
+    inv=None,
+    n_cells=0,
+    owned=None,
+    reduce_max=None,
+):
     """Picard fixed-point iteration ``E^(m+1) = rhs / (a + b * |E^(m)|^2)``."""
+    global _last_solver_iters
+    xp = _xp(rhs, E_init, a, b)
+    inv_xp = None if inv is None else (inv if xp is np else xp.asarray(inv))
     E = E_init.copy()
+    n_iter = 0
     for _ in range(max_iter):
-        e2 = np.abs(E) ** 2
-        if inv is not None:
-            e2 = np.bincount(inv, weights=e2, minlength=n_cells)[inv]
+        n_iter += 1
+        e2 = xp.abs(E) ** 2
+        if inv_xp is not None:
+            e2 = xp.bincount(inv_xp, weights=e2, minlength=n_cells)[inv_xp]
         denom = a + b * e2
-        if np.any(denom <= 0.0):
+        if owned is None and reduce_max is None:
+            if xp.any(denom <= 0.0):
+                raise FloatingPointError(
+                    "Non-hyperbolic Kerr state encountered in fixed-point iteration."
+                )
+        elif _count_bad(denom <= 0.0, owned, reduce_max, xp) > 0:
             raise FloatingPointError(
                 "Non-hyperbolic Kerr state encountered in fixed-point iteration."
             )
         E_next = rhs / denom
-        diff = np.max(np.abs(E_next - E))
-        E = E_next
-        if diff <= tol * (np.max(np.abs(E)) + 1e-30):
-            break
+        if owned is None and reduce_max is None:
+            diff = xp.max(xp.abs(E_next - E))
+            E = E_next
+            if diff <= tol * (xp.max(xp.abs(E)) + 1e-30):
+                break
+        else:
+            dE = E_next - E
+            E = E_next
+            max_de = _max_abs_owned(dE, owned, reduce_max, xp)
+            max_e = _max_abs_owned(E, owned, reduce_max, xp)
+            if max_de <= tol * (max_e + 1e-30):
+                break
+    _last_solver_iters = n_iter
     return E
+
+
+class _NonlinearMpiDescriptor:
+    """Return ``'iterative'`` on the class or when octant groups exist, else ``'replica'``."""
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return "iterative"
+        groups = getattr(instance.solver, "_nonlinear_groups", None) or ()
+        if any(g.get("stencil") == "octant" for g in groups):
+            return "iterative"
+        return "replica"
+
+
+class NonlinearModule(StepModule):
+    """
+    Step-registry module for ``chi^(2)``, Kerr (``chi^(3)``), and delayed Raman nonlinear media.
+
+    ``mpi`` is ``"iterative"`` because octant-coupled groups exchange ghost
+    ``E`` before each Jacobi sweep via ``solver._nonlinear_sweep_exchange`` and
+    reduce their stopping residual over owned rows via
+    ``solver._mpi_allreduce_max`` (while ``"edge"`` and ``"cell"`` groups are
+    edge-local and reduce their Newton / fixed-point stopping residual over
+    owned rows) so every rank performs the same number of iterations as the
+    serial run.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Owning FIT solver instance holding ``_nonlinear_groups``.
+    """
+
+    name = "nonlinear"
+    phase = Phase.E_CONSTITUTIVE
+    order = 40
+    field = "E"
+    owner_policy = "paint"
+    star_policy = "own"
+    backends = frozenset({"numpy", "cupy"})
+    mpi = _NonlinearMpiDescriptor()
+    halo = ("E",)
+    is_linear = False
+    runs_inline = False
+    needs_clock = False
+    supports: ClassVar[dict] = {
+        "tete": "scheme='tete' does not support nonlinear materials; use scheme='yee'.",
+        "fused": (
+            "Nonlinear media do not support the fused GPU step (fused=True) yet; "
+            "use fused=False."
+        ),
+        "complex_fields": (
+            "Nonlinear media require real-valued fields (float64/float32); "
+            "complex-dtype fields are not supported because applying |E|^2 E to a "
+            "complex phasor overpredicts SPM by 4/3 and omits 3*omega THG."
+        ),
+        "bloch": (
+            "Nonlinear media require real-valued fields (float64/float32); "
+            "complex-dtype fields are not supported because applying |E|^2 E to a "
+            "complex phasor overpredicts SPM by 4/3 and omits 3*omega THG."
+        ),
+        "legacy_tfsf": (
+            "Nonlinear media are not supported with the legacy beam TFSF/PML block; use CPML."
+        ),
+        "adjoint": "tangent-linear transpose not implemented (spec 5.3, M7)",
+    }
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, solver):
+        self.solver = solver
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` flat row indices across all nonlinear groups."""
+        groups = getattr(self.solver, "_nonlinear_groups", None) or ()
+        parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in groups
+            if len(g["idx_host"])
+        ]
+        if not parts:
+            return np.empty(0, dtype=np.int64)
+        return np.unique(np.concatenate(parts))
+
+    def restrict(self, lost_rows: np.ndarray) -> None:
+        """Relinquish ``lost_rows`` to a later owner by restricting nonlinear groups."""
+        lost = np.asarray(lost_rows, dtype=np.int64)
+        if lost.size == 0:
+            return
+        groups = getattr(self.solver, "_nonlinear_groups", None)
+        if not groups:
+            return
+        for group in groups:
+            keep = ~np.isin(group["idx_host"], lost)
+            if not keep.all():
+                _restrict_nonlinear_group(group, keep, solver=self.solver)
+        if not getattr(self.solver, "use_mpi", False):
+            self.solver._nonlinear_groups = [
+                g for g in groups if g["idx_host"].size > 0
+            ]
+        self.solver._rebuild_nonlinear_owned()
+
+    def capture(self, ctx: StepContext):
+        """Capture per-group level-``n`` electric field values ``E^n`` [V/m] before the base step."""
+        groups = getattr(self.solver, "_nonlinear_groups", None) or ()
+        return [
+            None if g["same_eps"] else self.solver.E.array[g["idx"]].copy()
+            for g in groups
+        ]
+
+    def apply(self, ctx: StepContext) -> None:
+        """Apply the nonlinear Kerr/Raman E update using captured ``ctx.old[self]``."""
+        self.solver._nl_step = ctx.n
+        self.solver._apply_nonlinear_groups(ctx.old[self])
+        self.solver._nl_step = ctx.n + 1
+
+    def fused_hooks(self, fused) -> tuple | None:
+        """Return ``None`` (nonlinear media do not support the fused GPU step)."""
+        return None
+
+    def state(self) -> dict:
+        """Return mapping ``key -> live_array`` across all nonlinear groups without copying."""
+        out = {}
+        groups = getattr(self.solver, "_nonlinear_groups", None) or ()
+        for i, g in enumerate(groups):
+            out[f"g{i}.p_nl"] = g["p_nl"]
+            for k, (_, _, _, p, p_old) in enumerate(g["lorentz"]):
+                out[f"g{i}.lorentz_{k}_p"] = p
+                out[f"g{i}.lorentz_{k}_p_old"] = p_old
+            for k, (_, _, p_deb) in enumerate(g["debye"]):
+                out[f"g{i}.debye_{k}_p"] = p_deb
+            if g["raman"] is not None:
+                out[f"g{i}.raman_s"] = g["raman"][3]
+                out[f"g{i}.raman_s_old"] = g["raman"][4]
+        return out
+
+    def set_state(self, state: dict) -> None:
+        """Copy values from ``state`` into the live auxiliary arrays of each nonlinear group."""
+        xp = getattr(getattr(self.solver, "E", None), "xp", np)
+        if xp is not np:
+            state = {k: xp.asarray(v) for k, v in state.items()}
+        super().set_state(state)
+        for g in getattr(self.solver, "_nonlinear_groups", None) or ():
+            init_loc = bool(xp.any(g["p_nl"] != 0.0)) if g["p_nl"].size else False
+            if getattr(self.solver, "use_mpi", False):
+                init_loc = bool(self.solver._mpi_allreduce_max(float(init_loc)) > 0.0)
+            g["initialized"] = init_loc
+
+    def reset(self) -> None:
+        """Zero all auxiliary nonlinear polarizations, Raman states, and linear poles in place."""
+        self.solver._last_nonlinear_sweeps = 0
+        self.solver._nl_step = 0
+        self.solver._warned_many_sweeps = False
+        for g in getattr(self.solver, "_nonlinear_groups", None) or ():
+            g["p_nl"].fill(0.0)
+            g["initialized"] = False
+            if g["raman"] is not None:
+                g["raman"][3].fill(0.0)
+                g["raman"][4].fill(0.0)
+            for _, _, _, p, p_old in g["lorentz"]:
+                p.fill(0.0)
+                p_old.fill(0.0)
+            for _, _, p_deb in g["debye"]:
+                p_deb.fill(0.0)
+
+    def memory_bytes(self) -> dict:
+        """
+        Return live memory usage [B] of the nonlinear module.
+
+        Returns
+        -------
+        dict
+            Dictionary with keys:
+
+            * ``"host"``: summed ``nbytes`` of live host `state()` arrays [B],
+            * ``"device"``: summed ``nbytes`` of live device `state()` arrays [B],
+            * ``"transient"``: per-step field capture buffer size [B],
+            * ``"static"``: exact summed ``nbytes`` of every distinct (by ``id``)
+              non-`state()` array reachable in ``solver._nonlinear_groups`` [B],
+            * ``"scratch"``: calibrated peak per-step temporary allocation [B]
+              from `estimate_bytes` for the live group configuration.
+        """
+        base = super().memory_bytes()
+        state_ids = {id(a) for a in self.state().values()}
+        seen_static = {}
+
+        def _walk(val):
+            if hasattr(val, "nbytes") and hasattr(val, "dtype"):
+                obj_id = id(val)
+                if obj_id not in state_ids:
+                    seen_static[obj_id] = int(val.nbytes)
+            elif isinstance(val, (list, tuple)):
+                for item in val:
+                    _walk(item)
+
+        groups = getattr(self.solver, "_nonlinear_groups", None) or ()
+        scratch_total = 0
+        dtype = getattr(self.solver, "dtype", np.float64)
+        for g in groups:
+            for v in g.values():
+                _walk(v)
+            mat = g["material"]
+            eb = self.estimate_bytes(
+                int(g["idx_host"].size),
+                dtype=dtype,
+                n_lorentz=len(g["lorentz"]),
+                n_debye=len(g["debye"]),
+                raman=g["raman"] is not None,
+                coupling=mat.coupling,
+                n_cells=int(g["n_cells"]),
+                same_eps=bool(g["same_eps"]),
+                chi2=(g.get("chi2_aaa") is not None or g.get("stencil") == "octant"),
+                chi3=mat.chi3_eff != 0.0,
+            )
+            scratch_total += int(eb["scratch"])
+
+        base["static"] = int(sum(seen_static.values()))
+        base["scratch"] = int(scratch_total)
+        return base
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` nonlinear electric edges.
+
+        Formula
+        -------
+        * State arrays (``"host"``): ``(1 + 2 * (n_lorentz + n_drude) + n_debye)
+          * n_rows * itemsize + 2 * n_raman * 8`` [B], where
+          ``n_raman = n_cells`` (when ``coupling="cell"``) or ``n_rows`` (when
+          ``coupling="edge"`` or ``"octant"``) if ``raman=True`` else ``0``.
+        * Static group arrays (``"static"``): for ``coupling`` in ``{"edge",
+          "cell"}``, ``(16 + (5 + int(chi2)) * itemsize) * n_rows + 8 * n_cells
+          + 24 * (n_lorentz + n_drude) + 16 * n_debye`` [B]; for
+          ``coupling="octant"``, ``(152 + 21 * itemsize) * n_rows + 8 * n_cells
+          + 216 + 24 * (n_lorentz + n_drude) + 16 * n_debye`` [B] (adding
+          ``comp`` ``int64[n_rows]``, ``nb_b`` and ``nb_c`` ``int64[n_rows, 8]``,
+          ``w2`` and ``w3`` ``dtype[n_rows, 8]``, and ``chi2_grid``
+          ``float64[3, 3, 3]``).
+        * Per-step capture (``"transient"``): ``0`` if ``same_eps=True`` else
+          ``n_rows * itemsize`` [B].
+        * Per-step temporary peak (``"scratch"``): calibrated slope from
+          ``studies/chi2-backends/calibrate_nonlinear.py`` scaled by
+          ``n_rows * (itemsize / 8)`` [B] for ``"edge"``/``"cell"``, or
+          ``(10 * n_rows + 48 * min(n_rows, 200_000)) * itemsize`` [B] for the
+          chunked octant gather (assuming ``chunk_rows = 200_000``).
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned electric edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            ``n_lorentz`` (int, default 0), ``n_drude`` (int, default 0),
+            ``n_debye`` (int, default 0), ``raman`` (bool, default False),
+            ``coupling`` (str, default ``"cell"``), ``n_cells`` (int, optional),
+            ``same_eps`` (bool, default False), ``chi2`` (bool, default False),
+            ``chi3`` (bool, default True).
+
+        Returns
+        -------
+        dict
+            ``{"host": int, "device": int, "transient": int, "static": int, "scratch": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        n_lor = int(params.get("n_lorentz", 0)) + int(params.get("n_drude", 0))
+        n_deb = int(params.get("n_debye", 0))
+        raman = bool(params.get("raman", False))
+        coupling = str(params.get("coupling", "cell"))
+        chi2 = bool(params.get("chi2", False))
+        chi3 = bool(params.get("chi3", True))
+        if "n_cells" in params and params["n_cells"] is not None:
+            n_cells = int(params["n_cells"])
+        else:
+            n_cells = max(1, round(n / 3.0)) if n > 0 else 0
+        raman_elems = (n_cells if coupling == "cell" else n) if raman else 0
+        state_b = (1 + 2 * n_lor + n_deb) * n * itemsize + 2 * raman_elems * 8
+        same_eps = bool(params.get("same_eps", False))
+
+        if n <= 0:
+            static_b = 0
+            scratch_b = 0
+        elif coupling == "octant":
+            static_per_row = (
+                _NL_STATIC_OCTANT_INT64_BYTES_PER_ROW
+                + (_NL_STATIC_BASE_FLOATS + _NL_STATIC_OCTANT_FLOATS) * itemsize
+            )
+            static_b = (
+                static_per_row * n
+                + _NL_STATIC_INT64_BYTES_PER_CELL * n_cells
+                + 216
+                + 24 * n_lor
+                + 16 * n_deb
+            )
+            if same_eps:
+                scratch_b = 0
+            else:
+                m_chunk = min(n, 200_000)
+                scratch_b = (10 * n + 48 * m_chunk) * itemsize
+        else:
+            static_per_row = (
+                _NL_STATIC_INT64_BYTES_PER_ROW
+                + (_NL_STATIC_BASE_FLOATS + (_NL_STATIC_CHI2_FLOATS if chi2 else 0))
+                * itemsize
+            )
+            static_b = (
+                static_per_row * n
+                + _NL_STATIC_INT64_BYTES_PER_CELL * n_cells
+                + 24 * n_lor
+                + 16 * n_deb
+            )
+            if same_eps:
+                scratch_b = 0
+            else:
+                kind_key = _nl_calibration_key(
+                    chi2=chi2, chi3=chi3, raman=raman, coupling=coupling
+                )
+                scratch_b = round(
+                    _NL_SCRATCH_BYTES_PER_ROW[kind_key] * (itemsize / 8.0) * n
+                )
+
+        return {
+            "host": state_b,
+            "device": 0,
+            "transient": 0 if same_eps else n * itemsize,
+            "static": int(static_b),
+            "scratch": int(scratch_b),
+        }
+
+    @classmethod
+    def estimate_seconds(cls, n_rows: int, **params) -> float:
+        """
+        Estimate single-core CPU runtime [s/step] for ``n_rows`` nonlinear electric edges.
+
+        Calibrated by ``studies/chi2-backends/calibrate_nonlinear.py`` across
+        ``21x19x23``, ``33x31x35``, and ``51x49x53`` grids with ``OMP_NUM_THREADS=1``.
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of owned electric edges.
+        **params
+            ``chi2`` (bool, default False), ``chi3`` (bool, default True),
+            ``raman`` (bool, default False), ``coupling`` (str, default ``"cell"``),
+            ``same_eps`` (bool, default False).
+
+        Returns
+        -------
+        float
+            Estimated wall-clock time per step [s].
+        """
+        n = int(n_rows)
+        if n <= 0 or bool(params.get("same_eps", False)):
+            return 0.0
+        chi2 = bool(params.get("chi2", False))
+        chi3 = bool(params.get("chi3", True))
+        raman = bool(params.get("raman", False))
+        coupling = str(params.get("coupling", "cell"))
+        kind_key = _nl_calibration_key(
+            chi2=chi2, chi3=chi3, raman=raman, coupling=coupling
+        )
+        base_sec = float(_NL_STEP_SECONDS_PER_ROW[kind_key] * n)
+        if coupling == "octant":
+            return float(_OCTANT_TIME_FACTOR * base_sec)
+        return base_sec
+
+    def transpose(self, stepper) -> object | None:
+        """Return ``None`` (tangent-linear transpose arrives in milestone M7)."""
+        return None
+
+
+# Calibrated by `studies/chi2-backends/calibrate_nonlinear.py` on Linux x86_64 CPU
+# (OMP_NUM_THREADS=1, float64) across 21x19x23, 33x31x35, and 51x49x53 grids
+# (15,718, 64,444, and 241,924 nonlinear E rows) and 5 configurations:
+# `chi2_edge`, `chi2_only`, `kerr_edge`, `kerr_edge_raman`, `kerr_cell_raman_debye`.
+_NL_STATIC_INT64_BYTES_PER_ROW = 16  # idx_host + inv (int64)
+_NL_STATIC_OCTANT_INT64_BYTES_PER_ROW = (
+    152  # idx_host + inv + comp (24 B) + nb_b + nb_c (128 B)
+)
+_NL_STATIC_INT64_BYTES_PER_CELL = 8  # cells (int64)
+_NL_STATIC_BASE_FLOATS = 5  # weight, eps_s, eps_e, a1, den
+_NL_STATIC_CHI2_FLOATS = 1  # chi2_aaa
+_NL_STATIC_OCTANT_FLOATS = 16  # w2 (8) + w3 (8)
+# UNCALIBRATED (spec 3.5): ~3 Jacobi sweeps x 16 octant gathers vs edge update
+_OCTANT_TIME_FACTOR = 48.0
+
+_NL_SCRATCH_BYTES_PER_ROW = {
+    "chi2_edge": 138.5937,
+    "chi2_only": 97.5931,
+    "kerr_edge": 96.0000,
+    "kerr_edge_raman": 111.5938,
+    "kerr_cell_raman_debye": 112.5824,
+}
+
+_NL_STEP_SECONDS_PER_ROW = {  # Batch run cm3-val-cpu (n2-standard-8, 1 thread), post-merge code
+    "chi2_edge": 112.053e-9,
+    "chi2_only": 57.971e-9,
+    "kerr_edge": 60.213e-9,
+    "kerr_edge_raman": 82.433e-9,
+    "kerr_cell_raman_debye": 129.067e-9,
+}
+
+
+def _nl_calibration_key(*, chi2: bool, chi3: bool, raman: bool, coupling: str) -> str:
+    """Select the calibrated configuration key for `NonlinearModule` models."""
+    if chi2:
+        return "chi2_only" if not chi3 else "chi2_edge"
+    if coupling == "cell":
+        return "kerr_cell_raman_debye" if raman else "kerr_edge"
+    return "kerr_edge_raman" if raman else "kerr_edge"
 
 
 class NonlinearMixin:
@@ -1123,6 +1848,20 @@ class NonlinearMixin:
                 f"material must be a NonlinearMaterial (e.g. KerrMaterial), "
                 f"got {type(material).__name__}."
             )
+        if material.coupling == "octant":
+            from .chi2_octant import box_cell_fill, cell_poling
+
+            if not (center is None and size is None):
+                if center is None:
+                    center = (0.0, 0.0, 0.0)
+                if size is None:
+                    size = (0.0, 0.0, 0.0)
+            cells, fill = box_cell_fill(self, center, size)
+            sign = cell_poling(
+                self, cells, getattr(material, "poling", None), center, size
+            )
+            self._add_nonlinear_octant(material, cells, fill, sign, eps_bg=None)
+            return
         if center is None and size is None:
             idx_e = np.arange(3 * self.N, dtype=int)
             w_e = np.ones(3 * self.N, dtype=float)
@@ -1134,10 +1873,76 @@ class NonlinearMixin:
             idx_e, w_e = self._box_edges(center, size, dual=False)
         self._add_nonlinear_edges(material, idx_e, w_e)
 
+    def _stl_octant_cells(self, key):
+        """Return sorted 1-D flat primary-cell indices inside STL solid ``key``."""
+        cx, cy, cz = self.Nx - 1, self.Ny - 1, self.Nz - 1
+        if cx <= 0 or cy <= 0 or cz <= 0:
+            return np.empty(0, dtype=np.int64)
+        cell_data = getattr(getattr(self.grid, "grid", None), "cell_data", None)
+        if cell_data is not None and key in cell_data:
+            arr = np.asarray(cell_data[key], dtype=bool)
+            if arr.size == self.Nx * self.Ny * self.Nz:
+                cell_mask = arr.reshape((self.Nx, self.Ny, self.Nz), order="F")[
+                    :cx, :cy, :cz
+                ]
+            else:
+                cell_mask = arr.reshape((cx, cy, cz), order="F")
+        else:
+            import pyvista as pv
+
+            surf = self.grid.read_stl(key)
+            x = np.asarray(self.x, dtype=float)
+            y = np.asarray(self.y, dtype=float)
+            z = np.asarray(self.z, dtype=float)
+            mx = 0.5 * (x[:-1] + x[1:])
+            my = 0.5 * (y[:-1] + y[1:])
+            mz = 0.5 * (z[:-1] + z[1:])
+            ref = pv.RectilinearGrid(mx, my, mz)
+            try:
+                classified = ref.select_interior_points(surf, method="signed_distance")
+            except RuntimeError:
+                classified = ref.select_interior_points(
+                    surf, method="signed_distance", check_surface=False
+                )
+            cell_mask = np.asarray(
+                classified.point_data["selected_points"], dtype=bool
+            ).reshape((cx, cy, cz), order="F")
+        ii, jj, kk = np.nonzero(cell_mask)
+        cells = (
+            ii.astype(np.int64)
+            + np.int64(self.Nx) * jj.astype(np.int64)
+            + np.int64(self.Nx * self.Ny) * kk.astype(np.int64)
+        )
+        return np.sort(cells)
+
     def _apply_stl_nonlinear(self):
-        """Attach nonlinear updates to STL solids whose material is a `NonlinearMaterial`."""
+        """
+        Attach nonlinear updates to STL solids whose material is a `NonlinearMaterial`.
+
+        For ``coupling="octant"``, a per-cell 0/1 inside mask of the STL solid is
+        used (from ``grid.grid.cell_data[key]`` when present, otherwise evaluated
+        at primary cell centres with PyVista's ``select_interior_points`` inside
+        test, which is first-order accurate at the STL surface), with background
+        permittivity ``eps_bg = 1.0`` and cell poling from `cell_poling`.
+        """
         for key, material in self.grid.stl_materials.items():
             if not isinstance(material, NonlinearMaterial):
+                continue
+            if material.coupling == "octant":
+                from .chi2_octant import cell_poling
+
+                cells = self._stl_octant_cells(key)
+                fill = np.ones(cells.size, dtype=np.float64)
+                sign = cell_poling(
+                    self,
+                    cells,
+                    getattr(material, "poling", None),
+                    center=None,
+                    size=None,
+                )
+                self._add_nonlinear_octant(
+                    material, cells, fill, sign, eps_bg=1.0
+                )
                 continue
             fraction = self.grid.primal_masks[key].toarray().astype(float)
             idx = np.flatnonzero(fraction)
@@ -1158,18 +1963,32 @@ class NonlinearMixin:
                 "Nonlinear media do not support the fused GPU step (fused=True) yet; "
                 "use fused=False."
             )
-        if getattr(self, "use_gpu", False):
-            raise NotImplementedError(
-                "Nonlinear media do not support GPU execution (use_gpu=True) yet; "
-                "use use_gpu=False."
-            )
-        if np.issubdtype(getattr(self, "dtype", float), np.complexfloating) or np.iscomplexobj(
-            self.E.array
+        bc_all = tuple(getattr(self, "bc_low", ())) + tuple(
+            getattr(self, "bc_high", ())
+        )
+        k_bloch = getattr(self, "k_bloch", None)
+        has_bloch = any(str(b).lower() == "bloch" for b in bc_all) or (
+            k_bloch is not None and np.any(np.asarray(k_bloch) != 0.0)
+        )
+        if (
+            has_bloch
+            or np.issubdtype(getattr(self, "dtype", float), np.complexfloating)
+            or np.iscomplexobj(self.E.array)
         ):
             raise NotImplementedError(
                 "Nonlinear media require real-valued fields (float64/float32); "
                 "complex-dtype fields are not supported because applying |E|^2 E to a "
                 "complex phasor overpredicts SPM by 4/3 and omits 3*omega THG."
+            )
+        if getattr(self, "source_type", "direct") == "tfsf" and (
+            not (
+                getattr(self, "activate_cpml", False)
+                or getattr(self, "_global_cpml", False)
+            )
+            or not getattr(self, "injection_done", True)
+        ):
+            raise NotImplementedError(
+                "Nonlinear media are not supported with the legacy beam TFSF/PML block; use CPML."
             )
         courant = (
             c_light
@@ -1184,49 +2003,447 @@ class NonlinearMixin:
                 "smaller `dt` or `cfln` to SolverFIT3D (see KerrMaterial.is_stable)."
             )
 
+    def _nl_owned_row_mask(self, idx):
+        """
+        Boolean mask of the flat E rows ``idx`` that this rank owns (all True serially).
+
+        Under MPI a row is owned when its node plane lies in this rank's owned z
+        range (`_mpi_rank_z_slices`); ghost-plane rows are owned by a neighbour, so
+        counts reduced over ranks must use owned rows only.
+        """
+        idx = np.asarray(idx, dtype=np.int64)
+        if not getattr(self, "use_mpi", False):
+            return np.ones(idx.size, dtype=bool)
+        _, z_local = self._mpi_rank_z_slices(self.rank)
+        own_z = np.zeros(self.Nz, dtype=bool)
+        own_z[z_local] = True
+        return own_z[(idx % self.N) // (self.Nx * self.Ny)]
+
+    def _rebuild_nonlinear_owned(self):
+        """Rebuild per-group ``(owned_rows, owned_cells)`` masks on the solver."""
+        groups = getattr(self, "_nonlinear_groups", None) or ()
+        if not groups or not getattr(self, "use_mpi", False):
+            self._nonlinear_owned = None
+            return
+        xp = getattr(getattr(self, "E", None), "xp", np)
+        _, z_local = self._mpi_rank_z_slices(self.rank)
+        own_z = np.zeros(self.Nz, dtype=bool)
+        own_z[z_local] = True
+        nxy = self.Nx * self.Ny
+        owned = []
+        for g in groups:
+            idx_h = np.asarray(g["idx_host"], dtype=np.int64)
+            cells_h = np.asarray(g["cells"], dtype=np.int64)
+            own_r = own_z[(idx_h % self.N) // nxy]
+            own_c = own_z[cells_h // nxy]
+            if xp is not np:
+                own_r = xp.asarray(own_r)
+                own_c = xp.asarray(own_c)
+            owned.append((own_r, own_c))
+        self._nonlinear_owned = owned
+
     def _install_nonlinear_stepper(self):
         """Wrap ``self.one_step`` once with ``_one_step_nonlinear``."""
         if getattr(self, "_nonlinear_installed", False):
+            if (
+                self.step_registry.composer != "legacy"
+                and getattr(self, "_nonlinear_module", None) is not None
+            ):
+                self.step_registry.register(self._nonlinear_module)
             return
-        self._nonlinear_installed = True
         if not hasattr(self, "_nonlinear_groups"):
             self._nonlinear_groups = []
-        if (
-            getattr(self, "activate_abc", False)
-            and self.one_step == self._one_step_with_abc
-        ):
-            self._one_step_nonnl = self._one_step_backend
-            self._one_step_backend = self._one_step_nonlinear
+        if self.step_registry.composer == "legacy":
+            if (
+                getattr(self, "activate_abc", False)
+                and self.one_step == self._one_step_with_abc
+            ):
+                self._one_step_nonnl = self._one_step_backend
+                self._one_step_backend = self._one_step_nonlinear
+            else:
+                self._one_step_nonnl = self.one_step
+                self.one_step = self._one_step_nonlinear
         else:
-            self._one_step_nonnl = self.one_step
-            self.one_step = self._one_step_nonlinear
+            self._nonlinear_module = self.step_registry.register(NonlinearModule(self))
+        self._nonlinear_installed = True
 
-    def _add_nonlinear_edges(self, material, idx, weight, eps_bg=None):
-        """Register flat E indices ``idx`` with fill fractions ``weight`` for a nonlinear material."""
-        self._check_nonlinear_supported_and_stable(material)
+    def _cpml_inside_mask(self, idx):
+        """
+        Return boolean mask of ``idx`` whose E sample lies strictly inside a CPML layer.
 
-        ieps = np.asarray(self.ieps.array)
-        L = np.asarray(self.L.array)
-        keep = (weight > 0.0) & (ieps[idx] != 0.0) & (L[idx] > 0.0)
-        idx, weight = idx[keep], weight[keep]
-        if idx.size == 0:
-            return
+        An electric edge along axis ``a`` has its sample at the cell midpoint
+        ``0.5 * (x_a[i_a] + x_a[i_a + 1])`` along ``a`` and at the primal node
+        coordinates along the two transverse axes. It is strictly inside a CPML
+        face when its coordinate along the face normal lies beyond the inner
+        CPML boundary node ``n_pml`` from that domain boundary (outside by more
+        than ``1e-6`` of the boundary cell width). Samples on the CPML interface
+        plane itself are not inside. Under MPI, global ``grid.Z`` coordinates
+        and pre-decomposition z boundary conditions are used for the z faces.
+        """
+        inside = np.zeros(idx.size, dtype=bool)
+        if not (
+            getattr(self, "activate_cpml", False)
+            or getattr(self, "_global_cpml", False)
+            or any(
+                str(x).lower() == "cpml"
+                for x in (*getattr(self, "bc_low", ()), *getattr(self, "bc_high", ()))
+            )
+        ):
+            return inside
+        n_pml = int(getattr(self, "n_pml", 0))
+        if n_pml <= 0:
+            return inside
 
-        self._install_nonlinear_stepper()
+        n = self.N
+        comp = idx // n
+        flat = idx % n
+        ijk = (
+            flat % self.Nx,
+            (flat // self.Nx) % self.Ny,
+            flat // (self.Nx * self.Ny),
+        )
+        local_axes = (
+            np.asarray(self.x, dtype=float),
+            np.asarray(self.y, dtype=float),
+            np.asarray(self.z, dtype=float),
+        )
+        log_solver = getattr(getattr(self, "logger", None), "solver", {}) or {}
+        log_lo = log_solver.get("bc_low")
+        log_hi = log_solver.get("bc_high")
 
-        for group in self._nonlinear_groups:
-            old = ~np.isin(group["idx_host"], idx)
-            if not old.all():
-                _restrict_nonlinear_group(group, old)
-        for group in getattr(self, "_dispersive_groups", ()):
-            old = ~np.isin(group["idx_host"], idx)
-            if not old.all():
-                _restrict_group(group, old, self.E.xp)
+        for d in range(3):
+            bc_lo = str(self.bc_low[d]).lower()
+            bc_hi = str(self.bc_high[d]).lower()
+            if d == 2 and bc_lo == "mpi" and log_lo is not None:
+                bc_lo = str(log_lo[2]).lower()
+            if d == 2 and bc_hi == "mpi" and log_hi is not None:
+                bc_hi = str(log_hi[2]).lower()
+            if bc_lo != "cpml" and bc_hi != "cpml":
+                continue
 
+            nodes_loc = local_axes[d]
+            mid_loc = 0.5 * (nodes_loc[:-1] + nodes_loc[1:])
+            ind_d = ijk[d]
+            coord = np.where(
+                comp == d,
+                mid_loc[np.minimum(ind_d, len(mid_loc) - 1)],
+                nodes_loc[ind_d],
+            )
+
+            if d == 2 and getattr(self.grid, "Z", None) is not None:
+                nodes_glob = np.asarray(self.grid.Z, dtype=float)
+            else:
+                nodes_glob = nodes_loc
+
+            tol = 1e-6 * (nodes_glob[1] - nodes_glob[0])
+            if bc_lo == "cpml":
+                inside |= coord < nodes_glob[n_pml] - tol
+            if bc_hi == "cpml":
+                inside |= coord > nodes_glob[-1 - n_pml] + tol
+
+        return inside
+
+    def _cpml_taper_points(self, coords, n_cells, only_reached=False):
+        """
+        Evaluate the raised-cosine CPML taper factor ``t`` in ``[0, 1]`` at sample coordinates.
+
+        For each axis ``d`` with an active CPML face (low and/or high; under MPI
+        using the pre-decomposition ``z`` boundary conditions and global
+        ``grid.Z`` node coordinates), the signed distance [m] into the physical
+        domain from the CPML entrance node is ``dist = c_d - nodes[n_pml]`` (low
+        face) or ``dist = nodes[-1 - n_pml] - c_d`` (high face), with entrance
+        cell width ``h = nodes[n_pml + 1] - nodes[n_pml]`` (low) or
+        ``nodes[-1 - n_pml] - nodes[-2 - n_pml]`` (high) [m], ramp length
+        ``l = n_cells * h`` [m], and tolerance ``tol = 1e-6 * h`` [m]. Per CPML
+        face, ``t_f = 1`` for ``dist >= -tol`` and ``0`` otherwise when
+        ``n_cells == 0``; for ``n_cells > 0``, ``t_f = 1`` for
+        ``dist >= l - tol``, ``0`` for ``dist <= tol``, and
+        ``0.5 * (1 - cos(pi * dist / l))`` in between. The returned factor is
+        the product of ``t_f`` over all active CPML faces, or, with
+        ``only_reached=True`` and ``n_cells > 0``, over the faces whose layer
+        some sample enters (``dist < -tol``; under MPI the reach flags are
+        OR-reduced over ranks, so every rank must then call this
+        collectively); ``1`` when no CPML is active.
+
+        Parameters
+        ----------
+        coords : tuple of 3 array_like
+            Sample coordinates ``(cx, cy, cz)`` [m] as 1-D arrays of equal length.
+        n_cells : int
+            Taper length in cells [cells], ``>= 0``.
+        only_reached : bool, optional
+            Taper only the faces whose CPML layer the samples enter (default
+            ``False``: every active face).
+
+        Returns
+        -------
+        t : ndarray of float64
+            Dimensionless taper factor in ``[0, 1]`` [-], shape ``(len(cx),)``.
+        """
+        c_axes = tuple(np.asarray(c, dtype=np.float64).ravel() for c in coords)
+        if len(c_axes) != 3 or not (
+            c_axes[0].shape == c_axes[1].shape == c_axes[2].shape
+        ):
+            raise ValueError(
+                "coords must be a 3-tuple of 1-D arrays (cx, cy, cz) of equal length."
+            )
+        t = np.ones(c_axes[0].shape, dtype=np.float64)
+        n_cells = int(n_cells)
+        if not (
+            getattr(self, "activate_cpml", False)
+            or getattr(self, "_global_cpml", False)
+            or any(
+                str(x).lower() == "cpml"
+                for x in (*getattr(self, "bc_low", ()), *getattr(self, "bc_high", ()))
+            )
+        ):
+            return t
+        n_pml = int(getattr(self, "n_pml", 0))
+        use_mpi = bool(
+            getattr(self, "use_mpi", False) and getattr(self.grid, "use_mpi", False)
+        )
+        # Under MPI every rank must reach the reach-flag Allreduce below, even
+        # with zero local samples.
+        if n_pml <= 0 or (t.size == 0 and not (use_mpi and only_reached)):
+            return t
+
+        local_axes = (
+            np.asarray(self.x, dtype=np.float64),
+            np.asarray(self.y, dtype=np.float64),
+            np.asarray(self.z, dtype=np.float64),
+        )
+        log_solver = getattr(getattr(self, "logger", None), "solver", {}) or {}
+        log_lo = log_solver.get("bc_low")
+        log_hi = log_solver.get("bc_high")
+
+        faces = []  # (signed distance into the physical domain [m], entrance cell width [m])
+        for d in range(3):
+            bc_lo = str(self.bc_low[d]).lower()
+            bc_hi = str(self.bc_high[d]).lower()
+            if d == 2 and bc_lo == "mpi" and log_lo is not None:
+                bc_lo = str(log_lo[2]).lower()
+            if d == 2 and bc_hi == "mpi" and log_hi is not None:
+                bc_hi = str(log_hi[2]).lower()
+            if bc_lo != "cpml" and bc_hi != "cpml":
+                continue
+
+            if d == 2 and getattr(self.grid, "Z", None) is not None:
+                nodes = np.asarray(self.grid.Z, dtype=np.float64)
+            else:
+                nodes = local_axes[d]
+
+            c_d = c_axes[d]
+            if bc_lo == "cpml":
+                faces.append(
+                    (c_d - nodes[n_pml], float(nodes[n_pml + 1] - nodes[n_pml]))
+                )
+            if bc_hi == "cpml":
+                faces.append(
+                    (
+                        nodes[-1 - n_pml] - c_d,
+                        float(nodes[-1 - n_pml] - nodes[-2 - n_pml]),
+                    )
+                )
+
+        # A face is tapered only if the material enters its CPML layer (some
+        # sample strictly inside): a structure that ends at or before the
+        # entrance keeps its own facet and full nonlinearity (X5 scope).
+        reach = [
+            int(not only_reached or n_cells == 0 or bool(np.any(dist < -1e-6 * h)))
+            for dist, h in faces
+        ]
+        if use_mpi and only_reached and n_cells > 0 and faces:
+            reach = [int(r) for r in self.comm.allreduce(np.asarray(reach))]
+
+        for (dist, h), r in zip(faces, reach):
+            if not r:
+                continue
+            tol = 1e-6 * h
+            if n_cells == 0:
+                t_f = np.where(dist >= -tol, 1.0, 0.0)
+            else:
+                ell = n_cells * h
+                t_f = np.where(
+                    dist >= ell - tol,
+                    1.0,
+                    np.where(
+                        dist <= tol,
+                        0.0,
+                        0.5 * (1.0 - np.cos(np.pi * dist / ell)),
+                    ),
+                )
+            t = t * t_f
+
+        return t
+
+    def _cpml_taper_rows(self, idx, n_cells, only_reached=False):
+        """
+        Evaluate the raised-cosine CPML taper factor ``t`` in ``[0, 1]`` on flat electric rows.
+
+        Each electric edge along axis ``a`` is sampled at the primary cell
+        midpoint ``0.5 * (x_a[i_a] + x_a[i_a + 1])`` [m] along ``a`` and at the
+        primal node coordinates [m] along the two transverse axes (matching
+        `_cpml_inside_mask`).
+
+        Parameters
+        ----------
+        idx : array_like of int
+            Flat electric-field indices ``comp * N + i + Nx * j + Nx * Ny * k``.
+        n_cells : int
+            Taper length in cells [cells], ``>= 0``.
+
+        Returns
+        -------
+        t : ndarray of float64
+            Dimensionless taper factor in ``[0, 1]`` [-], shape ``(len(idx),)``.
+        """
+        idx_arr = np.asarray(idx, dtype=np.int64).ravel()
+        if idx_arr.size == 0:
+            empty = np.empty(0, dtype=np.float64)
+            return self._cpml_taper_points((empty, empty, empty), n_cells, only_reached)
+        n = self.N
+        comp = idx_arr // n
+        flat = idx_arr % n
+        ijk = (
+            flat % self.Nx,
+            (flat // self.Nx) % self.Ny,
+            flat // (self.Nx * self.Ny),
+        )
+        local_axes = (
+            np.asarray(self.x, dtype=np.float64),
+            np.asarray(self.y, dtype=np.float64),
+            np.asarray(self.z, dtype=np.float64),
+        )
+        coords = []
+        for d in range(3):
+            nodes_loc = local_axes[d]
+            mid_loc = 0.5 * (nodes_loc[:-1] + nodes_loc[1:])
+            ind_d = ijk[d]
+            coords.append(
+                np.where(
+                    comp == d,
+                    mid_loc[np.minimum(ind_d, len(mid_loc) - 1)],
+                    nodes_loc[ind_d],
+                )
+            )
+        return self._cpml_taper_points(tuple(coords), n_cells, only_reached)
+
+    def _cpml_taper_cells(self, cells, n_cells, only_reached=False):
+        """
+        Evaluate the raised-cosine CPML taper factor ``t`` in ``[0, 1]`` at primary cell centres.
+
+        Parameters
+        ----------
+        cells : array_like of int
+            Flat primary-cell indices ``ci + Nx * cj + Nx * Ny * ck`` (1-D) or
+            cell index triples ``(ci, cj, ck)`` of shape ``(m, 3)``.
+        n_cells : int
+            Taper length in cells [cells], ``>= 0``.
+
+        Returns
+        -------
+        t : ndarray of float64
+            Dimensionless taper factor in ``[0, 1]`` [-], shape ``(len(cells),)``.
+        """
+        cells_arr = np.asarray(cells, dtype=np.int64)
+        if cells_arr.size == 0:
+            empty = np.empty(0, dtype=np.float64)
+            return self._cpml_taper_points((empty, empty, empty), n_cells, only_reached)
+        if cells_arr.ndim == 2 and cells_arr.shape[1] == 3:
+            ijk = (cells_arr[:, 0], cells_arr[:, 1], cells_arr[:, 2])
+        else:
+            flat = cells_arr.ravel()
+            ijk = (
+                flat % self.Nx,
+                (flat // self.Nx) % self.Ny,
+                flat // (self.Nx * self.Ny),
+            )
+        local_axes = (
+            np.asarray(self.x, dtype=np.float64),
+            np.asarray(self.y, dtype=np.float64),
+            np.asarray(self.z, dtype=np.float64),
+        )
+        coords = []
+        for d in range(3):
+            nodes_loc = local_axes[d]
+            mid_loc = 0.5 * (nodes_loc[:-1] + nodes_loc[1:])
+            ind_d = ijk[d]
+            coords.append(mid_loc[np.minimum(ind_d, len(mid_loc) - 1)])
+        return self._cpml_taper_points(tuple(coords), n_cells, only_reached)
+
+    def _conformal_cut_mask(self, idx):
+        """
+        Return boolean mask of kept nonlinear rows ``idx`` lying in conformal cut cells.
+
+        When ``grid.conformal`` is ``'pec'`` or ``'all'``, a kept primary electric
+        edge ``e`` in ``idx`` is defined as **cut** if either:
+
+        1. its open primary edge length ``L_open[e]`` (after PEC clipping) is
+           strictly between ``1e-9 * L_full[e]`` and ``(1 - 1e-9) * L_full[e]``, or
+        2. in ``conformal='all'``, the dual-cell volume / dual-face fill fraction
+           ``f[e]`` of any conformal dielectric solid is strictly between ``1e-9``
+           and ``1 - 1e-9``.
+        """
+        cut = np.zeros(idx.size, dtype=bool)
+        if getattr(self.grid, "conformal", False) not in ("pec", "all"):
+            return cut
+
+        L_full = np.asarray(self.grid.L.array)[idx]
+        L_open = np.asarray(self.L.array)[idx]
+        cut |= (L_open > 1e-9 * L_full) & (L_open < (1.0 - 1e-9) * L_full)
+
+        geo_cache = getattr(self.grid, "_conformal_geometry", None) or {}
+        for geo in geo_cache.values():
+            for frac_list in getattr(geo, "fractions", {}).values():
+                f_flat = np.concatenate(
+                    [np.asarray(f).ravel(order="F") for f in frac_list]
+                )[idx]
+                cut |= (f_flat > 1e-9) & (f_flat < 1.0 - 1e-9)
+
+        return cut
+
+    def _nonlinear_group_to_device(self, group):
+        """Move the per-row arrays of ``group`` to the field's device (``idx_host`` stays on the host)."""
+        xp = self.E.xp
+        for key in ("idx", "weight", "eps_s", "eps_e", "a1", "den", "inv", "p_nl"):
+            group[key] = xp.asarray(group[key])
+        if group.get("stencil") == "octant":
+            for key in ("comp", "nb_b", "nb_c", "w2", "w3"):
+                group[key] = xp.asarray(group[key])
+        if group.get("nl_weight") is not None:
+            group["nl_weight"] = xp.asarray(group["nl_weight"])
+        if group["chi2_aaa"] is not None:
+            group["chi2_aaa"] = xp.asarray(group["chi2_aaa"])
+        group["lorentz"] = [
+            tuple(xp.asarray(x) if isinstance(x, np.ndarray) else x for x in entry)
+            for entry in group["lorentz"]
+        ]
+        group["debye"] = [
+            tuple(xp.asarray(x) if isinstance(x, np.ndarray) else x for x in entry)
+            for entry in group["debye"]
+        ]
+        if group["raman"] is not None:
+            group["raman"] = [
+                xp.asarray(x) if isinstance(x, np.ndarray) else x
+                for x in group["raman"]
+            ]
+
+    def _build_nonlinear_group(
+        self, material, idx, weight, eps_bg, ieps, nl_weight=None
+    ):
+        """Construct a single nonlinear group dictionary for ``idx`` and ``weight``."""
         eps_s = 1.0 / (eps_0 * ieps[idx])
         bg = eps_s if eps_bg is None else np.full_like(eps_s, float(eps_bg))
         w_arr = np.asarray(weight, dtype=self.dtype)
-        eps_e = (1.0 - w_arr) * bg + w_arr * material.eps_inf
+        nl_w = None if nl_weight is None else np.asarray(nl_weight, dtype=self.dtype)
+        eps_axes = getattr(material, "eps_inf_axes_grid", None)
+        if eps_axes is not None and not (
+            eps_axes[0] == eps_axes[1] == eps_axes[2]
+        ):
+            eps_inf_row = np.asarray(eps_axes, dtype=self.dtype)[idx // self.N]
+            eps_e = (1.0 - w_arr) * bg + w_arr * eps_inf_row
+        else:
+            eps_e = (1.0 - w_arr) * bg + w_arr * material.eps_inf
 
         lorentz_cf, debye_cf = _ade_coefficients(material, self.dt)
         beta_sum = w_arr * sum(beta for _, beta in debye_cf)
@@ -1239,13 +2456,23 @@ class NonlinearMixin:
             n_cells if material.coupling == "cell" else idx.size, dtype=float
         )
 
+        if hasattr(material, "chi2_aaa_m_per_V") and material.has_chi2:
+            chi2_aaa = np.asarray(
+                material.chi2_aaa_m_per_V[idx // self.N], dtype=self.dtype
+            )
+        else:
+            chi2_aaa = None
+
         same_eps = bool(
-            material.chi3_eff == 0.0
+            chi2_aaa is None
+            and material.chi3_eff == 0.0
             and not lorentz_cf
             and not debye_cf
             and material.sigma == 0.0
             and np.allclose(eps_e, eps_s, rtol=0.0, atol=1e-15)
         )
+        if getattr(self, "use_mpi", False):
+            same_eps = bool(self._mpi_allreduce_max(float(not same_eps)) == 0.0)
 
         raman_state = None
         if material.has_raman:
@@ -1258,11 +2485,13 @@ class NonlinearMixin:
                 zeros_real.copy(),
             ]
 
-        group = {
+        return {
             "material": material,
+            "stencil": material.coupling,
             "idx_host": idx,
             "idx": idx,
             "weight": w_arr,
+            "nl_weight": nl_w,
             "eps_s": np.asarray(eps_s, dtype=self.dtype),
             "eps_e": np.asarray(eps_e, dtype=self.dtype),
             "a1": np.asarray(eps_e - s_hat - beta_sum, dtype=self.dtype),
@@ -1270,6 +2499,7 @@ class NonlinearMixin:
             "lorentz": [(*cf, zeros_e.copy(), zeros_e.copy()) for cf in lorentz_cf],
             "debye": [(*cf, zeros_e.copy()) for cf in debye_cf],
             "p_nl": zeros_e.copy(),
+            "chi2_aaa": chi2_aaa,
             "raman": raman_state,
             "cells": cells,
             "inv": inv,
@@ -1278,9 +2508,457 @@ class NonlinearMixin:
             "initialized": False,
         }
 
-        self._nonlinear_groups = [
-            g for g in self._nonlinear_groups if g["idx_host"].size > 0
-        ] + [group]
+    def _build_nonlinear_octant_group(
+        self, material, idx, comp, nb_b, nb_c, w2, w3, weight, eps_bg, ieps
+    ):
+        """Construct an octant-coupled nonlinear group dictionary."""
+        eps_s = 1.0 / (eps_0 * ieps[idx])
+        bg = eps_s if eps_bg is None else np.full_like(eps_s, float(eps_bg))
+        w_arr = np.asarray(weight, dtype=self.dtype)
+        comp_arr = np.asarray(comp, dtype=np.int64)
+        eps_axes = np.asarray(
+            getattr(material, "eps_inf_axes_grid", (material.eps_inf,) * 3),
+            dtype=self.dtype,
+        )
+        eps_e = (1.0 - w_arr) * bg + w_arr * eps_axes[comp_arr]
+
+        lorentz_cf, debye_cf = _ade_coefficients(material, self.dt)
+        beta_sum = w_arr * sum(beta for _, beta in debye_cf)
+        s_hat = 0.5 * w_arr * material.sigma * self.dt / eps_0
+
+        cells_u, inv = np.unique(idx % self.N, return_inverse=True)
+        n_cells = cells_u.size
+        zeros_e = np.zeros(idx.size, dtype=self.dtype)
+        zeros_real = np.zeros(idx.size, dtype=float)
+
+        if hasattr(material, "chi2_grid_m_per_V"):
+            chi2_grid = np.asarray(
+                material.chi2_grid_m_per_V, dtype=np.float64
+            ).copy()
+        else:
+            chi2_grid = np.zeros((3, 3, 3), dtype=np.float64)
+
+        raman_state = None
+        if material.has_raman:
+            alpha_r, xi_r, zeta_r = material.raman_step_coefficients(self.dt)
+            raman_state = [
+                alpha_r,
+                xi_r,
+                zeta_r,
+                zeros_real.copy(),
+                zeros_real.copy(),
+            ]
+
+        return {
+            "material": material,
+            "stencil": "octant",
+            "idx_host": idx,
+            "idx": idx,
+            "comp": comp_arr,
+            "nb_b": np.asarray(nb_b, dtype=np.int64),
+            "nb_c": np.asarray(nb_c, dtype=np.int64),
+            "w2": np.asarray(w2, dtype=self.dtype),
+            "w3": np.asarray(w3, dtype=self.dtype),
+            "chi2_grid": chi2_grid,
+            "weight": w_arr,
+            "nl_weight": None,
+            "eps_s": np.asarray(eps_s, dtype=self.dtype),
+            "eps_e": np.asarray(eps_e, dtype=self.dtype),
+            "a1": np.asarray(eps_e - s_hat - beta_sum, dtype=self.dtype),
+            "den": np.asarray(eps_e + s_hat + beta_sum, dtype=self.dtype),
+            "lorentz": [(*cf, zeros_e.copy(), zeros_e.copy()) for cf in lorentz_cf],
+            "debye": [(*cf, zeros_e.copy()) for cf in debye_cf],
+            "p_nl": zeros_e.copy(),
+            "chi2_aaa": None,
+            "raman": raman_state,
+            "cells": cells_u,
+            "inv": inv,
+            "n_cells": n_cells,
+            "same_eps": False,
+            "initialized": False,
+        }
+
+    def _prepare_nonlinear_registration(self, idx):
+        """Run shared TFSF/lumped/conformal checks and restrict overlapping earlier groups."""
+        import warnings
+
+        from .step_registry import StepCompositionError
+
+        tfsf_j_rows = getattr(self, "_tfsf_j_rows", None)
+        if tfsf_j_rows is not None and tfsf_j_rows.size > 0:
+            shared_tfsf = np.intersect1d(
+                np.unique(np.asarray(idx, dtype=np.int64)), tfsf_j_rows
+            )
+            if shared_tfsf.size > 0:
+                raise StepCompositionError(
+                    f"TFSF injection surface crosses a nonlinear medium ({shared_tfsf.size} edges); "
+                    "move the surface into the linear background."
+                )
+
+        lumped_rows = getattr(self, "_lumped_e_rows", None)
+        if lumped_rows is not None and lumped_rows.size > 0:
+            shared_lumped = np.intersect1d(
+                np.unique(np.asarray(idx, dtype=np.int64)), lumped_rows
+            )
+            if shared_lumped.size > 0:
+                raise StepCompositionError(
+                    f"lumped element and nonlinear cannot share E rows ({shared_lumped.size} edges); "
+                    "move the element out of the nonlinear medium."
+                )
+
+        cut_mask = self._conformal_cut_mask(idx)
+        n_cut = int(np.count_nonzero(cut_mask))
+        if getattr(self, "use_mpi", False) and getattr(self.grid, "use_mpi", False):
+            n_cut = int(
+                self.comm.allreduce(
+                    int(np.count_nonzero(cut_mask & self._nl_owned_row_mask(idx)))
+                )
+            )
+        if n_cut > 0:
+            warnings.warn(
+                f"{n_cut} nonlinear edges lie in conformal cut cells: they use the "
+                "solver's dual volume and the cell fill only (first order there).",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        if not hasattr(self, "_nonlinear_groups"):
+            self._nonlinear_groups = []
+
+        new_index = len(self._nonlinear_groups)
+        for old_index, group in enumerate(self._nonlinear_groups):
+            old = ~np.isin(group["idx_host"], idx)
+            if not old.all():
+                if self.step_registry.composer != "legacy":
+                    self.step_registry.warn_overlap(
+                        f"nonlinear[{new_index}]",
+                        f"nonlinear[{old_index}]",
+                        int(np.count_nonzero(~old)),
+                    )
+                _restrict_nonlinear_group(group, old, solver=self)
+        # Registry composer: overlap with dispersive groups (a registered paint
+        # owner) is resolved by StepRegistry.register (later wins + warning).
+        if self.step_registry.composer == "legacy":
+            for group in getattr(self, "_dispersive_groups", ()):
+                old = ~np.isin(group["idx_host"], idx)
+                if not old.all():
+                    _restrict_group(group, old, self.E.xp)
+
+    def _add_nonlinear_octant(self, material, cells, fill, sign, eps_bg=None):
+        """Register primary ``cells`` with ``fill`` and ``sign`` for an octant nonlinear material."""
+        import warnings
+
+        from .chi2_octant import octant_weights
+
+        self._check_nonlinear_supported_and_stable(material)
+
+        tp = self._cpml_taper_cells(cells, material.cpml_taper_cells, only_reached=True)
+        tab = octant_weights(self, cells, fill, sign, cell_taper=tp)
+        rows = tab["idx"]
+
+        ieps = np.asarray(
+            self.ieps.array.get()
+            if hasattr(self.ieps.array, "get")
+            else self.ieps.array
+        )
+        L = np.asarray(
+            self.L.array.get() if hasattr(self.L.array, "get") else self.L.array
+        )
+        valid = (ieps[rows] != 0.0) & (L[rows] > 0.0)
+        idx = rows[valid]
+        comp = tab["comp"][valid]
+        nb_b = tab["nb_b"][valid]
+        nb_c = tab["nb_c"][valid]
+        w2 = tab["w2"][valid]
+        w3 = tab["w3"][valid]
+        weight = tab["weight"][valid]
+
+        use_mpi = bool(getattr(self, "use_mpi", False))
+        if idx.size == 0 and not use_mpi:
+            return
+
+        self._prepare_nonlinear_registration(idx)
+
+        has_nl = (material.chi3_eff != 0.0) or (
+            hasattr(material, "chi2_grid_m_per_V") and material.has_chi2
+        )
+        inside = (
+            self._cpml_inside_mask(idx) if has_nl else np.zeros(idx.size, dtype=bool)
+        )
+        n_local = int(np.count_nonzero(inside))
+        n_clipped = (
+            int(
+                self.comm.allreduce(
+                    int(np.count_nonzero(inside & self._nl_owned_row_mask(idx)))
+                )
+            )
+            if (
+                getattr(self, "use_mpi", False) and getattr(self.grid, "use_mpi", False)
+            )
+            else n_local
+        )
+        if n_clipped > 0:
+            warnings.warn(
+                f"{n_clipped} nonlinear edges lie inside CPML layers: their chi2 and "
+                "chi3 are set to zero there (eps_inf and poles kept).",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        if (n_clipped if use_mpi else n_local) == 0:
+            idx_nl, comp_nl = idx, comp
+            nb_b_nl, nb_c_nl = nb_b, nb_c
+            w2_nl, w3_nl, weight_nl = w2, w3, weight
+            has_nl_group = True
+            has_lin_group = False
+        else:
+            outside = ~inside
+            lost_in = idx[inside]
+            idx_nl = idx[outside]
+            comp_nl = comp[outside]
+            nb_b_nl = nb_b[outside].copy()
+            nb_c_nl = nb_c[outside].copy()
+            w2_nl = w2[outside].copy()
+            w3_nl = w3[outside].copy()
+            weight_nl = weight[outside]
+            if lost_in.size > 0 and idx_nl.size > 0:
+                bad_oct = np.isin(nb_b_nl, lost_in) | np.isin(nb_c_nl, lost_in)
+                w2_nl[bad_oct] = 0.0
+                w3_nl[bad_oct] = 0.0
+                nb_b_nl[bad_oct] = -1
+                nb_c_nl[bad_oct] = -1
+            has_nl_group = bool(use_mpi or np.any(outside))
+            has_lin_group = True
+
+        new_groups = []
+        if has_nl_group:
+            new_groups.append(
+                self._build_nonlinear_octant_group(
+                    material,
+                    idx_nl,
+                    comp_nl,
+                    nb_b_nl,
+                    nb_c_nl,
+                    w2_nl,
+                    w3_nl,
+                    weight_nl,
+                    eps_bg,
+                    ieps,
+                )
+            )
+        if has_lin_group:
+            linear_mat = KerrMaterial(
+                eps_inf=material.eps_inf,
+                chi3=0.0,
+                poles=material.poles,
+                sigma=material.sigma,
+                method=material.method,
+                max_iter=material.max_iter,
+                tol=material.tol,
+                coupling="edge",
+                name=material.name,
+            )
+            if hasattr(material, "eps_inf_axes_grid"):
+                linear_mat.eps_inf_axes_grid = material.eps_inf_axes_grid
+            new_groups.append(
+                self._build_nonlinear_group(
+                    linear_mat, idx[inside], weight[inside], eps_bg, ieps
+                )
+            )
+
+        if getattr(self, "use_gpu", False):
+            for group in new_groups:
+                self._nonlinear_group_to_device(group)
+
+        if use_mpi:
+            self._nonlinear_groups = list(self._nonlinear_groups) + new_groups
+        else:
+            self._nonlinear_groups = [
+                g for g in self._nonlinear_groups if g["idx_host"].size > 0
+            ] + new_groups
+        self._rebuild_nonlinear_owned()
+        self._install_nonlinear_stepper()
+        from . import tensor_averaging
+
+        tensor_averaging.refresh_exclusion(self)
+
+    def _add_nonlinear_edges(self, material, idx, weight, eps_bg=None):
+        """
+        Register flat E indices ``idx`` with fill fractions ``weight`` for a nonlinear material.
+
+        Notes
+        -----
+        * **CPML clipping and taper**: electric edges whose sample position lies
+          strictly inside an active CPML layer (beyond node ``n_pml`` from a CPML
+          boundary face) have their ``chi^(2)`` and ``chi^(3)`` (instantaneous
+          and Raman) susceptibilities set to zero while retaining ``eps_inf``,
+          ``sigma``, and linear dispersive poles in a separate linear group,
+          emitting one `UserWarning` with the clipped edge count. When
+          ``material.cpml_taper_cells > 0``, kept nonlinear edges within
+          ``cpml_taper_cells`` cells of a CPML entrance have their ``chi^(2)``
+          and ``chi^(3)`` weights multiplied by a raised-cosine taper ``t`` in
+          ``[0, 1]`` (stored in ``group["nl_weight"] = weight * t`` while
+          ``group["weight"]`` and ``eps_e`` are unchanged) and emit one
+          `UserWarning` with the tapered edge count. For ``coupling="cell"``,
+          when a Yee cell straddles the CPML interface plane, its edges strictly
+          inside the CPML layer go to the linear group while its edges on or
+          outside the interface remain in the nonlinear group (a first-order
+          boundary effect on the cell-summed ``|E|^2`` at the CPML entrance).
+        * **Conformal cut cells**: when ``grid.conformal`` is ``'pec'`` or
+          ``'all'``, a kept nonlinear edge ``e`` is defined as *cut* if its open
+          primary edge length satisfies ``1e-9 * L_full[e] < L_open[e] <
+          (1 - 1e-9) * L_full[e]`` or, in ``conformal='all'``, any conformal
+          dielectric dual-cell fill fraction satisfies ``1e-9 < f[e] < 1 - 1e-9``.
+          Cut edges use the solver's conformal ``W_e`` and the cell fill fraction
+          only (first-order accuracy there) and emit one `UserWarning` with the
+          cut edge count.
+        """
+        import warnings
+
+        self._check_nonlinear_supported_and_stable(material)
+
+        ieps = np.asarray(
+            self.ieps.array.get()
+            if hasattr(self.ieps.array, "get")
+            else self.ieps.array
+        )
+        L = np.asarray(
+            self.L.array.get() if hasattr(self.L.array, "get") else self.L.array
+        )
+        keep = (weight > 0.0) & (ieps[idx] != 0.0) & (L[idx] > 0.0)
+        idx, weight = idx[keep], weight[keep]
+        use_mpi = bool(getattr(self, "use_mpi", False))
+        # Under MPI every rank keeps the group (possibly empty) so that all ranks
+        # issue the same collective calls in the nonlinear update.
+        if idx.size == 0 and not use_mpi:
+            return
+
+        self._prepare_nonlinear_registration(idx)
+
+        has_nl = (material.chi3_eff != 0.0) or (
+            hasattr(material, "chi2_aaa_m_per_V") and material.has_chi2
+        )
+        inside = (
+            self._cpml_inside_mask(idx) if has_nl else np.zeros(idx.size, dtype=bool)
+        )
+        n_local = int(np.count_nonzero(inside))
+        n_clipped = (
+            int(
+                self.comm.allreduce(
+                    int(np.count_nonzero(inside & self._nl_owned_row_mask(idx)))
+                )
+            )
+            if (
+                getattr(self, "use_mpi", False) and getattr(self.grid, "use_mpi", False)
+            )
+            else n_local
+        )
+        if n_clipped > 0:
+            warnings.warn(
+                f"{n_clipped} nonlinear edges lie inside CPML layers: their chi2 and "
+                "chi3 are set to zero there (eps_inf and poles kept).",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        n_taper = int(getattr(material, "cpml_taper_cells", 0))
+        if (n_clipped if use_mpi else n_local) == 0:
+            idx_nl, weight_nl = idx, weight
+            has_nl_group = True
+            has_lin_group = False
+        else:
+            outside = ~inside
+            idx_nl, weight_nl = idx[outside], weight[outside]
+            # Under MPI both groups exist on every rank (possibly empty)
+            has_nl_group = bool(use_mpi or np.any(outside))
+            has_lin_group = True
+
+        new_groups = []
+        if has_nl_group:
+            if has_nl and n_taper > 0:
+                # Evaluate on all rows (inside ones included) so that a face counts
+                # as reached when the material enters its CPML layer.
+                t_nl = self._cpml_taper_rows(idx, n_taper, only_reached=True)
+                if idx_nl.size != idx.size:
+                    t_nl = t_nl[~inside]
+                m_local = int(np.count_nonzero(t_nl < 1.0))
+                m_taper = (
+                    int(
+                        self.comm.allreduce(
+                            int(
+                                np.count_nonzero(
+                                    (t_nl < 1.0) & self._nl_owned_row_mask(idx_nl)
+                                )
+                            )
+                        )
+                    )
+                    if (
+                        getattr(self, "use_mpi", False)
+                        and getattr(self.grid, "use_mpi", False)
+                    )
+                    else m_local
+                )
+            else:
+                t_nl = None
+                m_taper = 0
+            nl_weight = (
+                np.asarray(weight_nl, dtype=self.dtype)
+                * np.asarray(t_nl, dtype=self.dtype)
+                if m_taper > 0
+                else None
+            )
+            if m_taper > 0:
+                warnings.warn(
+                    f"{m_taper} nonlinear edges lie in the {n_taper}-cell CPML taper: "
+                    "their chi2 and chi3 weights ramp to zero at the CPML entrance (raised cosine).",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            new_groups.append(
+                self._build_nonlinear_group(
+                    material, idx_nl, weight_nl, eps_bg, ieps, nl_weight=nl_weight
+                )
+            )
+        if has_lin_group:
+            linear_mat = KerrMaterial(
+                eps_inf=material.eps_inf,
+                chi3=0.0,
+                poles=material.poles,
+                sigma=material.sigma,
+                method=material.method,
+                max_iter=material.max_iter,
+                tol=material.tol,
+                coupling=material.coupling,
+                name=material.name,
+            )
+            if hasattr(material, "eps_inf_axes_grid"):
+                linear_mat.eps_inf_axes_grid = material.eps_inf_axes_grid
+            new_groups.append(
+                self._build_nonlinear_group(
+                    linear_mat, idx[inside], weight[inside], eps_bg, ieps
+                )
+            )
+
+        if getattr(self, "use_gpu", False):
+            for group in new_groups:
+                self._nonlinear_group_to_device(group)
+
+        if use_mpi:
+            self._nonlinear_groups = list(self._nonlinear_groups) + new_groups
+        else:
+            self._nonlinear_groups = [
+                g for g in self._nonlinear_groups if g["idx_host"].size > 0
+            ] + new_groups
+        self._rebuild_nonlinear_owned()
+        self._install_nonlinear_stepper()
+        from . import tensor_averaging
+
+        tensor_averaging.refresh_exclusion(self)
+
+    def _nonlinear_sweep_exchange(self):
+        """Exchange electric-field MPI ghost layers before an octant Jacobi sweep."""
+        if getattr(self, "use_mpi", False) and getattr(self.grid, "use_mpi", False):
+            self._mpi_communicate(self.E)
 
     def _one_step_nonlinear(self):
         """Run the underlying FIT step and apply the nonlinear Kerr/Raman E update."""
@@ -1291,15 +2969,47 @@ class NonlinearMixin:
 
         E_n = [None if g["same_eps"] else self.E.array[g["idx"]].copy() for g in groups]
         self._one_step_nonnl()
-        E = self.E.array
+        self._nl_step = int(getattr(self, "_nl_step", 0))
+        self._apply_nonlinear_groups(E_n)
+        self._nl_step += 1
 
-        for g, En in zip(groups, E_n):
+    def _apply_nonlinear_groups(self, E_n):
+        """Apply the post-step nonlinear Kerr/Raman E update across ``_nonlinear_groups``."""
+        self._last_nonlinear_sweeps = 0
+        groups = getattr(self, "_nonlinear_groups", None)
+        if not groups:
+            return
+        E = self.E.array
+        xp = self.E.xp
+        use_mpi = bool(getattr(self, "use_mpi", False))
+        if use_mpi:
+            owned_list = getattr(self, "_nonlinear_owned", None)
+            if (
+                owned_list is None
+                or len(owned_list) != len(groups)
+                or any(
+                    len(orow) != len(g["idx_host"])
+                    for (orow, _), g in zip(owned_list, groups)
+                )
+            ):
+                self._rebuild_nonlinear_owned()
+                owned_list = self._nonlinear_owned
+            reduce_max = self._mpi_allreduce_max
+        else:
+            owned_list = None
+            reduce_max = None
+
+        for group_idx, (g, En) in enumerate(zip(groups, E_n)):
             if g["same_eps"]:
                 # Exact bit-for-bit linear pass-through when chi3 == 0 and eps_e == eps_s
                 continue
+            own_rows, own_cells = (
+                owned_list[group_idx] if owned_list is not None else (None, None)
+            )
 
             mat = g["material"]
             w = g["weight"]
+            wn = w if g.get("nl_weight") is None else g["nl_weight"]
             inv = g["inv"]
             n_cells = g["n_cells"]
 
@@ -1315,7 +3025,234 @@ class NonlinearMixin:
             for kappa, _, p_deb in g["debye"]:
                 acc_lin = acc_lin - w * (kappa - 1.0) * p_deb
 
-            if mat.chi3_eff == 0.0:
+            if g.get("stencil") == "octant":
+                import warnings
+
+                from . import chi2_octant
+                from .chi2_octant import octant_coefficients, octant_diagonal
+
+                chi3_inst = (1.0 - mat.f_R) * mat.chi3_eff
+                chi3_ram = mat.f_R * mat.chi3_eff
+                w3sum = xp.sum(g["w3"], axis=1)
+
+                need_en_full = (g["raman"] is not None) or (not g["initialized"])
+                if need_en_full:
+                    E_n_full = xp.zeros(E.shape, dtype=E.dtype)
+                    if g["idx"].size > 0:
+                        E_n_full[g["idx"]] = En
+                else:
+                    E_n_full = None
+
+                if g["raman"] is not None:
+                    alpha_r, xi_r, zeta_r, s_cur, s_old = g["raman"]
+                    s_n = s_cur
+                    zero_chi2 = np.zeros((3, 3, 3), dtype=np.float64)
+                    c1_m, _ = octant_coefficients(E_n_full, g, zero_chi2, 1.0)
+                    num_m = w3sum * (En * En) + c1_m
+                    safe_w3 = xp.where(w3sum > 0.0, w3sum, xp.ones_like(w3sum))
+                    m_e = xp.where(w3sum > 0.0, num_m / safe_w3, xp.zeros_like(En))
+                    s_new = alpha_r * s_cur + xi_r * s_old + zeta_r * m_e
+                    g["raman"][3], g["raman"][4] = s_new, s_cur
+                    s_np1 = s_new
+                else:
+                    s_n = 0.0
+                    s_np1 = 0.0
+
+                n_step = int(getattr(self, "_nl_step", 0))
+                dt_f = float(self.dt)
+                t_n = n_step * dt_f
+                t_np1 = (n_step + 1) * dt_f
+                G_n = mat.bias_matrix(t_n) if hasattr(mat, "bias_matrix") else None
+                G_np1 = (
+                    mat.bias_matrix(t_np1) if hasattr(mat, "bias_matrix") else None
+                )
+
+                c2, c3 = octant_diagonal(g, g["chi2_grid"], chi3_inst)
+                A = g["den"] + w3sum * chi3_ram * s_np1
+
+                if not g["initialized"]:
+                    g["initialized"] = True
+                    has_p_nl = (
+                        bool(xp.any(g["p_nl"] != 0.0)) if g["p_nl"].size else False
+                    )
+                    if use_mpi:
+                        has_p_nl = bool(reduce_max(float(has_p_nl)) > 0.0)
+                    if not has_p_nl:
+                        c1_n, c0_n = octant_coefficients(
+                            E_n_full, g, g["chi2_grid"], chi3_inst, G_n
+                        )
+                        A_n = g["den"] + w3sum * chi3_ram * s_n
+                        slope0 = A_n + c1_n + (2.0 * c2 + 3.0 * c3 * En) * En
+                        bad0 = slope0 <= 0.0
+                        if not use_mpi:
+                            if xp.any(bad0):
+                                n_bad0 = int(xp.count_nonzero(bad0))
+                                raise FloatingPointError(
+                                    f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n_bad0} edges "
+                                    "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                                )
+                        else:
+                            n_bad0 = _count_bad(bad0, own_rows, reduce_max, xp)
+                            if n_bad0 > 0:
+                                raise FloatingPointError(
+                                    f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n_bad0} edges "
+                                    "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                                )
+                        g["p_nl"] = (
+                            ((c3 * En + c2) * En + c1_n) * En
+                            + c0_n
+                            + w3sum * chi3_ram * s_n * En
+                        )
+
+                R = acc_lin + g["p_nl"]
+
+                chi2_g = np.asarray(g["chi2_grid"], dtype=np.float64)
+                diag_only = True
+                for a_ax in range(3):
+                    for j_ax in range(3):
+                        for k_ax in range(3):
+                            if (
+                                j_ax != a_ax or k_ax != a_ax
+                            ) and chi2_g[a_ax, j_ax, k_ax] != 0.0:
+                                diag_only = False
+                                break
+                bias_diag_only = True
+                if G_np1 is not None:
+                    g_arr = np.asarray(G_np1, dtype=np.float64)
+                    for j_ax in range(3):
+                        for k_ax in range(3):
+                            if j_ax != k_ax and g_arr[j_ax, k_ax] != 0.0:
+                                bias_diag_only = False
+                                break
+
+                if (
+                    chi2_octant.STRUCTURE_SHORTCUT
+                    and diag_only
+                    and mat.chi3_eff == 0.0
+                    and bias_diag_only
+                ):
+                    if G_np1 is not None:
+                        g_diag = xp.asarray(
+                            np.diag(np.asarray(G_np1, dtype=np.float64)),
+                            dtype=E.dtype,
+                        )
+                        c1 = 2.0 * g_diag[g["comp"]] * xp.sum(g["w2"], axis=1)
+                    else:
+                        c1 = 0.0
+                    E_new = _solve_local_poly(
+                        c3,
+                        c2,
+                        A + c1,
+                        R,
+                        En,
+                        max_iter=mat.max_iter,
+                        tol=mat.tol,
+                        owned=own_rows,
+                        reduce_max=reduce_max,
+                    )
+                    sweeps = 0
+                    if own_rows is not None:
+                        E[g["idx"][own_rows]] = E_new[own_rows]
+                    else:
+                        E[g["idx"]] = E_new
+                else:
+                    E_cur = acc_lin / A
+                    if own_rows is not None:
+                        E[g["idx"][own_rows]] = E_cur[own_rows]
+                    else:
+                        E[g["idx"]] = E_cur
+                    max_sweeps = int(getattr(mat, "max_sweeps", 50))
+                    tol_eff = max(
+                        float(mat.tol), 50.0 * float(np.finfo(E.dtype).eps)
+                    )
+                    sweeps = 0
+                    converged = False
+                    r = 0.0
+                    for _ in range(max_sweeps):
+                        self._nonlinear_sweep_exchange()
+                        c1, c0 = octant_coefficients(
+                            E, g, g["chi2_grid"], chi3_inst, G_np1
+                        )
+                        E_new = _solve_local_poly(
+                            c3,
+                            c2,
+                            A + c1,
+                            R - c0,
+                            E_cur,
+                            max_iter=mat.max_iter,
+                            tol=mat.tol,
+                            owned=own_rows,
+                            reduce_max=reduce_max,
+                        )
+                        if own_rows is None and reduce_max is None:
+                            num_r = (
+                                float(xp.max(xp.abs(E_new - E_cur)))
+                                if E_new.size
+                                else 0.0
+                            )
+                            den_r = (
+                                float(xp.max(xp.abs(E_new))) if E_new.size else 0.0
+                            )
+                        else:
+                            num_r = _max_abs_owned(
+                                E_new - E_cur, own_rows, reduce_max, xp
+                            )
+                            den_r = _max_abs_owned(
+                                E_new, own_rows, reduce_max, xp
+                            )
+                        r = num_r / (den_r + 1e-30)
+                        if own_rows is not None:
+                            E[g["idx"][own_rows]] = E_new[own_rows]
+                        else:
+                            E[g["idx"]] = E_new
+                        E_cur = E_new
+                        sweeps += 1
+                        if r <= tol_eff:
+                            converged = True
+                            break
+                    if sweeps > 12 and not getattr(
+                        self, "_warned_many_sweeps", False
+                    ):
+                        self._warned_many_sweeps = True
+                        warnings.warn(
+                            f"chi2/chi3 octant solver needed {sweeps} sweeps (> 12) to converge.",
+                            UserWarning,
+                            stacklevel=2,
+                        )
+                    if not converged:
+                        delta_arr = (
+                            xp.abs(c1)
+                            + 2.0 * xp.abs(c2 * E_new)
+                            + 3.0 * xp.abs(c3 * E_new * E_new)
+                        ) / A
+                        if own_rows is None and reduce_max is None:
+                            d = (
+                                float(xp.max(xp.abs(delta_arr)))
+                                if delta_arr.size
+                                else 0.0
+                            )
+                        else:
+                            d = _max_abs_owned(
+                                delta_arr, own_rows, reduce_max, xp
+                            )
+                        raise FloatingPointError(
+                            f"chi2/chi3 octant sweeps did not converge in {max_sweeps} sweeps "
+                            f"(last relative change {r:.3e}); nonlinear strength delta = {d:.3e} is too large."
+                        )
+
+                nl_prev = R - g["den"] * E_new
+                for k, (kappa, beta, p_deb) in enumerate(g["debye"]):
+                    g["debye"][k] = (
+                        kappa,
+                        beta,
+                        kappa * p_deb + beta * (E_new + En),
+                    )
+                g["p_nl"] = nl_prev
+                self._last_nonlinear_sweeps += sweeps
+                continue
+
+            chi2_aaa = g["chi2_aaa"]
+            if mat.chi3_eff == 0.0 and chi2_aaa is None:
                 E_new = acc_lin / g["den"]
                 for k, (kappa, beta, p_deb) in enumerate(g["debye"]):
                     g["debye"][k] = (kappa, beta, kappa * p_deb + beta * (E_new + En))
@@ -1325,9 +3262,9 @@ class NonlinearMixin:
             # Advance delayed Raman vibrational variable S^(n+1) centered at t^n
             if g["raman"] is not None:
                 alpha_r, xi_r, zeta_r, s_cur, s_old = g["raman"]
-                e2_n = np.abs(En) ** 2
+                e2_n = xp.abs(En) ** 2
                 if mat.coupling == "cell":
-                    e2_n = np.bincount(inv, weights=e2_n, minlength=n_cells)
+                    e2_n = xp.bincount(inv, weights=e2_n, minlength=n_cells)
                 s_new = alpha_r * s_cur + xi_r * s_old + zeta_r * e2_n
                 g["raman"][3], g["raman"][4] = s_new, s_cur
                 s_edge = s_new[inv] if mat.coupling == "cell" else s_new
@@ -1336,79 +3273,154 @@ class NonlinearMixin:
 
             chi3_inst = (1.0 - mat.f_R) * mat.chi3_eff
             chi3_ram = mat.f_R * mat.chi3_eff
-            if not g["initialized"]:
-                g["initialized"] = True
-                if np.any(En != 0.0) and not np.any(g["p_nl"] != 0.0):
-                    e2_init = np.abs(En) ** 2
-                    if mat.coupling == "cell":
-                        e2_init = np.bincount(
-                            inv, weights=e2_init, minlength=n_cells
-                        )[inv]
-                    g["p_nl"] = chi3_inst * e2_init * En
-            b_edge = w * chi3_inst
-            a_edge = g["den"] + w * chi3_ram * s_edge
-            rhs = acc_lin + w * g["p_nl"]
-
-            if mat.method == "newton":
-                if mat.coupling == "cell" and chi3_inst != 0.0:
-                    E_new = _solve_cubic_kerr_cell(
-                        a_edge,
-                        b_edge,
-                        rhs,
-                        En,
-                        inv,
-                        n_cells,
-                        max_iter=mat.max_iter,
-                        tol=mat.tol,
-                    )
-                elif chi3_inst != 0.0:
-                    E_new = _solve_cubic_kerr_edge(
-                        a_edge,
-                        b_edge,
-                        rhs,
-                        En,
-                        max_iter=mat.max_iter,
-                        tol=mat.tol,
-                    )
-                else:
-                    E_new = rhs / a_edge
-                e2_new = np.abs(E_new) ** 2
-                if mat.coupling == "cell":
-                    e2_new = np.bincount(inv, weights=e2_new, minlength=n_cells)[inv]
-                p_nl_new = (chi3_inst * e2_new + chi3_ram * s_edge) * E_new
-
-            elif mat.method == "fixed_point":
-                E_new = _solve_fixed_point_kerr(
-                    a_edge,
-                    b_edge,
+            if chi2_aaa is not None:
+                c2 = wn * chi2_aaa
+                c3 = wn * chi3_inst
+                if not g["initialized"]:
+                    g["initialized"] = True
+                    if not use_mpi:
+                        if xp.any(En != 0.0) and not xp.any(g["p_nl"] != 0.0):
+                            slope0 = g["den"] + 2.0 * c2 * En + 3.0 * c3 * (En**2)
+                            bad0 = slope0 <= 0.0
+                            if xp.any(bad0):
+                                n = int(xp.count_nonzero(bad0))
+                                raise FloatingPointError(
+                                    f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n} edges "
+                                    "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                                )
+                            g["p_nl"] = (chi2_aaa * En + chi3_inst * (En**2)) * En
+                    else:
+                        has_en = bool(
+                            En.size
+                            and xp.any(En != 0.0)
+                            and not xp.any(g["p_nl"] != 0.0)
+                        )
+                        if has_en:
+                            slope0 = g["den"] + 2.0 * c2 * En + 3.0 * c3 * (En**2)
+                            bad0 = slope0 <= 0.0
+                        else:
+                            bad0 = xp.zeros(En.shape, dtype=bool)
+                        n_bad0 = _count_bad(bad0, own_rows, reduce_max, xp)
+                        if n_bad0 > 0:
+                            raise FloatingPointError(
+                                f"Non-monotone D(E) in the chi2/chi3 update: local slope <= 0 on {n_bad0} edges "
+                                "(|E| above eps_r / (2 |chi2|)); reduce the field or check units (d vs chi2, pm/V vs m/V)."
+                            )
+                        if has_en:
+                            g["p_nl"] = (chi2_aaa * En + chi3_inst * (En**2)) * En
+                a = g["den"] + wn * chi3_ram * s_edge
+                rhs = acc_lin + wn * g["p_nl"]
+                E_new = _solve_local_poly(
+                    c3,
+                    c2,
+                    a,
                     rhs,
                     En,
                     max_iter=mat.max_iter,
                     tol=mat.tol,
-                    inv=inv if mat.coupling == "cell" else None,
-                    n_cells=n_cells,
+                    owned=own_rows,
+                    reduce_max=reduce_max,
                 )
-                e2_new = np.abs(E_new) ** 2
-                if mat.coupling == "cell":
-                    e2_new = np.bincount(inv, weights=e2_new, minlength=n_cells)[inv]
-                p_nl_new = (chi3_inst * e2_new + chi3_ram * s_edge) * E_new
+                self._last_nonlinear_sweeps += _last_solver_iters
+                p_nl_new = (
+                    chi2_aaa * E_new + chi3_inst * (E_new**2) + chi3_ram * s_edge
+                ) * E_new
+            else:
+                if not g["initialized"]:
+                    g["initialized"] = True
+                    if xp.any(En != 0.0) and not xp.any(g["p_nl"] != 0.0):
+                        e2_init = xp.abs(En) ** 2
+                        if mat.coupling == "cell":
+                            e2_init = xp.bincount(
+                                inv, weights=e2_init, minlength=n_cells
+                            )[inv]
+                        g["p_nl"] = chi3_inst * e2_init * En
+                b_edge = wn * chi3_inst
+                a_edge = g["den"] + wn * chi3_ram * s_edge
+                rhs = acc_lin + wn * g["p_nl"]
 
-            else:  # 'explicit_ade'
-                # Linear predictor E_pred followed by explicit P_NL^(n+1) update
-                e2_n_edge = np.abs(En) ** 2
-                if mat.coupling == "cell":
-                    e2_n_edge = np.bincount(inv, weights=e2_n_edge, minlength=n_cells)[inv]
-                denom_pred = a_edge + b_edge * e2_n_edge
-                if np.any(denom_pred <= 0.0):
-                    raise FloatingPointError(
-                        "Non-hyperbolic Kerr state encountered in explicit_ade predictor."
+                if mat.method == "newton":
+                    if mat.coupling == "cell" and chi3_inst != 0.0:
+                        E_new = _solve_cubic_kerr_cell(
+                            a_edge,
+                            b_edge,
+                            rhs,
+                            En,
+                            inv,
+                            n_cells,
+                            max_iter=mat.max_iter,
+                            tol=mat.tol,
+                            owned=own_cells,
+                            reduce_max=reduce_max,
+                        )
+                        self._last_nonlinear_sweeps += _last_solver_iters
+                    elif chi3_inst != 0.0:
+                        E_new = _solve_cubic_kerr_edge(
+                            a_edge,
+                            b_edge,
+                            rhs,
+                            En,
+                            max_iter=mat.max_iter,
+                            tol=mat.tol,
+                            owned=own_rows,
+                            reduce_max=reduce_max,
+                        )
+                        self._last_nonlinear_sweeps += _last_solver_iters
+                    else:
+                        E_new = rhs / a_edge
+                    e2_new = xp.abs(E_new) ** 2
+                    if mat.coupling == "cell":
+                        e2_new = xp.bincount(inv, weights=e2_new, minlength=n_cells)[
+                            inv
+                        ]
+                    p_nl_new = (chi3_inst * e2_new + chi3_ram * s_edge) * E_new
+
+                elif mat.method == "fixed_point":
+                    E_new = _solve_fixed_point_kerr(
+                        a_edge,
+                        b_edge,
+                        rhs,
+                        En,
+                        max_iter=mat.max_iter,
+                        tol=mat.tol,
+                        inv=inv if mat.coupling == "cell" else None,
+                        n_cells=n_cells,
+                        owned=own_rows,
+                        reduce_max=reduce_max,
                     )
-                E_pred = rhs / denom_pred
-                e2_pred = np.abs(E_pred) ** 2
-                if mat.coupling == "cell":
-                    e2_pred = np.bincount(inv, weights=e2_pred, minlength=n_cells)[inv]
-                p_nl_new = (chi3_inst * e2_pred + chi3_ram * s_edge) * E_pred
-                E_new = (acc_lin - w * (p_nl_new - g["p_nl"])) / g["den"]
+                    self._last_nonlinear_sweeps += _last_solver_iters
+                    e2_new = xp.abs(E_new) ** 2
+                    if mat.coupling == "cell":
+                        e2_new = xp.bincount(inv, weights=e2_new, minlength=n_cells)[
+                            inv
+                        ]
+                    p_nl_new = (chi3_inst * e2_new + chi3_ram * s_edge) * E_new
+
+                else:  # 'explicit_ade'
+                    # Linear predictor E_pred followed by explicit P_NL^(n+1) update
+                    e2_n_edge = xp.abs(En) ** 2
+                    if mat.coupling == "cell":
+                        e2_n_edge = xp.bincount(
+                            inv, weights=e2_n_edge, minlength=n_cells
+                        )[inv]
+                    denom_pred = a_edge + b_edge * e2_n_edge
+                    if not use_mpi:
+                        if xp.any(denom_pred <= 0.0):
+                            raise FloatingPointError(
+                                "Non-hyperbolic Kerr state encountered in explicit_ade predictor."
+                            )
+                    elif _count_bad(denom_pred <= 0.0, own_rows, reduce_max, xp) > 0:
+                        raise FloatingPointError(
+                            "Non-hyperbolic Kerr state encountered in explicit_ade predictor."
+                        )
+                    E_pred = rhs / denom_pred
+                    e2_pred = xp.abs(E_pred) ** 2
+                    if mat.coupling == "cell":
+                        e2_pred = xp.bincount(inv, weights=e2_pred, minlength=n_cells)[
+                            inv
+                        ]
+                    p_nl_new = (chi3_inst * e2_pred + chi3_ram * s_edge) * E_pred
+                    E_new = (acc_lin - wn * (p_nl_new - g["p_nl"])) / g["den"]
 
             for k, (kappa, beta, p_deb) in enumerate(g["debye"]):
                 g["debye"][k] = (kappa, beta, kappa * p_deb + beta * (E_new + En))
@@ -1416,17 +3428,45 @@ class NonlinearMixin:
             g["p_nl"] = p_nl_new
             E[g["idx"]] = E_new
 
-        if getattr(self, "use_mpi", False):
+        if getattr(self, "use_mpi", False) and self.step_registry.composer == "legacy":
             self._mpi_communicate(self.E)
+
+    def get_nonlinear_sweep_count(self) -> int:
+        """
+        Return the total number of nonlinear iterations performed by the last step.
+
+        Summed over all registered nonlinear groups (groups updated in closed
+        form or linearly contribute 0). Returns ``0`` before the first step.
+
+        Returns
+        -------
+        int
+            Total iteration count of the last nonlinear update.
+        """
+        return int(getattr(self, "_last_nonlinear_sweeps", 0))
 
     def get_nonlinear_polarization(self, group=0):
         """
-        Return the nonlinear polarization ``P_NL = eps_0 * p_nl`` [C/m^2] on edges of ``group``.
+        Return the nonlinear polarization ``P_NL`` [C/m^2] on edges of ``group``.
+
+        For ``edge``/``cell`` groups, ``p_nl`` stores the unweighted nonlinear
+        displacement ``N^ / w_e`` so ``P_NL = eps_0 * p_nl``. For ``octant``
+        groups, ``p_nl`` stores the weighted displacement ``N^`` and this method
+        returns ``eps_0 * p_nl / weight`` (``0`` where ``weight == 0``).
         """
         groups = getattr(self, "_nonlinear_groups", None)
         if not groups:
-            raise RuntimeError("No nonlinear material has been registered on this solver.")
-        return eps_0 * groups[group]["p_nl"].copy()
+            raise RuntimeError(
+                "No nonlinear material has been registered on this solver."
+            )
+        g = groups[group]
+        if g.get("stencil") == "octant":
+            xp = self.E.xp
+            w = g["weight"]
+            p = g["p_nl"]
+            safe_w = xp.where(w > 0.0, w, xp.ones_like(w))
+            return eps_0 * xp.where(w > 0.0, p / safe_w, xp.zeros_like(p))
+        return eps_0 * g["p_nl"].copy()
 
     def get_raman_response(self, group=0):
         """
@@ -1434,17 +3474,21 @@ class NonlinearMixin:
         """
         groups = getattr(self, "_nonlinear_groups", None)
         if not groups:
-            raise RuntimeError("No nonlinear material has been registered on this solver.")
+            raise RuntimeError(
+                "No nonlinear material has been registered on this solver."
+            )
         g = groups[group]
         if g["raman"] is None:
-            return np.zeros(g["idx"].size, dtype=float)
+            return self.E.xp.zeros(g["idx"].size, dtype=float)
         return g["raman"][3].copy()
 
     def nonlinear_field_energy(self):
         """
-        Total electromagnetic energy [J] including the Kerr nonlinear electric energy density::
+        Total electromagnetic energy [J] including the ``chi^(2)`` and Kerr ``chi^(3)``
+        nonlinear electric energy density::
 
-            w_e(E) = (1/2) eps_0 eps_e |E|^2 + (3/4) eps_0 w_e (1 - f_R) chi^(3) |E|^4.
+            w_e(E) = (1/2) eps_0 eps_e |E|^2 + (2/3) eps_0 w_e chi2_aaa E^3
+                     + (3/4) eps_0 w_e (1 - f_R) chi^(3) |E|^4.
         """
         w_lin = float(self.field_energy())
         groups = getattr(self, "_nonlinear_groups", None)
@@ -1454,61 +3498,190 @@ class NonlinearMixin:
         itA = self.grid.itA.toarray()
         dA = np.divide(1.0, itA, out=np.zeros_like(itA), where=itA != 0)
         vol_E = self.grid.L.toarray() * dA
+        xp = self.E.xp
+        use_mpi = bool(getattr(self, "use_mpi", False))
+        if use_mpi:
+            _, z_local = self._mpi_rank_z_slices(self.rank)
+            own_z = np.zeros(self.Nz, dtype=bool)
+            own_z[z_local] = True
+            own_mask = np.broadcast_to(
+                own_z[None, None, :, None], (self.Nx, self.Ny, self.Nz, 3)
+            ).reshape(-1, order="F")
+            vol_E = np.where(own_mask, vol_E, 0.0)
+        if xp is not np:
+            vol_E = xp.asarray(vol_E)
         E_arr = self.E.array
         w_extra = 0.0
         for g in groups:
             idx = g["idx"]
+            if idx.size == 0:
+                continue
             mat = g["material"]
+            wn = g["weight"] if g.get("nl_weight") is None else g["nl_weight"]
             dv = vol_E[idx]
-            e2 = np.abs(E_arr[idx]) ** 2
+            e_edge = E_arr[idx]
+            e2 = xp.abs(e_edge) ** 2
             # Correct linear permittivity difference if eps_e != eps_s
-            w_extra += float(np.sum(0.5 * eps_0 * (g["eps_e"] - g["eps_s"]) * e2 * dv))
+            w_extra += float(xp.sum(0.5 * eps_0 * (g["eps_e"] - g["eps_s"]) * e2 * dv))
+            if g.get("stencil") == "octant":
+                from .chi2_octant import octant_displacement
+
+                chi3_inst = (1.0 - mat.f_R) * mat.chi3_eff
+                zero_chi2 = np.zeros((3, 3, 3), dtype=np.float64)
+                n_cur = (
+                    int(self.step_registry.n_steps)
+                    if getattr(self, "step_registry", None) is not None
+                    and self.step_registry.composer != "legacy"
+                    else int(getattr(self, "_nl_step", 0))
+                )
+                t_cur = n_cur * float(self.dt)
+                G_cur = (
+                    mat.bias_matrix(t_cur) if hasattr(mat, "bias_matrix") else None
+                )
+                n2 = octant_displacement(E_arr, g, g["chi2_grid"], 0.0, None)
+                n3 = (
+                    octant_displacement(E_arr, g, zero_chi2, chi3_inst, None)
+                    if chi3_inst != 0.0
+                    else 0.0
+                )
+                nb = (
+                    octant_displacement(E_arr, g, zero_chi2, 0.0, G_cur)
+                    if G_cur is not None
+                    else 0.0
+                )
+                w_extra += float(
+                    xp.sum(
+                        eps_0 * dv * e_edge * (n2 / 3.0 + n3 / 4.0 + nb / 2.0)
+                    )
+                )
+                continue
+            chi2_aaa = g.get("chi2_aaa")
+            if chi2_aaa is not None:
+                w_extra += float(
+                    xp.sum((2.0 / 3.0) * eps_0 * wn * chi2_aaa * (e_edge**3) * dv)
+                )
             chi3_inst = (1.0 - mat.f_R) * mat.chi3_eff
             if chi3_inst != 0.0:
-                w_extra += float(
-                    np.sum(0.75 * eps_0 * g["weight"] * chi3_inst * (e2**2) * dv)
-                )
+                w_extra += float(xp.sum(0.75 * eps_0 * wn * chi3_inst * (e2**2) * dv))
+        if use_mpi:
+            w_extra = self._mpi_allreduce_sum(w_extra)
         return w_lin + w_extra
 
     def reset_nonlinear_state(self):
         """Zero all auxiliary nonlinear polarizations, Raman states, and linear poles."""
+        self._last_nonlinear_sweeps = 0
+        self._nl_step = 0
+        self._warned_many_sweeps = False
         for g in getattr(self, "_nonlinear_groups", ()):
             g["p_nl"].fill(0.0)
             g["initialized"] = False
             if g["raman"] is not None:
                 g["raman"][3].fill(0.0)
                 g["raman"][4].fill(0.0)
-            g["lorentz"] = [
-                (a, x, z, 0 * p, 0 * q) for a, x, z, p, q in g["lorentz"]
-            ]
+            g["lorentz"] = [(a, x, z, 0 * p, 0 * q) for a, x, z, p, q in g["lorentz"]]
             g["debye"] = [(k, b, 0 * p) for k, b, p in g["debye"]]
 
 
-def _restrict_nonlinear_group(group, keep):
+def _restrict_nonlinear_group(group, keep, solver=None):
     """Drop edges of a nonlinear group where ``keep`` is False and rebuild cell mapping."""
+    import warnings
+
+    xp = _xp(group["idx"], group["p_nl"])
+    keep_dev = keep if xp is np else xp.asarray(keep)
+    if group.get("stencil") == "octant":
+        lost = group["idx_host"][~keep]
+        nb_b_h = np.asarray(
+            group["nb_b"].get() if hasattr(group["nb_b"], "get") else group["nb_b"]
+        )[keep].copy()
+        nb_c_h = np.asarray(
+            group["nb_c"].get() if hasattr(group["nb_c"], "get") else group["nb_c"]
+        )[keep].copy()
+        w2_h = np.asarray(
+            group["w2"].get() if hasattr(group["w2"], "get") else group["w2"]
+        )[keep].copy()
+        w3_h = np.asarray(
+            group["w3"].get() if hasattr(group["w3"], "get") else group["w3"]
+        )[keep].copy()
+        if lost.size > 0 and nb_b_h.size > 0:
+            bad_oct = np.isin(nb_b_h, lost) | np.isin(nb_c_h, lost)
+        else:
+            bad_oct = np.zeros(nb_b_h.shape, dtype=bool)
+        live_before = (w2_h != 0.0) | (w3_h != 0.0)
+        n_clipped_oct = int(np.count_nonzero(bad_oct & live_before))
+        if n_clipped_oct > 0:
+            warnings.warn(
+                f"{n_clipped_oct} octants of a nonlinear crystal touch rows of another owner and were removed "
+                "(first-order loss of nonlinear weight at that face).",
+                UserWarning,
+                stacklevel=2,
+            )
+        w2_h[bad_oct] = 0.0
+        w3_h[bad_oct] = 0.0
+        nb_b_h[bad_oct] = -1
+        nb_c_h[bad_oct] = -1
+        group["comp"] = group["comp"][keep_dev]
+        group["nb_b"] = nb_b_h if xp is np else xp.asarray(nb_b_h)
+        group["nb_c"] = nb_c_h if xp is np else xp.asarray(nb_c_h)
+        group["w2"] = w2_h if xp is np else xp.asarray(w2_h)
+        group["w3"] = w3_h if xp is np else xp.asarray(w3_h)
     group["idx_host"] = group["idx_host"][keep]
-    group["idx"] = group["idx"][keep]
+    group["idx"] = group["idx"][keep_dev]
     for key in ("weight", "eps_s", "eps_e", "a1", "den", "p_nl"):
-        group[key] = group[key][keep]
+        group[key] = group[key][keep_dev]
+    if group.get("nl_weight") is not None:
+        group["nl_weight"] = group["nl_weight"][keep_dev]
+    if group.get("chi2_aaa") is not None:
+        group["chi2_aaa"] = group["chi2_aaa"][keep_dev]
     group["lorentz"] = [
-        (a, x, z, p[keep], q[keep]) for a, x, z, p, q in group["lorentz"]
+        (
+            a[keep_dev] if hasattr(a, "ndim") and a.ndim > 0 else a,
+            x[keep_dev] if hasattr(x, "ndim") and x.ndim > 0 else x,
+            z[keep_dev] if hasattr(z, "ndim") and z.ndim > 0 else z,
+            p[keep_dev],
+            q[keep_dev],
+        )
+        for a, x, z, p, q in group["lorentz"]
     ]
-    group["debye"] = [(k, b, p[keep]) for k, b, p in group["debye"]]
+    group["debye"] = [
+        (
+            k[keep_dev] if hasattr(k, "ndim") and k.ndim > 0 else k,
+            b[keep_dev] if hasattr(b, "ndim") and b.ndim > 0 else b,
+            p[keep_dev],
+        )
+        for k, b, p in group["debye"]
+    ]
+    inv_host = group["inv"].get() if hasattr(group["inv"], "get") else group["inv"]
     if group["idx_host"].size == 0:
+        group["cells"] = np.empty(0, dtype=np.int64)
+        group["inv"] = xp.empty(0, dtype=np.int64)
+        group["n_cells"] = 0
+        if group["raman"] is not None:
+            group["raman"][3] = group["raman"][3][:0]
+            group["raman"][4] = group["raman"][4][:0]
         return
-    cell_of_kept = group["cells"][group["inv"][keep]]
+    cell_of_kept = group["cells"][inv_host[keep]]
     new_cells, new_inv = np.unique(cell_of_kept, return_inverse=True)
     old_cell_mask = np.isin(group["cells"], new_cells)
     group["cells"] = new_cells
-    group["inv"] = new_inv
+    group["inv"] = new_inv if xp is np else xp.asarray(new_inv)
     group["n_cells"] = new_cells.size
     if group["raman"] is not None:
+        for i in range(3):
+            c = group["raman"][i]
+            if hasattr(c, "ndim") and c.ndim > 0:
+                mask_c = (
+                    (old_cell_mask if xp is np else xp.asarray(old_cell_mask))
+                    if group["material"].coupling == "cell"
+                    else keep_dev
+                )
+                group["raman"][i] = c[mask_c]
         if group["material"].coupling == "cell":
-            group["raman"][3] = group["raman"][3][old_cell_mask]
-            group["raman"][4] = group["raman"][4][old_cell_mask]
+            old_cell_dev = old_cell_mask if xp is np else xp.asarray(old_cell_mask)
+            group["raman"][3] = group["raman"][3][old_cell_dev]
+            group["raman"][4] = group["raman"][4][old_cell_dev]
         else:
-            group["raman"][3] = group["raman"][3][keep]
-            group["raman"][4] = group["raman"][4][keep]
+            group["raman"][3] = group["raman"][3][keep_dev]
+            group["raman"][4] = group["raman"][4][keep_dev]
 
 
 # ---------------------------------------------------------------------------
@@ -1612,7 +3785,9 @@ def lle_soliton_analytic(phi, zeta_0, d2, f_pump, *, factor_max=None):
     if z0 <= 0.0:
         raise ValueError(f"Soliton requires red detuning zeta_0 > 0, got {z0}.")
     if d2_val <= 0.0:
-        raise ValueError(f"Bright DKS requires anomalous dispersion d2 > 0, got {d2_val}.")
+        raise ValueError(
+            f"Bright DKS requires anomalous dispersion d2 > 0, got {d2_val}."
+        )
     if f_val <= 0.0:
         raise ValueError(f"f_pump must be > 0, got {f_val}.")
 
@@ -1752,7 +3927,9 @@ def solve_lle(
     else:
         disp_mu = np.asarray(d_int_norm, dtype=float)
         if disp_mu.shape != (n_phi,):
-            raise ValueError(f"Expected d_int_norm of shape ({n_phi},), got {disp_mu.shape}.")
+            raise ValueError(
+                f"Expected d_int_norm of shape ({n_phi},), got {disp_mu.shape}."
+            )
 
     if psi_init is None:
         rng = np.random.default_rng(seed)
@@ -1761,7 +3938,9 @@ def solve_lle(
         psi = np.asarray(psi_init, dtype=np.complex128).copy()
 
     if callable(zeta_0):
-        zeta_arr = np.array([float(zeta_0((k + 0.5) * dt)) for k in range(nt)], dtype=float)
+        zeta_arr = np.array(
+            [float(zeta_0((k + 0.5) * dt)) for k in range(nt)], dtype=float
+        )
         const_zeta = False
     elif np.ndim(zeta_0) == 0:
         z_const = float(zeta_0)
@@ -1770,7 +3949,9 @@ def solve_lle(
     else:
         zeta_arr = np.asarray(zeta_0, dtype=float)
         if zeta_arr.shape != (nt,):
-            raise ValueError(f"Expected zeta_0 array of length {nt}, got {zeta_arr.shape}.")
+            raise ValueError(
+                f"Expected zeta_0 array of length {nt}, got {zeta_arr.shape}."
+            )
         const_zeta = False
 
     def _linear_op(z_val):
@@ -1836,5 +4017,7 @@ def solve_lle(
         "power_trace": power_trace,
         "peak_trace": peak_trace,
         "tau_snapshots": np.asarray(tau_snaps, dtype=float),
-        "snapshots": np.asarray(snapshots) if snapshots else np.empty((0, n_phi), dtype=np.complex128),
+        "snapshots": np.asarray(snapshots)
+        if snapshots
+        else np.empty((0, n_phi), dtype=np.complex128),
     }

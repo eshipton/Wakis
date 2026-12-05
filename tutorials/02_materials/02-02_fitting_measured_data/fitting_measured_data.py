@@ -111,7 +111,7 @@ if "google.colab" in sys.modules:
 #    four-term Cole–Cole model)** [3] for **muscle**, **dry skin**,
 #    **non-infiltrated fat**, and **cortical bone** over $10\;\text{MHz}\text{–}10\;\text{GHz}$
 #    using a $1\dots 5$-pole **Debye cascade** plus static ionic conductivity
-#    $\sigma_i$—the exact tissue models reused by the Chapter 4 biomedical
+#    $\sigma_i$—the exact tissue models reused by the Chapter 5 biomedical
 #    implant antenna tutorial.
 # 7. **Decompose total time-domain simulation error into pole-fit error plus
 #    ADE/grid discretization error** across four 3D `SolverFIT3D` slab
@@ -379,7 +379,7 @@ if "google.colab" in sys.modules:
 # fit band. Conversely, once $\|\Delta R_{\text{fit}}\| \ll \|\Delta R_{\text{disc}}\|$
 # (e.g. $N \ge 3$ poles on gold in the visible/NIR or $N = 4$ Debye poles on
 # muscle), adding more poles only wastes memory and ADE operations per step
-# (a trade-off explored for 2D/3D plasmonic scattering in **Tutorial 3.6 · Plasmonic cylinder**).
+# (a trade-off explored for 2D/3D plasmonic scattering in **Tutorial 4.6 · Plasmonic cylinder**).
 
 # %%
 import argparse
@@ -2449,11 +2449,11 @@ def plot_all():
 # >   extends the same rational Lorentz and Debye ADE machinery to dispersive
 # >   magnetic permeability $\mu(\omega)$ (`mu_poles`, `mu_discrete`), LLG
 # >   ferromagnetic resonance, and Snoek's law.
-# > - **Tutorial 3.6 · Plasmonic cylinder** benchmarks how the pole count $N$ in
+# > - **Tutorial 4.6 · Plasmonic cylinder** benchmarks how the pole count $N$ in
 # >   these Johnson & Christy $\text{Au}$/$\text{Ag}$ fits trades 2D/3D Mie
 # >   scattering accuracy near the localized surface plasmon resonance against
 # >   per-step memory and runtime.
-# > - **Chapter 4 · Biomedical implant antenna** reuses the 4-pole Debye +
+# > - **Chapter 5 · Biomedical implant antenna** reuses the 4-pole Debye +
 # >   $\sigma_i$ Gabriel (1996) tissue models exported in `data/task_3.json`.
 #
 # ---

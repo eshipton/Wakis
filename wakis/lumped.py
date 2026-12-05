@@ -119,6 +119,29 @@ class LumpedElement:
         if np.any(ieps == 0) or np.any(dA == 0):
             raise ValueError("Lumped element overlaps a conductor or boundary cell.")
 
+        flat_int = np.unique(np.asarray(flat, dtype=np.int64))
+        nl_groups = getattr(solver, "_nonlinear_groups", None) or ()
+        nl_parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in nl_groups
+            if len(g["idx_host"])
+        ]
+        if nl_parts:
+            shared = np.intersect1d(flat_int, np.unique(np.concatenate(nl_parts)))
+            if shared.size > 0:
+                from .step_registry import StepCompositionError
+
+                raise StepCompositionError(
+                    f"lumped element and nonlinear cannot share E rows ({shared.size} edges); "
+                    "move the element out of the nonlinear medium."
+                )
+        prev_lumped = getattr(solver, "_lumped_e_rows", None)
+        solver._lumped_e_rows = (
+            flat_int
+            if prev_lumped is None or prev_lumped.size == 0
+            else np.union1d(prev_lumped, flat_int)
+        )
+
         # Gap length l (series) and cross-section A = volume / l (parallel)
         line_c = indices[c]
         dl_axis = np.diff((grid.x, grid.y, grid.z)[c])[line_c]

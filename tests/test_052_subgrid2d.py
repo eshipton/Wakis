@@ -26,6 +26,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as sla
 from scipy.constants import c as C0
 
+from wakis._arpack import arpack_v0
 from wakis.subgrid import Circle, Geometry, QuadMesh, Rect, SubgridFIT2D, refine_near
 from wakis.subgrid.interface import _inject, bloch_reflection
 
@@ -43,7 +44,16 @@ def cavity(N, pol, mutate=False):
         m.P = _inject(m, 1.0).real.tocsr()
     s = SubgridFIT2D(m, polarization=pol)
     K, D = s.stiffness()
-    lam = np.sort(sla.eigsh(K, k=8, M=sp.diags(D), sigma=-1.0, which="LM")[0])
+    lam = np.sort(
+        sla.eigsh(
+            K,
+            k=8,
+            M=sp.diags(D),
+            sigma=-1.0,
+            which="LM",
+            v0=arpack_v0(K.shape[0], K.dtype),
+        )[0]
+    )
     lo = 1 if pol == "TM" else 0
     exact = sorted(C0 / 2 * np.hypot(i / A_CAV, j / B_CAV)
                    for i in range(lo, 8) for j in range(lo, 8) if i + j > 0)  # fmt: skip

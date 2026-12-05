@@ -172,17 +172,29 @@ def _nbytes(value):
     return 0
 
 
+# Modules whose auxiliary state SolverState already snapshots directly
+# (groups, h_groups, net, beams); excluded from snap["registry"] to avoid
+# double storage.
+_COVERED = frozenset({"dispersive_e", "dispersive_h", "network", "beam"})
+
+
 class SolverState:
     """
     Capture and restore of everything a forward step reads and writes.
 
     Solver: E, H, J, M, the conduction bookkeeping J_old, the CPML psi
-    arrays, the ADE polarizations of the dispersive groups and the state of
-    a dispersive sub-capacitor network. Sources and lumped elements: every
-    array, container and scalar attribute (incremental source currents
-    J_old, TF/SF incident line, inductor currents, recorded port signals);
-    other attributes (operators, time functions) are shared by reference.
+    arrays, the ADE polarizations of the dispersive groups, the state of
+    a dispersive sub-capacitor network, the linearized beam state, the
+    step-registry counter ``n_steps`` (synchronizing ``_tv_step`` and
+    ``nstep`` via after-step hooks), and the auxiliary state arrays of
+    any other registered step modules (nonlinear, chi2, gain, and
+    time-varying media). Sources and lumped elements: every array,
+    container and scalar attribute (incremental source currents J_old,
+    TF/SF incident line, inductor currents, recorded port signals); other
+    attributes (operators, time functions) are shared by reference.
     Restoring copies again, so a snapshot can be restored many times.
+    Limit: the random-number generator state of gain spontaneous-emission
+    noise is not captured.
     """
 
     def __init__(self, solver, sources):
@@ -219,6 +231,14 @@ class SolverState:
         snap["sources"] = [
             {k: _snap(v) for k, v in vars(src).items()} for src in self.sources
         ]
+        reg = getattr(s, "step_registry", None)
+        if reg is not None:
+            snap["registry"] = {
+                k: v.copy()
+                for k, v in reg.state_dict().items()
+                if k.split(".", 1)[0] not in _COVERED
+            }
+            snap["n_steps"] = reg.n_steps
         return snap
 
     def restore(self, snap):
@@ -255,6 +275,14 @@ class SolverState:
         for src, attrs in zip(self.sources, snap["sources"]):
             for k, v in attrs.items():
                 setattr(src, k, _snap(v))
+        reg = getattr(s, "step_registry", None)
+        if reg is not None:
+            if "registry" in snap:
+                reg.set_state({k: v.copy() for k, v in snap["registry"].items()})
+            if "n_steps" in snap:
+                reg.n_steps = snap["n_steps"]
+                for hook in reg._after_step:
+                    hook(reg.n_steps)
 
     @staticmethod
     def nbytes(snap):

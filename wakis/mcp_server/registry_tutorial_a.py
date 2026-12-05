@@ -63,7 +63,7 @@ TEMPLATE_DOCS_TUTORIAL_A: dict[str, str] = {
         "Schelkunoff decomposition `SE = SE_R + SE_A + SE_M`."
     ),
     "temporal_interface_1d": (
-        "### 1D temporal interface: `temporal_interface_1d` (Ch02 · `02-05_time_varying_media`)\n\n"
+        "### 1D temporal interface: `temporal_interface_1d` (Ch03 · `03-04_time_varying_media`)\n\n"
         "Abrupt temporal permittivity switch `eps1 -> eps2` on a 1D periodic FIT\n"
         "domain seeded with a single forward-travelling Yee eigenmode.\n"
         "`temporal_interface_results(sim)` extracts the time-refracted forward\n"
@@ -74,7 +74,7 @@ TEMPLATE_DOCS_TUTORIAL_A: dict[str, str] = {
         "residual `d_continuity_rel_err` against `wakis.time_varying.temporal_fresnel_coefficients`."
     ),
     "mie_cylinder_2d": (
-        "### 2D Mie cylinder scattering: `mie_cylinder_2d` (Ch03 · `03-04_mie_cylinder`)\n\n"
+        "### 2D Mie cylinder scattering: `mie_cylinder_2d` (Ch04 · `04-04_mie_cylinder`)\n\n"
         "Broadband total-field/scattered-field (`TFSFSource`) plane-wave scattering\n"
         "by a circular dielectric (`n_cyl >= 1`) or PEC (`n_cyl='pec'`) cylinder in\n"
         "2D for TM (`E_z` || axis) or TE (`H_z` || axis) polarization.\n"
@@ -84,7 +84,7 @@ TEMPLATE_DOCS_TUTORIAL_A: dict[str, str] = {
         "series (`wakis.analytic.cylinder_efficiencies` and `pec_cylinder_efficiencies`)."
     ),
     "single_slit_diffraction_2d": (
-        "### 2D single-slit diffraction: `single_slit_diffraction_2d` (Ch03 · `03-01_single_slit`)\n\n"
+        "### 2D single-slit diffraction: `single_slit_diffraction_2d` (Ch04 · `04-01_single_slit`)\n\n"
         "Plane-wave diffraction by a slit of width `slit_width` in a finite-thickness\n"
         "PEC screen (`screen_thickness > 0`) or conformal knife-edge PEC sheet\n"
         "(`screen_thickness = 0.0`) on a 2D graded mesh for `Ez` (TM_z) or `Hz`\n"
@@ -95,7 +95,7 @@ TEMPLATE_DOCS_TUTORIAL_A: dict[str, str] = {
         "Rayleigh-Sommerfeld and Fraunhofer diffraction theory."
     ),
     "dipole_near_mirror_2d": (
-        "### 2D dipole near mirror: `dipole_near_mirror_2d` (Ch04 · `04-03_dipole_near_mirror`)\n\n"
+        "### 2D dipole near mirror: `dipole_near_mirror_2d` (Ch05 · `05-03_dipole_near_mirror`)\n\n"
         "2D line dipole (`polarization` in `'y'`, `'x'`, `'z'`) at height `height`\n"
         "above a PEC ground plane (`mirror_type='pec'`) or dispersive Drude silver\n"
         "mirror (`mirror_type='drude_ag'`). `dipole_near_mirror_results(sim)`\n"
@@ -182,7 +182,7 @@ EXTRA_TEMPLATES: dict[str, TemplateEntry] = {
             "omega_ratio_analytic",
         ),
         curves=("t_s", "e_probe", "d_probe", "b_probe"),
-        validated_in="docs/mcp.md#ch02-temporal_interface_1d",
+        validated_in="docs/mcp.md#ch03-temporal_interface_1d",
         docs_md=TEMPLATE_DOCS_TUTORIAL_A["temporal_interface_1d"],
         touchstone_1port=False,
         fixed_steps=True,
@@ -205,7 +205,7 @@ EXTRA_TEMPLATES: dict[str, TemplateEntry] = {
             "rel_rms_error_Q_ext",
         ),
         curves=("x_size", "Q_sca", "Q_ext", "Q_abs", "Q_sca_mie", "C_sca_m", "C_ext_m"),
-        validated_in="docs/mcp.md#ch03-mie_cylinder_2d",
+        validated_in="docs/mcp.md#ch04-mie_cylinder_2d",
         docs_md=TEMPLATE_DOCS_TUTORIAL_A["mie_cylinder_2d"],
         touchstone_1port=False,
         spectra_curves=("Q_sca", "Q_ext", "Q_abs", "Q_sca_mie", "Q_ext_mie"),
@@ -235,7 +235,7 @@ EXTRA_TEMPLATES: dict[str, TemplateEntry] = {
             "I_fraunhofer",
             "I_rayleigh_sommerfeld",
         ),
-        validated_in="docs/mcp.md#ch03-single_slit_diffraction_2d",
+        validated_in="docs/mcp.md#ch04-single_slit_diffraction_2d",
         docs_md=TEMPLATE_DOCS_TUTORIAL_A["single_slit_diffraction_2d"],
         touchstone_1port=False,
         fixed_steps=True,
@@ -265,7 +265,7 @@ EXTRA_TEMPLATES: dict[str, TemplateEntry] = {
             "purcell_flux",
             "purcell_analytic",
         ),
-        validated_in="docs/mcp.md#ch04-dipole_near_mirror_2d",
+        validated_in="docs/mcp.md#ch05-dipole_near_mirror_2d",
         docs_md=TEMPLATE_DOCS_TUTORIAL_A["dipole_near_mirror_2d"],
         touchstone_1port=False,
         fixed_steps=True,

@@ -30,6 +30,7 @@ import scipy.sparse.linalg as sla
 from scipy.constants import epsilon_0 as EPS0
 from scipy.constants import mu_0 as MU0
 
+from .._arpack import arpack_v0
 from .media import (
     assemble_subgrid_media,
     dispersive_dt_max,
@@ -532,6 +533,7 @@ class SubgridFIT3D:
         kk = min(A.shape[0] - 2, k + 8)
         lam = sla.eigsh(A, k=kk, M=sp.diags(D).tocsc(), sigma=sigma, which="LA",
                         ncv=min(A.shape[0] - 1, max(4 * kk, 40)), tol=1e-12,
+                        v0=arpack_v0(A.shape[0], A.dtype),
                         return_eigenvectors=False)  # fmt: skip
         return (np.sort(np.sqrt(np.abs(lam))) / (2 * np.pi))[:k]
 

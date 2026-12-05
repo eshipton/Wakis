@@ -1,0 +1,12 @@
+{
+ "T15": {
+  "pred_vg_kshift_over_2pi_thz": 0.6694258335202425,
+  "meas_dfc_change_pass1_thz": 0.6662322507210313,
+  "ratio": 0.9952293702464133
+ },
+ "T30": {
+  "pred_vg_kshift_over_2pi_thz": 0.16735645838006064,
+  "meas_dfc_change_pass1_thz": 0.167249423736125,
+  "ratio": 0.9993604391191611
+ }
+}

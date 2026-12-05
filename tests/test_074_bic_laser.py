@@ -4,8 +4,8 @@
 # ########################################### #
 
 """
-Validation and mutation test suite for Tutorial 7.9:
-`tutorials/07_light_sources/07-09_bic_laser/bic_laser.py`.
+Validation and mutation test suite for Tutorial 8.9:
+`tutorials/08_light_sources/08-09_bic_laser/bic_laser.py`.
 
 Covers:
 1. Infinite-lattice symmetry-protected BIC at Gamma (`Q(Gamma) > 10^7`),
@@ -23,7 +23,7 @@ Covers:
    clamping `Delta N / Delta N_th -> 1`, and finite-array far-field doughnut beam
    (`I(theta = 0 deg) = 0`), plus mutation checks (dropping `Gamma_conf`, dropping
    `n_Si`, corrupting `I_sat`, and breaking anti-phased dipole parity).
-4. Symmetry-breaking mutation (`alpha != 0`, reusing Tutorial 6.3): `Q_rad(alpha) = Q_0 * alpha^(-2)`
+4. Symmetry-breaking mutation (`alpha != 0`, reusing Tutorial 7.3): `Q_rad(alpha) = Q_0 * alpha^(-2)`
    lowers total `Q_tot(alpha, N)` and raises threshold gain quadratically
    `Delta g_th(alpha) = kappa_th * alpha^2` (slope `+2.0`), quenching lasing at
    fixed pump.
@@ -49,7 +49,7 @@ from wakis.resonances import harminv
 from wakis.sources import CurrentSource, GaussianSource
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TUT_DIR = REPO_ROOT / "tutorials" / "07_light_sources" / "07-09_bic_laser"
+TUT_DIR = REPO_ROOT / "tutorials" / "08_light_sources" / "08-09_bic_laser"
 DATA_DIR = TUT_DIR / "data"
 FIG_DIR = TUT_DIR / "figures"
 

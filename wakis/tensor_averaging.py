@@ -47,11 +47,17 @@ subpixel averaging" in the physics guide.
 """
 
 import types
+import warnings
+from typing import ClassVar
 
 import numpy as np
 from scipy.constants import c as c_light
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import LinearOperator, eigs
+
+from . import octants
+from ._arpack import arpack_v0
+from .step_registry import Phase, StepContext, StepModule
 
 # Per-octant positive-definiteness margin: lambda_min(I + O) >= 1 - _PD_LIMIT
 _PD_LIMIT = 0.99
@@ -108,13 +114,10 @@ class TensorOperator:
         solver : SolverFIT3D
             Solver before its first time step.
         """
+        self.solver = solver
         self.shape = (solver.Nx, solver.Ny, solver.Nz)
         self.N = solver.N
-        self.periodic = [
-            not (solver.use_mpi and a == 2)
-            and str(solver.bc_low[a]).lower() in ("periodic", "bloch")
-            for a in range(3)
-        ]
+        self.periodic = octants.periodic_axes(solver)
         self.phase = [complex(p) for p in getattr(solver, "bloch_phase", [1, 1, 1])]
         self.edges = np.zeros(0, dtype=np.int64)
         self.aniso = np.zeros(0)
@@ -125,6 +128,8 @@ class TensorOperator:
         self.n_clamped = 0
         self.mu_max = 0.0
         self.installed = False
+        self._module = None
+        self._warned_owners = set()
 
     # ------------------------------------------------------------- edge data
     def set_edges(self, edges, aniso, vec):
@@ -167,7 +172,7 @@ class TensorOperator:
 
     def _cells(self):
         """Primary cells (i, j, k) touching an anisotropic edge."""
-        nx, ny, nz = self.shape
+        nx, ny, _nz = self.shape
         e = self.edges
         comp, rest = np.divmod(e, self.N)
         k, rest = np.divmod(rest, nx * ny)
@@ -287,21 +292,15 @@ class TensorOperator:
             return
         self._assembled = None
         self._assemble(solver, ieps, W)
-        self._assembled = dict(
-            state=(self.periodic, self.phase, bool(solver.use_gpu),
-                   str(solver.E.array.dtype)),
-            edges=self.edges.copy(), aniso=self.aniso.copy(), vec=self.vec.copy(),
-            ieps=ieps,
-        )  # fmt: skip
+        self._assembled = {
+            "state": (self.periodic, self.phase, bool(solver.use_gpu),
+                      str(solver.E.array.dtype)),
+            "edges": self.edges.copy(), "aniso": self.aniso.copy(), "vec": self.vec.copy(),
+            "ieps": ieps,
+        }  # fmt: skip
 
     def _assemble(self, solver, ieps, W):
-        d = [
-            np.asarray(solver.grid.dx),
-            np.asarray(solver.grid.dy),
-            np.asarray(solver.grid.dz),
-        ]
-        # Periodic axes have one cell per sample; others one cell less
-        d = [np.resize(d[a], self.shape[a]) for a in range(3)]
+        d = octants.cell_widths(solver)
 
         cells = self._cells()
         if len(cells) == 0:
@@ -309,25 +308,13 @@ class TensorOperator:
                 solver, np.zeros(0, int), np.zeros(0, int), np.zeros(0), W, ieps
             )
             return
-        ci, cj, ck = cells.T
-        vol8 = d[0][ci] * d[1][cj] * d[2][ck] / 8
+        flats_all, vol8, wraps_all = octants.octant_triplets(solver, cells)
         recs_a, recs_b, recs_w = [], [], []
         self.n_clamped = 0
         self.mu_max = 0.0
-        for a, b, c in np.ndindex(2, 2, 2):
-            ix, wx = self._wrap(ci + a, 0)
-            jy, wy = self._wrap(cj + b, 1)
-            kz, wz = self._wrap(ck + c, 2)
-            flats = [
-                self._flat(0, ci, jy, kz),
-                self._flat(1, ix, cj, kz),
-                self._flat(2, ix, jy, ck),
-            ]
-            wraps = [
-                np.stack([np.zeros_like(wx), wy, wz], 1),
-                np.stack([wx, np.zeros_like(wy), wz], 1),
-                np.stack([wx, wy, np.zeros_like(wz)], 1),
-            ]
+        for o, (a, b, c) in enumerate(np.ndindex(2, 2, 2)):
+            flats = [flats_all[o, 0], flats_all[o, 1], flats_all[o, 2]]
+            wraps = [wraps_all[o, comp].T for comp in range(3)]
             data = [self._lookup(f) for f in flats]
             diag = []
             for comp in range(3):
@@ -444,32 +431,38 @@ class TensorOperator:
         """
         Insert the tensor correction after the solver's current `one_step`.
 
-        Couplings to edges of dispersive groups (corrected by their own ADE
-        update) are dropped first, so that the corrections act on disjoint
-        edges and commute.
+        Couplings to edges of E-edge material owners (dispersive, network,
+        nonlinear, gain, time-varying) are dropped first, so that the
+        corrections act on disjoint edges and commute.
         """
-        groups = getattr(solver, "_dispersive_groups", [])
-        exclude = [g["idx_host"] for g in groups]
-        net = getattr(solver, "dispersive_network", None)
-        if net is not None:  # dispersive subpixel network (diagonal only)
-            exclude.append(net.rows)
-        exclude = np.concatenate(exclude) if exclude else None
-        self.assemble(solver, exclude=exclude)
-        if self.installed:
-            return
-        fused = getattr(solver, "_fused_step", None)
-        if fused is not None and solver.one_step is fused:
-            # Fused GPU step: the correction runs as kernels around the step
-            from .gpu_fused import TensorHooks
+        self.solver = solver
+        update_owned_edge_sets(solver)
+        owned = owned_edges(solver)
+        if getattr(self, "_module", None) is not None and self._module._excluded.size:
+            owned = np.union1d(owned, self._module._excluded)
+        self.assemble(solver, exclude=owned)
+        _warn_excluded(self, solver, owned)
+        if solver.step_registry.composer == "legacy":
+            if self.installed:
+                return
+            fused = getattr(solver, "_fused_step", None)
+            if fused is not None and solver.one_step is fused:
+                # Fused GPU step: the correction runs as kernels around the step
+                from .gpu_fused import TensorHooks
 
-            hooks = TensorHooks(self, solver)
-            fused.pre.append(hooks.pre)
-            fused.post.append(hooks.post)
+                hooks = TensorHooks(self, solver)
+                fused.pre.append(hooks.pre)
+                fused.post.append(hooks.post)
+                self.installed = True
+                return
+            solver._one_step_untensored = solver.one_step
+            solver.one_step = types.MethodType(one_step_tensor, solver)
             self.installed = True
-            return
-        solver._one_step_untensored = solver.one_step
-        solver.one_step = types.MethodType(one_step_tensor, solver)
-        self.installed = True
+        else:
+            if getattr(self, "_module", None) is None:
+                self._module = TensorModule(self, solver)
+            solver.step_registry.register(self._module)
+            self.installed = True
 
     def correct(self, solver, e_old):
         """E <- E* + K'(E* - E) on the coupled edges, after the base step."""
@@ -480,17 +473,301 @@ class TensorOperator:
         E[r] += self.Kp @ delta
 
 
+def _apply_tensor(solver, e_old):
+    """Apply the post-step tensor permittivity correction on coupled E edges."""
+    op = solver.tensor_operator
+    if op.rows.size:
+        op.correct(solver, e_old)
+
+
 def one_step_tensor(solver):
     """Diagonal solver step followed by the tensor correction (bound method)."""
     op = solver.tensor_operator
     e_old = solver.E.array[op.rows_dev]
     solver._one_step_untensored()
-    if op.rows.size:
-        op.correct(solver, e_old)
+    _apply_tensor(solver, e_old)
     if solver.use_mpi and solver.grid.use_mpi:
         # Ghost layers must hold the corrected neighbour values (on every
         # rank, also those without coupled edges: the exchange is collective)
         solver._mpi_communicate(solver.E)
+
+
+class TensorModule(StepModule):
+    """
+    Step-registry module for full-tensor subpixel permittivity averaging.
+
+    Parameters
+    ----------
+    op_or_solver : TensorOperator or SolverFIT3D
+        Either the `TensorOperator` instance or the `SolverFIT3D` instance
+        holding ``solver.tensor_operator``.
+    solver : SolverFIT3D, optional
+        Owning solver instance when ``op_or_solver`` is a `TensorOperator`.
+    """
+
+    name: str = "tensor"
+    phase: Phase = Phase.E_CONSTITUTIVE
+    order: int = 10
+    field: str | None = "E"
+    owner_policy: str = "yield"
+    star_policy: str = "own"
+    backends: frozenset = frozenset({"numpy", "cupy", "fused", "mkl"})
+    mpi: str = "replica"
+    halo: tuple = ("E",)
+    is_linear: bool = True
+    runs_inline: bool = False
+    needs_clock: bool = False
+    supports: ClassVar[dict] = {}
+    rejects: ClassVar[dict] = {}
+
+    def __init__(self, op_or_solver, solver=None):
+        if isinstance(op_or_solver, TensorOperator):
+            self.op = op_or_solver
+            self.solver = (
+                solver if solver is not None else getattr(op_or_solver, "solver", None)
+            )
+        else:
+            self.solver = op_or_solver
+            self.op = getattr(op_or_solver, "tensor_operator", None)
+        self._excluded = np.zeros(0, dtype=np.int64)
+        self._hooks = None
+
+    def rows(self) -> np.ndarray:
+        """Return sorted unique host ``int64`` flat indices of the coupled E edges."""
+        if self.op is None or self.op.rows is None:
+            return np.empty(0, dtype=np.int64)
+        return np.asarray(self.op.rows, dtype=np.int64)
+
+    def restrict(self, lost_rows: np.ndarray) -> None:
+        """
+        Relinquish ``lost_rows`` to a non-yield owner by re-assembling ``K'`` without them.
+
+        Parameters
+        ----------
+        lost_rows : np.ndarray
+            Flat E-edge row indices claimed by another module.
+        """
+        lost = np.asarray(lost_rows, dtype=np.int64)
+        if lost.size == 0 or self.op is None or self.solver is None:
+            return
+        self._excluded = np.union1d(self._excluded, lost)
+        owned = np.union1d(owned_edges(self.solver), self._excluded)
+        self.op.assemble(self.solver, exclude=owned)
+
+    def capture(self, ctx: StepContext):
+        """
+        Capture ``E^n`` on the coupled edges before the base step.
+
+        Parameters
+        ----------
+        ctx : StepContext
+            Active step context.
+
+        Returns
+        -------
+        ndarray
+            Copy of ``solver.E.array[op.rows_dev]`` [V/m].
+        """
+        return ctx.solver.E.array[self.op.rows_dev]
+
+    def apply(self, ctx: StepContext) -> None:
+        """
+        Apply the post-step tensor permittivity correction on the coupled edges.
+
+        Parameters
+        ----------
+        ctx : StepContext
+            Active step context holding ``ctx.old[self]`` [V/m].
+        """
+        _apply_tensor(ctx.solver, ctx.old[self])
+
+    def fused_hooks(self, fused) -> tuple | None:
+        """
+        Return ``(pre, post)`` device-only callables from `TensorHooks`.
+
+        Parameters
+        ----------
+        fused : FusedStep
+            Active fused GPU step instance.
+
+        Returns
+        -------
+        tuple of (callable, callable)
+            Pre-step gather and post-step CSR correction callables.
+        """
+        from .gpu_fused import TensorHooks
+
+        if self._hooks is None:
+            solver = getattr(fused, "solver", None) or self.solver
+            self._hooks = TensorHooks(self.op, solver)
+        return (self._hooks.pre, self._hooks.post)
+
+    def state(self) -> dict:
+        """Return auxiliary state dictionary (empty for the memoryless tensor operator)."""
+        return {}
+
+    def set_state(self, state: dict) -> None:
+        """No-op state restore (tensor averaging has no auxiliary state arrays)."""
+
+    def reset(self) -> None:
+        """Reset transient increment cache on the tensor operator."""
+        if self.op is not None:
+            self.op.last_increment = None
+
+    @classmethod
+    def estimate_bytes(cls, n_rows: int, dtype="float64", **params) -> dict:
+        """
+        Estimate memory usage [B] for ``n_rows`` tensor-coupled electric edges.
+
+        Formula
+        -------
+        * State arrays: ``0`` [B] (stateless operator).
+        * Per-step capture: ``n_rows * itemsize`` [B].
+
+        Parameters
+        ----------
+        n_rows : int
+            Number of coupled electric edges.
+        dtype : data-type, optional
+            Field data type (default ``"float64"``).
+        **params
+            Unused keyword parameters accepted for uniform signature.
+
+        Returns
+        -------
+        dict
+            ``{"host": 0, "device": 0, "transient": int}`` [B].
+        """
+        n = int(n_rows)
+        itemsize = int(np.dtype(dtype).itemsize)
+        return {"host": 0, "device": 0, "transient": n * itemsize}
+
+    def transpose(self, stepper) -> object | None:
+        """
+        Return the exact Hermitian transpose block `_TensorTranspose` for ``stepper``.
+
+        Parameters
+        ----------
+        stepper : AdjointStepper
+            Adjoint time stepper instance.
+
+        Returns
+        -------
+        _TensorTranspose
+            Hermitian transpose block on the coupled edges.
+        """
+        from .inverse.adjoint import _TensorTranspose
+
+        solver = getattr(stepper, "solver", None) or self.solver
+        return _TensorTranspose(self.op, solver)
+
+
+_GROUP_OWNERS = (
+    ("dispersive_e", "_dispersive_groups"),
+    ("nonlinear", "_nonlinear_groups"),
+    ("gain", "_gain_groups"),
+    ("time_varying_e", "_time_varying_groups"),
+)
+
+
+def update_owned_edge_sets(solver):
+    """
+    Recompute ``solver._owned_edge_sets`` from the live E-edge material groups.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Solver instance whose E-edge owner registry is refreshed in place.
+
+    Returns
+    -------
+    dict of (str, ndarray of int64)
+        Mapping from active owner name to its sorted flat E indices.
+    """
+    owners = getattr(solver, "_owned_edge_sets", None)
+    if owners is None:
+        owners = {}
+        solver._owned_edge_sets = owners
+    else:
+        owners.clear()
+    for name, attr in _GROUP_OWNERS:
+        groups = getattr(solver, attr, None) or ()
+        parts = [
+            np.asarray(g["idx_host"], dtype=np.int64)
+            for g in groups
+            if len(g["idx_host"])
+        ]
+        if parts:
+            owners[name] = np.unique(np.concatenate(parts))
+    net = getattr(solver, "dispersive_network", None)
+    if net is not None and len(net.rows):
+        owners["network"] = np.unique(np.asarray(net.rows, dtype=np.int64))
+    return owners
+
+
+def owned_edges(solver):
+    """
+    Return the unique union of flat E indices in ``solver._owned_edge_sets``.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Solver instance holding ``_owned_edge_sets``.
+
+    Returns
+    -------
+    ndarray of int64
+        Sorted unique 1D array of owned flat E indices (empty if none).
+    """
+    owners = getattr(solver, "_owned_edge_sets", None) or {}
+    arrays = [np.asarray(v, dtype=np.int64) for v in owners.values() if len(v)]
+    if not arrays:
+        return np.zeros(0, dtype=np.int64)
+    return np.unique(np.concatenate(arrays))
+
+
+def _warn_excluded(op, solver, owned):
+    if owned is None or len(owned) == 0:
+        return
+    owners = getattr(solver, "_owned_edge_sets", None) or {}
+    names = tuple(k for k, v in owners.items() if len(v))
+    key = frozenset(names)
+    warned = getattr(op, "_warned_owners", None)
+    if warned is None:
+        warned = set()
+        op._warned_owners = warned
+    if key in warned:
+        return
+    warned.add(key)
+    label = ", ".join(names)
+    warnings.warn(
+        f"conformal='tensor': off-diagonal tensor coupling is dropped on "
+        f"{len(owned)} edges owned by [{label}] (diagonal-only there)",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+def refresh_exclusion(solver):
+    """
+    Update ``solver._owned_edge_sets`` and re-assemble the tensor operator if installed.
+
+    Parameters
+    ----------
+    solver : SolverFIT3D
+        Solver instance whose E-edge material groups were updated.
+    """
+    update_owned_edge_sets(solver)
+    op = getattr(solver, "tensor_operator", None)
+    if op is None or not op.installed:
+        return
+    owned = owned_edges(solver)
+    if getattr(op, "_module", None) is not None and op._module._excluded.size:
+        owned = np.union1d(owned, op._module._excluded)
+    op.assemble(solver, exclude=owned)
+    _warn_excluded(op, solver, owned)
+    if getattr(op, "_module", None) is not None:
+        solver.step_registry.register(op._module)
 
 
 def max_stable_dt(solver, op, tol=1e-3, method="lanczos"):
@@ -538,7 +815,14 @@ def max_stable_dt(solver, op, tol=1e-3, method="lanczos"):
     n = C.shape[1]
     dtype = np.result_type(solver.dtype, op.Kp_host.dtype)
     lin = LinearOperator((n, n), matvec=matvec, dtype=dtype)
-    lam = eigs(lin, k=1, which="LR", tol=tol, return_eigenvectors=False)[0]
+    lam = eigs(
+        lin,
+        k=1,
+        which="LR",
+        tol=tol,
+        v0=arpack_v0(n, dtype),
+        return_eigenvectors=False,
+    )[0]
     return 2.0 / np.sqrt(abs(lam.real) * (1.0 + 10 * tol))
 
 

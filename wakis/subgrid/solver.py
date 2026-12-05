@@ -47,6 +47,7 @@ from scipy.constants import epsilon_0 as EPS0
 from scipy.constants import mu_0 as MU0
 from scipy.sparse.linalg import LinearOperator, eigsh
 
+from .._arpack import arpack_v0
 from .shapes import Geometry
 
 __all__ = ["SubgridFIT2D"]
@@ -426,7 +427,14 @@ class SubgridFIT2D:
 
         n = self.n_dof
         op = LinearOperator((n, n), matvec=mv, dtype=self._dtype)
-        lam = eigsh(op, k=1, which="LA", tol=tol, return_eigenvectors=False)[0]
+        lam = eigsh(
+            op,
+            k=1,
+            which="LA",
+            tol=tol,
+            v0=arpack_v0(n, op.dtype),
+            return_eigenvectors=False,
+        )[0]
         return float(np.real(lam)) * (1 + 10 * tol)
 
     def stiffness(self, bloch_phase=None):

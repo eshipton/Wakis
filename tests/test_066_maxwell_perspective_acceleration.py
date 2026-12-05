@@ -1,4 +1,4 @@
-"""Tests for Tutorial 8.3 extension: 'A Maxwellian Perspective on Particle Acceleration' (job gem-z83basics).
+"""Tests for Tutorial 9.3 extension: 'A Maxwellian Perspective on Particle Acceleration' (job gem-z83basics).
 
 Covers:
 1. Part 0.1: Static-gap 2D (r, z) Gauss-Legendre quadrature U_int = -e E0 d (< 1e-6 rel error),
@@ -30,7 +30,7 @@ import pytest
 from scipy.constants import e as q_e
 
 ROOT = Path(__file__).resolve().parents[1]
-TUT_DIR = ROOT / "tutorials" / "08_vacuum_electronics" / "08-03_vacuum_laser_acceleration"
+TUT_DIR = ROOT / "tutorials" / "09_vacuum_electronics" / "09-03_vacuum_laser_acceleration"
 if str(TUT_DIR) not in sys.path:
     sys.path.insert(0, str(TUT_DIR))
 

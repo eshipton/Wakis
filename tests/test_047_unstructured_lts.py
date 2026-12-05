@@ -26,6 +26,7 @@ import scipy.sparse as sp
 from scipy.constants import c
 from scipy.sparse.linalg import eigsh
 
+from wakis._arpack import arpack_v0
 from wakis.unstructured import UnstructuredFIT2D, analytic, graded_disk_mesh
 from wakis.unstructured import lts as L
 
@@ -137,7 +138,16 @@ def k_modes(s, use_lts, semi=False, k=4):
     K = s.K @ L.lts_matrix(s.lts) if use_lts else s.K
     K = 0.5 * (K + K.T)
     shift = -1e-3 * s.K.diagonal().mean() / s.mass.mean()
-    w2 = np.sort(eigsh(K, k=k, M=sp.diags(s.mass), sigma=shift, which="LM")[0])
+    w2 = np.sort(
+        eigsh(
+            K,
+            k=k,
+            M=sp.diags(s.mass),
+            sigma=shift,
+            which="LM",
+            v0=arpack_v0(K.shape[0], K.dtype),
+        )[0]
+    )
     w2 = w2[w2 > 1e-6 * w2.max()]
     if semi:
         return np.sqrt(w2) / c

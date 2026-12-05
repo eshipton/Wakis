@@ -205,6 +205,27 @@ class _TensorTranspose:
         extra[self.idx] -= v
 
 
+def _check_adjoint_supported(solver):
+    """Raise NotImplementedError if the solver has a step the adjoint cannot transpose."""
+    unsupported = []
+    if getattr(solver, "_nonlinear_groups", None):
+        unsupported.append("nonlinear (wakis.nonlinear)")
+    if getattr(solver, "_gain_groups", None):
+        unsupported.append("gain (wakis.gain, wakis.gain_semiconductor)")
+    if getattr(solver, "_time_varying_groups", None) or getattr(
+        solver, "_time_varying_h_groups", None
+    ):
+        unsupported.append("time-varying (wakis.time_varying)")
+    if unsupported:
+        names = ", ".join(unsupported)
+        raise NotImplementedError(
+            f"The discrete adjoint does not support {names} yet (gradients would "
+            "be wrong); the forward run (record=False / no gradient) is still "
+            "valid until the planned step registry (milestone M7, tangent-linear "
+            "adjoints) is implemented."
+        )
+
+
 class AdjointStepper:
     _cpml_high_patched = True
 
@@ -252,6 +273,7 @@ class AdjointStepper:
             For ABC, PML, SIBC, active TFSF injection, lumped elements
             sharing edges with each other or with dispersive media, and, with
             MPI, for CPML, lumped elements and dispersive media.
+            Also raised for nonlinear, gain or time-varying media.
 
         Notes
         -----
@@ -259,6 +281,7 @@ class AdjointStepper:
         `ModeSource`, the source of a `LumpedPort`) do not depend on the state
         and do not enter the transposed step.
         """
+        _check_adjoint_supported(solver)
         if solver.activate_abc:
             raise NotImplementedError("The adjoint does not support ABC (Mur).")
         if solver.activate_pml:
@@ -1020,9 +1043,16 @@ class AdjointSimulation:
             [field units x s]. With MPI, the samples of all ranks are
             concatenated along the last axis in rank order (z for a
             `DFTMonitor`), identically on every rank.
+
+        Raises
+        ------
+        NotImplementedError
+            With ``record=True``, for nonlinear, gain or time-varying media.
         """
         rho = np.array(rho, dtype=float)
         solver = self.make_solver()
+        if record:
+            _check_adjoint_supported(solver)
         comm = self._comm(solver)
         self.design.apply(solver, rho)
         sources, monitors = copy.deepcopy((self.sources, self.monitors))
@@ -1508,6 +1538,7 @@ class AdjointSimulation:
             raise RuntimeError("Call forward before vjp.")
         if not getattr(self, "_recorded", True):
             raise RuntimeError("The last forward ran with record=False; rerun it.")
+        _check_adjoint_supported(self._solver)
         solver = self._solver
         comm = self._comm(solver)
         stepper = AdjointStepper(solver, self._elements)

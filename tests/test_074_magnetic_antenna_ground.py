@@ -3,7 +3,7 @@
 # Copyright (c) CERN, 2024.                   #
 # ########################################### #
 
-"""Regression and physics verification tests for Tutorial 4.8 (Magnetic antennas on and near a ground plane).
+"""Regression and physics verification tests for Tutorial 5.8 (Magnetic antennas on and near a ground plane).
 
 Covers:
 0. Magnetic Lorentz and Debye ADE dispersion (`wakis.dispersive`), Heaviside magnetic
@@ -38,10 +38,10 @@ from wakis.dispersive import Debye, DispersiveMaterial, Lorentz
 TUT_DIR = (
     Path(__file__).resolve().parent.parent
     / "tutorials"
-    / "04_radiation_and_antennas"
-    / "04-08_magnetic_antenna_ground"
+    / "05_radiation_and_antennas"
+    / "05-08_magnetic_antenna_ground"
 )
-_SPEC = importlib.util.spec_from_file_location("tut_04_08_helpers", TUT_DIR / "_helpers.py")
+_SPEC = importlib.util.spec_from_file_location("tut_05_08_helpers", TUT_DIR / "_helpers.py")
 assert _SPEC is not None and _SPEC.loader is not None
 h = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(h)

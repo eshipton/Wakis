@@ -1,0 +1,19 @@
+{
+ "source": "Cloud Billing Catalog API, service 6F81-5844-456A (Compute Engine), currency USD, retrieved 2026-12-04",
+ "skus": [
+  {
+   "description": "N2 Instance Ram running in Americas",
+   "usage": "OnDemand",
+   "usd": 0.004237,
+   "unit": "GiBy.h",
+   "sku": "5B01-D157-A097"
+  },
+  {
+   "description": "N2 Instance Core running in Americas",
+   "usage": "OnDemand",
+   "usd": 0.031611,
+   "unit": "h",
+   "sku": "BB77-5FDA-69D9"
+  }
+ ]
+}

@@ -1,0 +1,49 @@
+{
+ "_note": "Maxwell production box geometry copied from batch_prod/maxwell_prod/maxwell_prod_*.json (Batch dh-mxprod); prod_refs.py asserts its own derivation against these.",
+ "maxwell": {
+  "25": {
+   "100": {
+    "Nz": 12505,
+    "L_m": 0.000312625,
+    "dz_m": 2.5000000000000002e-08,
+    "dt_s": 7.500505789867418e-17,
+    "steps_per_pass": 26665,
+    "total_steps": 255885,
+    "n_passes": 10,
+    "k_probe_index": 4168
+   },
+   "150": {
+    "Nz": 18757,
+    "L_m": 0.00046892500000000003,
+    "dz_m": 2.5000000000000002e-08,
+    "dt_s": 7.500505789867418e-17,
+    "steps_per_pass": 39997,
+    "total_steps": 511770,
+    "n_passes": 13,
+    "k_probe_index": 6252
+   }
+  },
+  "12p5": {
+   "100": {
+    "Nz": 17361,
+    "L_m": 0.00021701250000000002,
+    "dz_m": 1.2500000000000001e-08,
+    "dt_s": 3.752009865231515e-17,
+    "steps_per_pass": 53305,
+    "total_steps": 736894,
+    "n_passes": 14,
+    "k_probe_index": 5787
+   },
+   "150": {
+    "Nz": 26041,
+    "L_m": 0.00032551250000000003,
+    "dz_m": 1.2500000000000001e-08,
+    "dt_s": 3.752009865231515e-17,
+    "steps_per_pass": 79956,
+    "total_steps": 1473787,
+    "n_passes": 18,
+    "k_probe_index": 8680
+   }
+  }
+ }
+}

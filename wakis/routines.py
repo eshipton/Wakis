@@ -130,6 +130,8 @@ class RoutinesMixin:
             self.source = source
         if monitors is not None:
             self.monitors = monitors
+        # Times in float64: n * dt in float32 rounds differently under NumPy 1.x and 2.x
+        times = np.arange(Nt) * float(self.dt)
 
         if save:
             hfs = {}
@@ -142,14 +144,14 @@ class RoutinesMixin:
                 else:
                     hfs[field] = h5py.File(field + ".h5", "w")
 
-            for hf in hfs:
+            for hf in hfs.values():
                 hf["x"], hf["y"], hf["z"] = self.x, self.y, self.z
                 hf["dx"], hf["dy"], hf["dz"] = (
                     self.dx,
                     self.dy,
                     self.dz,
                 )
-                hf["t"] = np.arange(0, Nt * self.dt, save_every * self.dt)
+                hf["t"] = times[::save_every]
 
             if subdomain is not None:
                 xx, yy, zz = subdomain
@@ -238,13 +240,13 @@ class RoutinesMixin:
                     ):
                         energy = self.field_energy()
                         energy_max = max(energy_max, energy)
-                        if m * self.dt > t_off and energy < decay * energy_max:
+                        if times[m] > t_off and energy < decay * energy_max:
                             self.Nt = m + 1
                             break
                 loop.close()
                 break
             for src in sources:
-                src.update(self, n * self.dt)
+                src.update(self, times[n])
 
             if save and n % save_every == 0:
                 for field in hfs.keys():
@@ -264,15 +266,15 @@ class RoutinesMixin:
 
             # Lumped elements correct their edges right after the step
             for post_step in post_steps:
-                post_step(self, n * self.dt)
+                post_step(self, times[n])
 
             for monitor in monitors:
-                monitor.update(self, n * self.dt)
+                monitor.update(self, times[n])
 
             if stop_when_energy_decayed is not None and n % int(check_every) == 0:
                 energy = self.field_energy()
                 energy_max = max(energy_max, energy)
-                if n * self.dt > t_off and energy < decay * energy_max:
+                if times[n] > t_off and energy < decay * energy_max:
                     self.Nt = n + 1
                     break
 
@@ -289,7 +291,7 @@ class RoutinesMixin:
 
             # Callback func(solver, t)
             if callback is not None:
-                callback(self, n * self.dt)
+                callback(self, times[n])
 
         # End
         if save:

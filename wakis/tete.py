@@ -57,6 +57,8 @@ from scipy.constants import c as c_light
 from scipy.sparse import bmat, csr_matrix, diags
 from scipy.sparse.linalg import LinearOperator, eigs
 
+from ._arpack import arpack_v0
+
 SCHEMES = ("yee", "tete")
 
 # Relative tolerance for "uniform" z spacing (magic time step well defined)
@@ -138,8 +140,8 @@ def _lam_max(B, A, tol=1e-8):
         return 0.0
     op = LinearOperator((n, n), matvec=lambda x: B @ (A @ x), dtype=A.dtype)
     try:
-        lam = eigs(op, k=1, which="LM", tol=tol, return_eigenvectors=False,
-                   maxiter=20 * n)[0]  # fmt: skip
+        lam = eigs(op, k=1, which="LM", tol=tol, v0=arpack_v0(n, op.dtype),
+                   return_eigenvectors=False, maxiter=20 * n)[0]  # fmt: skip
     except Exception:  # pragma: no cover - ARPACK failure: power iteration
         rng = np.random.default_rng(0)
         x = rng.standard_normal(n)

@@ -2822,7 +2822,7 @@ def generate_all_figures(data_dir=DATA_DIR, fig_dir=FIG_DIR):
 #    sub-5 nm metallic gaps ($\omega_p^2 / (\omega^2 - \beta_F^2 k^2 + i\gamma\omega)$),
 #    gyrotropic magnetoplasma/ferrite tensors, and nonlinear Kerr/saturable
 #    polarizations require spatial-derivative or nonlinear auxiliary equations
-#    (see Tutorial 2.3 and Chapter 8).
+#    (see Tutorial 2.3 and Chapter 9).
 #
 # > **Forward pointers:**
 # > - **Tutorial 2.2 (`02-02_fitting_measured_data`)** shows how to go from
@@ -2831,7 +2831,7 @@ def generate_all_figures(data_dir=DATA_DIR, fig_dir=FIG_DIR):
 # > - **Tutorial 2.3 (`02-03_magnetic_materials`)** extends the Lorentz and Debye
 # >   ADE formalism to magnetic permeability $\mu(\omega)$ derived from the
 # >   Landau–Lifshitz–Gilbert equation and Snoek's law.
-# > - **Tutorial 3.6 (`03-06_plasmonic_cylinder`)** benchmarks pole count versus
+# > - **Tutorial 4.6 (`04-06_plasmonic_cylinder`)** benchmarks pole count versus
 # >   localized surface-plasmon accuracy and runtime cost in 2D/3D scattering.
 #
 # ---

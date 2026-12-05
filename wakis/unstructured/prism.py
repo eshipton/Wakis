@@ -48,6 +48,7 @@ import scipy.sparse as sp
 from scipy.constants import epsilon_0 as eps_0
 from scipy.constants import mu_0
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
+from .._arpack import arpack_v0
 
 from ..dispersive import DispersiveMaterial
 from ._core import ETA_0, CapacitiveUpdate, check_dispersive_stability, max_eigenvalue
@@ -1168,6 +1169,7 @@ class PrismFIT3D:
             Kf, k=n_modes + 2, M=M, sigma=sigma, which="LM",
             OPinv=LinearOperator((n, n), matvec=op, dtype=float),
             ncv=max(4 * n_modes + 10, 40), tol=tol,
+            v0=arpack_v0(n, Kf.dtype),
         )  # fmt: skip
         keep = np.flatnonzero(w2 > 1e-6 * sigma)
         w2, vec = w2[keep], vec[:, keep]

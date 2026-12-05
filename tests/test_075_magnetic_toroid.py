@@ -1,4 +1,4 @@
-"""Tests for Tutorial 4.7 · The magnetic toroid: a closed magnetization loop radiates like an axial electric dipole."""
+"""Tests for Tutorial 5.7 · The magnetic toroid: a closed magnetization loop radiates like an axial electric dipole."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TUT_DIR = ROOT / "tutorials" / "04_radiation_and_antennas" / "04-07_magnetic_toroid"
+TUT_DIR = ROOT / "tutorials" / "05_radiation_and_antennas" / "05-07_magnetic_toroid"
 if str(TUT_DIR) not in sys.path:
     sys.path.insert(0, str(TUT_DIR))
 

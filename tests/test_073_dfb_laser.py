@@ -1,4 +1,4 @@
-"""Tests for Tutorial 7.7: DFB laser with a quarter-wave phase shift."""
+"""Tests for Tutorial 8.7: DFB laser with a quarter-wave phase shift."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-TUT_DIR = ROOT / "tutorials" / "07_light_sources" / "07-07_dfb_laser"
+TUT_DIR = ROOT / "tutorials" / "08_light_sources" / "08-07_dfb_laser"
 _SPEC = importlib.util.spec_from_file_location("_helpers_073_dfb", TUT_DIR / "_helpers.py")
 assert _SPEC is not None and _SPEC.loader is not None
 hlp = importlib.util.module_from_spec(_SPEC)

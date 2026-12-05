@@ -28,6 +28,8 @@ from scipy.constants import epsilon_0 as eps_0
 from scipy.sparse import diags
 from scipy.sparse.linalg import LinearOperator, eigsh
 
+from ._arpack import arpack_v0
+
 # Plane normal w -> in-plane axes (u, v), cyclic so that (u, v, w) is right-handed
 _CYCLIC = {0: (1, 2), 1: (2, 0), 2: (0, 1)}
 
@@ -1291,7 +1293,14 @@ def max_stable_dt(solver, tol=1e-3, method="lanczos"):
 
     n = C.shape[1]
     op = LinearOperator((n, n), matvec=matvec, dtype=solver.dtype)
-    lam = eigsh(op, k=1, which="LA", tol=tol, return_eigenvectors=False)[0]
+    lam = eigsh(
+        op,
+        k=1,
+        which="LA",
+        tol=tol,
+        v0=arpack_v0(n, op.dtype),
+        return_eigenvectors=False,
+    )[0]
     # The Lanczos estimate converges from below: add a margin of tol
     return 2.0 / np.sqrt(abs(lam) * (1.0 + 10 * tol))
 

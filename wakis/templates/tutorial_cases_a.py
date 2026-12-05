@@ -12,10 +12,10 @@ textbook:
 
 * Ch01 `oblique_dielectric_slab` (`tutorials/01_fields_on_a_grid/01-02_slab_rt`)
 * Ch02 `emi_shielding_slab` (`tutorials/02_materials/02-04_emi_shielding_materials`)
-* Ch02 `temporal_interface_1d` (`tutorials/02_materials/02-05_time_varying_media`)
-* Ch03 `mie_cylinder_2d` (`tutorials/03_diffraction_and_scattering/03-04_mie_cylinder`)
-* Ch03 `single_slit_diffraction_2d` (`tutorials/03_diffraction_and_scattering/03-01_single_slit`)
-* Ch04 `dipole_near_mirror_2d` (`tutorials/04_radiation_and_antennas/04-03_dipole_near_mirror`)
+* Ch03 `temporal_interface_1d` (`tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media`)
+* Ch04 `mie_cylinder_2d` (`tutorials/04_diffraction_and_scattering/04-04_mie_cylinder`)
+* Ch04 `single_slit_diffraction_2d` (`tutorials/04_diffraction_and_scattering/04-01_single_slit`)
+* Ch05 `dipole_near_mirror_2d` (`tutorials/05_radiation_and_antennas/05-03_dipole_near_mirror`)
 """
 
 from __future__ import annotations
@@ -1110,10 +1110,10 @@ def emi_shielding_results(sim: _EMIShieldingSlabSimulation) -> dict[str, Any]:
 
 
 # ===========================================================================
-# Chapter 02 · 02-05_time_varying_media: temporal_interface_1d
+# Chapter 03 · 03-04_time_varying_media: temporal_interface_1d
 # ===========================================================================
 class _TemporalInterfaceSimulation(Simulation):
-    """`Simulation` subclass for a 1D periodic temporal permittivity interface (Tutorial 2.5)."""
+    """`Simulation` subclass for a 1D periodic temporal permittivity interface (Tutorial 3.4)."""
 
     def __init__(
         self,
@@ -1412,7 +1412,7 @@ def temporal_interface_1d(
     **simulation_kwargs: Any,
 ) -> Simulation:
     """
-    1D temporal permittivity interface $\\varepsilon_1 \\to \\varepsilon_2$ (Tutorial 2.5).
+    1D temporal permittivity interface $\\varepsilon_1 \\to \\varepsilon_2$ (Tutorial 3.4).
 
     Seeds a forward-travelling 1D Yee harmonic mode $k_z = 2\\pi m / L_z$ in a
     periodic medium of relative permittivity `eps1`, applies an abrupt temporal
@@ -1542,7 +1542,7 @@ def temporal_interface_results(sim: _TemporalInterfaceSimulation) -> dict[str, A
 
 
 # ===========================================================================
-# Chapter 03 · 03-04_mie_cylinder: mie_cylinder_2d
+# Chapter 04 · 04-04_mie_cylinder: mie_cylinder_2d
 # ===========================================================================
 def pec_cylinder_efficiencies(
     x: np.ndarray | float, polarization: str = "TM"
@@ -1615,7 +1615,7 @@ def _pec_cylinder_rayleigh_efficiencies(
 
 
 class _MieCylinder2DSimulation(Simulation):
-    """`Simulation` subclass for 2D TF/SF Mie scattering by a cylinder (Tutorial 3.4)."""
+    """`Simulation` subclass for 2D TF/SF Mie scattering by a cylinder (Tutorial 4.4)."""
 
     def __init__(
         self,
@@ -1866,7 +1866,7 @@ def mie_cylinder_2d(
     **simulation_kwargs: Any,
 ) -> Simulation:
     """
-    2D Mie scattering by a dielectric or PEC circular cylinder via TF/SF (Tutorial 3.4).
+    2D Mie scattering by a dielectric or PEC circular cylinder via TF/SF (Tutorial 4.4).
 
     Launches a broadband plane-wave pulse through a `TFSFSource` box onto a
     cylinder of radius `radius` and refractive index `n_cyl` (or `'pec'`) and
@@ -2010,7 +2010,7 @@ def mie_cylinder_results(sim: _MieCylinder2DSimulation) -> dict[str, Any]:
 
 
 # ===========================================================================
-# Chapter 03 · 03-01_single_slit: single_slit_diffraction_2d
+# Chapter 04 · 04-01_single_slit: single_slit_diffraction_2d
 # ===========================================================================
 def fraunhofer_single_slit_pattern(
     theta_rad: np.ndarray | float,
@@ -2078,7 +2078,7 @@ def rayleigh_sommerfeld_single_slit_pattern(
 
 
 class _SingleSlit2DSimulation(Simulation):
-    """`Simulation` subclass for 2D single-slit diffraction in a PEC screen (Tutorial 3.1)."""
+    """`Simulation` subclass for 2D single-slit diffraction in a PEC screen (Tutorial 4.1)."""
 
     def __init__(
         self,
@@ -2342,7 +2342,7 @@ def single_slit_diffraction_2d(
     **simulation_kwargs: Any,
 ) -> Simulation:
     """
-    2D diffraction of a plane wave by a single slit in a PEC screen (Tutorial 3.1).
+    2D diffraction of a plane wave by a single slit in a PEC screen (Tutorial 4.1).
 
     Builds a 2D graded Cartesian FIT mesh snapped to the slit edges
     $x = \\pm a/2$ and PEC screen faces $y = \\pm t/2$ (or a conformal zero-thickness
@@ -2502,7 +2502,7 @@ def single_slit_results(sim: _SingleSlit2DSimulation) -> dict[str, Any]:
 
 
 # ===========================================================================
-# Chapter 04 · 04-03_dipole_near_mirror: dipole_near_mirror_2d
+# Chapter 05 · 05-03_dipole_near_mirror: dipole_near_mirror_2d
 # ===========================================================================
 def pec_mirror_purcell_2d(
     kh: np.ndarray | float, polarization: str = "y"
@@ -2628,7 +2628,7 @@ def _drude_ag_cps_purcell_2d(
 
 
 class _DipoleNearMirror2DSimulation(Simulation):
-    """`Simulation` subclass for a 2D line dipole above a PEC or Drude Ag mirror (Tutorial 4.3)."""
+    """`Simulation` subclass for a 2D line dipole above a PEC or Drude Ag mirror (Tutorial 5.3)."""
 
     def __init__(
         self,
@@ -2916,7 +2916,7 @@ def dipole_near_mirror_2d(
     **simulation_kwargs: Any,
 ) -> Simulation:
     """
-    2D line dipole at height $h$ above a PEC or Drude silver mirror (Tutorial 4.3).
+    2D line dipole at height $h$ above a PEC or Drude silver mirror (Tutorial 5.3).
 
     Computes the normalized radiated power (Purcell factor)
     $F_P(h/\\lambda) = P'(h/\\lambda) / P'_0$ across frequency via both local

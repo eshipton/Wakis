@@ -5,22 +5,22 @@
 
 """
 Reusable simulation template builders and result analyzers derived from
-Chapters 05-07 of the Wakis tutorial textbook:
+Chapters 07-08 of the Wakis tutorial textbook:
 
-- `soi_euler_bend` (`tutorials/05_guided_waves/05-02_euler_bend`):
+- `soi_euler_bend` (`tutorials/06_guided_waves/06-02_euler_bend`):
   2D effective-index (EIM) silicon-on-insulator (SOI) 90-degree hybrid Euler
   vs. circular waveguide bend (Fujisawa et al., Opt. Express 2017).
-- `soi_y_junction` (`tutorials/05_guided_waves/05-01_y_junction`):
+- `soi_y_junction` (`tutorials/06_guided_waves/06-01_y_junction`):
   2D effective-index (EIM) SOI 1x2 multimode spline Y-junction optical power
   splitter (Zhang et al., Opt. Express 2013).
-- `quasi_bic_metasurface` (`tutorials/06_periodic_structures/06-03_quasi_bic_metasurface`):
+- `quasi_bic_metasurface` (`tutorials/07_periodic_structures/07-03_quasi_bic_metasurface`):
   2D TE dimerized silicon bar-pair metasurface exhibiting a symmetry-protected
   bound state in the continuum (BIC) with Fano resonance and radiative quality
   factor scaling $Q_{\\mathrm{rad}} \\propto \\alpha^{-2}$ (Koshelev et al., PRL 2018).
-- `slanted_grating_coupler` (`tutorials/06_periodic_structures/06-05_slanted_grating_coupler`):
+- `slanted_grating_coupler` (`tutorials/07_periodic_structures/07-05_slanted_grating_coupler`):
   2D Floquet slanted/blazed high-index surface-relief in-coupler grating with
   Kottke conformal subpixel smoothing (Levola 2006; Wang & Ma 2023).
-- `dfb_laser_1d` (`tutorials/07_light_sources/07-07_dfb_laser`):
+- `dfb_laser_1d` (`tutorials/08_light_sources/08-07_dfb_laser`):
   1D index-coupled distributed-feedback (DFB) laser resonator with optional
   quarter-wave phase shift and saturable gain (Kogelnik & Shank 1972; Haus & Shank 1976).
 """
@@ -243,7 +243,7 @@ class _Photonic2DSimulation(Simulation):
 
 
 # ==============================================================================
-# 1. Ch05 `soi_euler_bend` (from tutorials/05_guided_waves/05-02_euler_bend)
+# 1. Ch06 `soi_euler_bend` (from tutorials/06_guided_waves/06-02_euler_bend)
 # ==============================================================================
 
 
@@ -257,7 +257,7 @@ def analytical_circular_bend_loss_db(
     """
     Conformal-mapping Gaussian mode-mismatch estimate of the two-junction
     transition insertion loss [dB] of a 90-degree circular waveguide bend of
-    radius `r_eff_m` [m] (`tutorials/05_guided_waves/05-02_euler_bend`).
+    radius `r_eff_m` [m] (`tutorials/06_guided_waves/06-02_euler_bend`).
 
     When `n_eff` is omitted (`None`), the 2D effective-index method (EIM)
     channel effective index is solved directly from `h_si` and `w_wg` at `wl`
@@ -295,7 +295,7 @@ def soi_euler_bend(
     """
     Compact 90-degree silicon-on-insulator (SOI) waveguide bend in the 2D
     effective-index method (EIM) with Kottke subpixel smoothing and a
-    mirror-symmetric graded Cartesian mesh (`05-02_euler_bend`).
+    mirror-symmetric graded Cartesian mesh (`06-02_euler_bend`).
 
     Models a single-mode silicon strip waveguide connecting an input waveguide
     along +x (`y = 0, x <= 0`) to an orthogonal output waveguide along +y
@@ -536,7 +536,7 @@ def soi_euler_bend_results(sim: _Photonic2DSimulation) -> dict[str, Any]:
 
 
 # ==============================================================================
-# 2. Ch05 `soi_y_junction` (from tutorials/05_guided_waves/05-01_y_junction)
+# 2. Ch06 `soi_y_junction` (from tutorials/06_guided_waves/06-01_y_junction)
 # ==============================================================================
 
 _Y_JUNCTION_KNOTS_UM = np.array(
@@ -560,7 +560,7 @@ def soi_y_junction(
     """
     1x2 silicon-on-insulator (SOI) Y-junction optical power splitter (Zhang et
     al., Opt. Express 21, 2013) in the 2D effective-index method (EIM) with
-    Kottke subpixel smoothing and a mirror-symmetric graded mesh (`05-01_y_junction`).
+    Kottke subpixel smoothing and a mirror-symmetric graded mesh (`06-01_y_junction`).
 
     Parameters
     ----------
@@ -843,7 +843,7 @@ def soi_y_junction_results(sim: _Photonic2DSimulation) -> dict[str, Any]:
 
 
 # ==============================================================================
-# 3. Ch06 `quasi_bic_metasurface` (from 06-03_quasi_bic_metasurface)
+# 3. Ch07 `quasi_bic_metasurface` (from 07-03_quasi_bic_metasurface)
 # ==============================================================================
 
 _LAMBDA_BIC_REF = 1.573885e-6
@@ -995,7 +995,7 @@ def _fit_fano_spectrum(freqs: np.ndarray, t_spec: np.ndarray) -> dict[str, float
 class _QuasiBICSimulation(Simulation):
     """
     2D TE FIT `Simulation` for the dimerized silicon bar-pair quasi-BIC
-    metasurface (`06-03_quasi_bic_metasurface`).
+    metasurface (`07-03_quasi_bic_metasurface`).
     """
 
     def __init__(
@@ -1134,7 +1134,7 @@ def quasi_bic_metasurface(
 ) -> Simulation:
     """
     2D TE symmetry-protected quasi-BIC silicon bar-pair dimer metasurface cell
-    (`06-03_quasi_bic_metasurface`, Koshelev et al., Phys. Rev. Lett. 121, 193903, 2018).
+    (`07-03_quasi_bic_metasurface`, Koshelev et al., Phys. Rev. Lett. 121, 193903, 2018).
 
     Two dielectric bars of thickness `h` centered at `x = +-d / 2` inside a
     sub-diffractive unit cell of period `p` have perturbed widths
@@ -1293,7 +1293,7 @@ def rcwa_qbic_fano_reference(
     Compute the 1D Fourier-modal RCWA Fano reflectance/transmittance spectra and
     Koshelev et al. (2018) Eq. (1) Fano resonance parameters (`f0_rcwa_hz`,
     `wavelength_rcwa_nm`, `Q_fano_rcwa`, `q_fano_rcwa`) for the dimerized
-    bar-pair quasi-BIC metasurface (`06-03_quasi_bic_metasurface`).
+    bar-pair quasi-BIC metasurface (`07-03_quasi_bic_metasurface`).
     """
     geom = _dimer_bar_geometry(alpha=alpha, p=p, d=d, w0=w0, h=h)
     p_val = float(geom["p"])
@@ -1457,7 +1457,7 @@ def quasi_bic_metasurface_results(sim: _QuasiBICSimulation) -> dict[str, Any]:
 
 
 # ==============================================================================
-# 4. Ch06 `slanted_grating_coupler` (from 06-05_slanted_grating_coupler)
+# 4. Ch07 `slanted_grating_coupler` (from 07-05_slanted_grating_coupler)
 # ==============================================================================
 
 
@@ -1472,7 +1472,7 @@ def bragg_slant_angle_deg(
     """
     Compute the geometric Bragg blaze/slant angle [deg] bisecting the incident
     ray in `n_inc` and the `order`-th diffracted ray inside `n_sub`
-    (`06-05_slanted_grating_coupler`).
+    (`07-05_slanted_grating_coupler`).
     """
     th_in = float(np.deg2rad(theta_inc_deg))
     sin_m = (
@@ -1504,7 +1504,7 @@ def rcwa_multilayer_1d(
     """
     Multi-layer 1D Fourier Modal Method (RCWA) for binary, slanted, and blazed
     gratings via enhanced transmittance-matrix recursion across `n_slices`
-    staircase-free Fourier slices (`06-05_slanted_grating_coupler`; Moharam et
+    staircase-free Fourier slices (`07-05_slanted_grating_coupler`; Moharam et
     al., J. Opt. Soc. Am. A 12, 1077, 1995).
     """
     freqs = np.atleast_1d(np.asarray(frequencies, dtype=float))
@@ -1781,7 +1781,7 @@ class _SlantedBlazedGratingCallback:
 class _SlantedGratingSimulation(Simulation):
     """
     2D Floquet-Bloch FIT `Simulation` for the slanted/blazed in-coupler grating
-    (`06-05_slanted_grating_coupler`).
+    (`07-05_slanted_grating_coupler`).
     """
 
     def __init__(
@@ -1914,7 +1914,7 @@ def slanted_grating_coupler(
 ) -> Simulation:
     """
     Slanted/blazed surface-relief waveguide in-coupler grating Floquet unit cell
-    with Kottke conformal subpixel smoothing (`06-05_slanted_grating_coupler`,
+    with Kottke conformal subpixel smoothing (`07-05_slanted_grating_coupler`,
     Wang & Ma 2023; Levola & Laakkonen 2007).
 
     Tilting the high-index dielectric ridge by `slant_deg` near the Bragg blaze
@@ -2234,7 +2234,7 @@ def slanted_grating_coupler_results(
 
 
 # ==============================================================================
-# 5. Ch07 `dfb_laser_1d` (from tutorials/07_light_sources/07-07_dfb_laser)
+# 5. Ch08 `dfb_laser_1d` (from tutorials/08_light_sources/08-07_dfb_laser)
 # ==============================================================================
 
 
@@ -2279,7 +2279,7 @@ def _cwt_characteristic_residual(
 def solve_cwt_uniform(kappa_l: float, m_order: int = 1) -> dict[str, float]:
     """
     Solve the Kogelnik & Shank (1972) coupled-wave threshold equation for a
-    uniform index-coupled DFB grating (`07-07_dfb_laser`).
+    uniform index-coupled DFB grating (`08-07_dfb_laser`).
     """
     kl = float(kappa_l)
     if kl <= 0.0:
@@ -2309,7 +2309,7 @@ def solve_cwt_uniform(kappa_l: float, m_order: int = 1) -> dict[str, float]:
 def solve_cwt_qws(kappa_l: float, m_order: int = 0) -> dict[str, float]:
     """
     Solve the Haus & Shank (1976) coupled-wave threshold equation for a
-    quarter-wave-shifted (`Phi = pi / 2`) DFB grating (`07-07_dfb_laser`).
+    quarter-wave-shifted (`Phi = pi / 2`) DFB grating (`08-07_dfb_laser`).
     """
     kl = float(kappa_l)
     if kl <= 0.0:
@@ -2419,7 +2419,7 @@ def _grating_modulation(
 
 class _DFBLaser1DSimulation(Simulation):
     """
-    1D index-coupled DFB laser resonator `Simulation` (`07-07_dfb_laser`).
+    1D index-coupled DFB laser resonator `Simulation` (`08-07_dfb_laser`).
     """
 
     def __init__(
@@ -2601,7 +2601,7 @@ def dfb_laser_1d(
 ) -> Simulation:
     """
     1D index-coupled distributed-feedback (DFB) laser resonator with optional
-    central phase shift and saturable gain (`07-07_dfb_laser`, Kogelnik & Shank
+    central phase shift and saturable gain (`08-07_dfb_laser`, Kogelnik & Shank
     1972; Haus & Shank 1976).
 
     Models a periodic refractive-index grating of pitch `Lambda = lam0 / (2 * n0)`

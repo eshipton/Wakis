@@ -10,7 +10,7 @@ Usage
 -----
     python tutorials/build.py                 # regenerate all notebooks (preserving outputs)
     python tutorials/build.py --check         # fail if a notebook is out of sync
-    python tutorials/build.py 03-04 --execute \\
+    python tutorials/build.py 04-04 --execute \\
         --args "--quick --cpu" --timeout 7200 # run it and store the outputs
 
 ``--execute`` runs the notebook with nbclient in its own folder (figures are

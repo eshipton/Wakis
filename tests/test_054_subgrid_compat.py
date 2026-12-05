@@ -11,7 +11,7 @@ Covers all 12 audited features with mutation checks that can fail:
 1. Dipole point sources and incoherent dipole ensembles;
 2. 2D Near-to-far transformation (`Near2FarMonitor2D` / `SubgridNear2FarMonitor`);
 3. Dispersive Drude metals with skin-depth patch refinement vs exact 2D
-   Sommerfeld/CPS integral (Tutorial 4.3 benchmark);
+   Sommerfeld/CPS integral (Tutorial 5.3 benchmark);
 4. Bloch-periodic boundaries (complex fields) and oblique plane waves vs TMM;
 5. Scattered-field plane waves and Floquet `SubgridDiffractionMonitor`;
 6. Harmonic inversion (`harminv`, `ResonanceMonitor` / `SubgridResonanceMonitor`);
@@ -350,9 +350,8 @@ def test_02_near2far_2d_parseval_slab_and_ground_plane():
     mut_leak_ratio = float(
         np.max(mon_g.far_field(-phi_up)["intensity"][0]) / np.max(raw_num)
     )
-    assert (
-        np.linalg.norm(inten_mut - inten_exact)
-        > 2.5 * np.linalg.norm(inten_num - inten_exact)
+    assert np.linalg.norm(inten_mut - inten_exact) > 2.5 * np.linalg.norm(
+        inten_num - inten_exact
     )
     assert np.max(mon_g.far_field(-phi_up)["intensity"][0]) > 0.01 * np.max(raw_num)
 
@@ -386,7 +385,7 @@ def test_02_near2far_2d_parseval_slab_and_ground_plane():
 # =========================================== 3. Dispersive Metals & Skin Depth
 def test_03_drude_metal_skin_depth_refinement_and_sommerfeld_e02():
     """
-    Tutorial 4.3 benchmark: horizontal dipole (`Ex` in TE) above a Drude metal mirror
+    Tutorial 5.3 benchmark: horizontal dipole (`Ex` in TE) above a Drude metal mirror
     with local skin-depth refinement (`refine_skin_depth`) vs the exact 2D
     Sommerfeld / CPS integral (`sommerfeld_2d_dipole_above_mirror`), including
     a resolution study in cells per skin depth.
@@ -444,9 +443,7 @@ def test_03_drude_metal_skin_depth_refinement_and_sommerfeld_e02():
         mesh = QuadMesh(
             x_c, y_c, ratio=plan.ratio, max_level=plan.max_level, refine=plan.refine
         )
-        sim = SubgridFIT2D(
-            mesh, geometry=geo, polarization="TE", pml=pml, cfl=0.85
-        )
+        sim = SubgridFIT2D(mesh, geometry=geo, polarization="TE", pml=pml, cfl=0.85)
         SubgridDipole((0.0, d_height), component="Ex", waveform=pulse).register(sim)
         mon = SubgridFluxMonitor(
             freqs, center=(0.0, d_height), size=(120e-9, 60e-9), n_pts=32
@@ -517,7 +514,9 @@ def test_04_bloch_periodic_energy_and_oblique_slab_tmm():
     bp = np.exp(-1j * 0.73 * np.pi)
     sim = SubgridFIT2D(mesh, polarization="TM", bloch_phase=bp, cfl=0.85)
     rng = np.random.default_rng(7)
-    sim.u = (rng.standard_normal(sim.n_dof) + 1j * rng.standard_normal(sim.n_dof)) * 1e-3
+    sim.u = (
+        rng.standard_normal(sim.n_dof) + 1j * rng.standard_normal(sim.n_dof)
+    ) * 1e-3
     sim.one_step()
     e0 = sim.energy()
     max_energy_rel_drift = 0.0
@@ -652,9 +651,7 @@ def test_05_diffraction_monitor_parseval_and_grating_orders():
         periodic_y=True,
     )
     pml = dict(box=(-0.8 * lam0, 0.8 * lam0, 0.0, Ly), R0=1e-7)
-    sim = SubgridFIT2D(
-        mesh, geometry=Geometry([tooth]), polarization="TM", pml=pml
-    )
+    sim = SubgridFIT2D(mesh, geometry=Geometry([tooth]), polarization="TM", pml=pml)
     pulse = GaussianSource(frequency=f0, fwidth=0.4 * f0)
     add_bloch_plane_wave(sim, x_src=-0.5 * lam0, src_time=pulse, theta_deg=0.0)
 
@@ -979,7 +976,9 @@ def test_07_pml_reflection_vs_angle_berenger_and_cpml():
         # Exact discrete Yee dispersion at (f0, ky)
         omega_disc = (2.0 / (C0 * dt_c)) * np.sin(np.pi * f0 * dt_c)
         ky_disc = (2.0 / h) * np.sin(0.5 * ky * h)
-        kx_d = float((2.0 / h) * np.arcsin(0.5 * h * np.sqrt(omega_disc**2 - ky_disc**2)))
+        kx_d = float(
+            (2.0 / h) * np.arcsin(0.5 * h * np.sqrt(omega_disc**2 - ky_disc**2))
+        )
 
         # Incident amplitude normalized by pulse spectrum S(f0), relative to 0 deg
         amp_norm = float(np.abs(ez_cr) / np.abs(pulse.fourier_transform(f0)))
@@ -1036,9 +1035,7 @@ def test_07_pml_reflection_vs_angle_berenger_and_cpml():
             "refl_berenger_db": {
                 f"{th:.1f}": refl_berenger_db[th] for th in (0.0, 30.0, 60.0)
             },
-            "refl_cpml_db": {
-                f"{th:.1f}": refl_cpml_db[th] for th in (0.0, 30.0, 60.0)
-            },
+            "refl_cpml_db": {f"{th:.1f}": refl_cpml_db[th] for th in (0.0, 30.0, 60.0)},
             "cart_ref_ky_rad_m": {
                 f"{th:.1f}": cart_ky_meas[th] for th in (0.0, 30.0, 60.0)
             },
@@ -1089,7 +1086,7 @@ def test_08_material_averaging_kottke_vs_strip_tilted_and_curved():
     """
     from scipy.sparse.linalg import eigsh
 
-    np.random.seed(0)
+    from wakis._arpack import arpack_v0
 
     # Tilted dielectric slab (angle ~ 28 deg) inside a 1 m x 1 m TE cavity
     theta = np.deg2rad(28.0)
@@ -1122,6 +1119,7 @@ def test_08_material_averaging_kottke_vs_strip_tilted_and_curved():
             M=__import__("scipy.sparse").sparse.diags(D_ref),
             sigma=1e16,
             which="LM",
+            v0=arpack_v0(K2_ref.shape[0], K2_ref.dtype),
             return_eigenvectors=False,
         )
         evals_ref = np.sort(evals_ref[evals_ref > 1e14])[:4]
@@ -1137,6 +1135,7 @@ def test_08_material_averaging_kottke_vs_strip_tilted_and_curved():
                 M=__import__("scipy.sparse").sparse.diags(D),
                 sigma=1e16,
                 which="LM",
+                v0=arpack_v0(K2.shape[0], K2.dtype),
                 return_eigenvectors=False,
             )
             ev = np.sort(ev[ev > 1e14])[:4]
@@ -1161,10 +1160,13 @@ def test_08_material_averaging_kottke_vs_strip_tilted_and_curved():
             M=__import__("scipy.sparse").sparse.diags(D_mut),
             sigma=1e16,
             which="LM",
+            v0=arpack_v0(K2_mut.shape[0], K2_mut.dtype),
             return_eigenvectors=False,
         )
         ev_mut = np.sort(ev_mut[ev_mut > 1e14])[:4]
-        err_mut_woff = float(np.linalg.norm(ev_mut - evals_ref) / np.linalg.norm(evals_ref))
+        err_mut_woff = float(
+            np.linalg.norm(ev_mut - evals_ref) / np.linalg.norm(evals_ref)
+        )
         assert err_mut_woff > err_strip
 
         avg_metrics[name] = {
@@ -1267,9 +1269,7 @@ def test_09_pec_shapes_and_static_conductivity(pol):
     sigma_val = 0.035  # S/m
     lossy_mat = DispersiveMaterial(eps_inf=2.25, sigma=sigma_val)
     flux_lossy = float(
-        transmitted_flux(
-            Geometry([Rect(0.0, L_slab, -1.0, Ly + 1.0, lossy_mat)])
-        )
+        transmitted_flux(Geometry([Rect(0.0, L_slab, -1.0, Ly + 1.0, lossy_mat)]))
     )
     tmm = transfer_matrix_slab_2d(
         freqs, L_slab, lossy_mat, theta_deg=0.0, polarization=pol
@@ -1315,7 +1315,6 @@ def test_10_exact_adjoint_pml_dot_product_and_s_parameter_gradient(pol):
        `SubgridMaterialGrid` densities `rho`, matching central finite
        differences to `< 1e-5`.
     """
-    np.random.seed(0)
     # --- Part A: Exact dot-product test of step_pml / step_pml_T with PML + Kottke
     x = np.linspace(-1.0, 1.0, 21)
     y = np.linspace(-1.0, 1.0, 21)
