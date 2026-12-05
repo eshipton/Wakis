@@ -33,18 +33,31 @@ def test_mpi_single_rank():
     assert np.isfinite(solver.E.toarray()).all()
 
 
-def test_mpi_rounds_uneven_node_count():
-    """Round up the global node count while preserving the domain bounds."""
+def test_mpi_rejects_uneven_uniform_node_count():
+    """
+    A uniform grid whose z node count is not divisible by the rank count raises
+    ValueError (it is not rounded); a divisible one keeps the serial z nodes and
+    gathers fields with the serial shape.
+    """
     MPI = pytest.importorskip("mpi4py.MPI")
     size = MPI.COMM_WORLD.Get_size()
     if size < 2:
         pytest.skip("run with multiple MPI ranks")
 
-    grid = GridFIT3D(0, 1, 0, 1, 0, 1, 4, 4, 2 * size + 1, use_mpi=True, verbose=0)
-    assert grid.NZ == 3 * size
-    np.testing.assert_allclose(grid.Z, np.linspace(0, 1, 3 * size))
-    assert grid.logger.grid["Nz"] == grid.NZ
-    np.testing.assert_allclose(grid.logger.grid["dz"], np.diff(grid.Z))
+    with pytest.raises(ValueError, match="not divisible by the number of MPI ranks"):
+        GridFIT3D(0, 1, 0, 1, 0, 1, 4, 4, 3 * size + 1, use_mpi=True, verbose=0)
+
+    grid = GridFIT3D(0, 1, 0, 1, 0, 1, 4, 4, 3 * size, use_mpi=True, verbose=0)
+    serial = GridFIT3D(0, 1, 0, 1, 0, 1, 4, 4, 3 * size, verbose=0)
+    assert grid.NZ == serial.Nz
+    np.testing.assert_array_equal(grid.Z, serial.z)
+    solver = SolverFIT3D(
+        grid, use_mpi=True, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0
+    )
+    E = solver.mpi_gather_asField("E")
+    if MPI.COMM_WORLD.Get_rank() == 0:
+        ser = SolverFIT3D(serial, bc_low=["pec"] * 3, bc_high=["pec"] * 3, verbose=0)
+        assert E.toarray().shape == ser.E.toarray().shape
 
 
 def test_mpi_custom_axes():
@@ -81,6 +94,17 @@ def test_mpi_custom_axes():
 
 @pytest.mark.slow
 class TestMPILossyCavity:
+    @pytest.fixture(autouse=True)
+    def _require_divisible_nz(self):
+        """The reference samples are for NZ = 140 z nodes, which needs 140 % size == 0."""
+        try:
+            from mpi4py import MPI
+        except ImportError:
+            return
+        size = MPI.COMM_WORLD.Get_size()
+        if 140 % size:
+            pytest.skip(f"reference data use NZ=140 z nodes, not divisible by {size} ranks")
+
     # Float32 regression samples with staggered primal/dual material masks.
     # fmt: off
     tol = dict(rtol=50e-3, atol=50e-3)

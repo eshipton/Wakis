@@ -94,10 +94,10 @@ class GridFIT3D(PlotMixin):
             Non-uniform grids are supported.
         use_mpi : bool, optional
             Enable MPI domain decomposition in the z direction. Default is False.
-            Requires more than one MPI rank. Uniform-grid Nz is rounded up to
-            a multiple of the rank count before the z coordinates are built.
-            Explicit z arrays must already have a length divisible by the rank
-            count; their coordinates are preserved.
+            Requires more than one MPI rank. The global z node count (uniform
+            Nz or the length of an explicit z array) must be divisible by the
+            rank count; otherwise a ValueError is raised (Nz is never rounded,
+            so the MPI grid equals the serial grid).
         use_mesh_refinement : bool, optional
             Enable mesh refinement based on snap points extracted from the STL solids.
             Default is False.
@@ -468,19 +468,24 @@ class GridFIT3D(PlotMixin):
             )
 
     def _adjust_Nz_for_mpi(self):
-        """Round a uniform grid's global node count before creating its z axis."""
-        nz = self.Nz
-        self._Nz_input = int(nz)  # requested count, before MPI rounding
+        """Check that a uniform grid's global z node count splits evenly over the ranks.
+
+        The z slabs are equal (``NZ // size`` nodes per rank), so the global node
+        count must be divisible by the number of ranks. The count is not rounded:
+        rounding would change ``dz`` and make the MPI grid differ from the serial
+        grid with the same arguments.
+        """
+        nz = int(self.Nz)
+        self._Nz_input = nz  # requested global node count
         if nz % self.size == 0:
             return nz
-
-        adjusted_nz = nz + self.size - nz % self.size
-        if self.rank == 0:
-            print(
-                f"\033[33m[!] MPI increased Nz from {nz} to {adjusted_nz} "
-                f"for {self.size} ranks; longitudinal spacing changed.\033[0m"
-            )
-        return adjusted_nz
+        lower = (nz // self.size) * self.size
+        upper = lower + self.size
+        hint = f"{lower} or {upper}" if lower >= self.size else f"{upper}"
+        raise ValueError(
+            f"Uniform grid Nz={nz} z nodes is not divisible by the number of MPI "
+            f"ranks ({self.size}); use Nz={hint} (Nz % size == 0)."
+        )
 
     def _partition_mpi_grid(self):
         """Partition the global z nodes after the MPI communicator is set up."""

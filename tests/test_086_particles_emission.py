@@ -1334,7 +1334,7 @@ def test_mpi_global_z_features_raise_on_every_rank():
             0.008,
             2,
             2,
-            8,
+            -(-8 // comm.Get_size()) * comm.Get_size(),
             use_mpi=True,
             verbose=0,
         )

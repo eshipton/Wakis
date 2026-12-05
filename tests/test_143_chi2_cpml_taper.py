@@ -464,12 +464,18 @@ def test_pec_box_no_cpml_bitwise_unchanged(monkeypatch):
     assert abs(w_0 - w_forced) > 1e-6 * abs(w_0)
 
 
+# z nodes of the MPI CPML case: 42 (divides 1, 2, 3 ranks), else 48 (divides 4)
+_MPI_CPML_NZ = 42 if 42 % MPI_SIZE == 0 else 48
+_MPI_CPML_ZMAX = 0.42 if _MPI_CPML_NZ == 42 else 0.5 * 47 * 0.84 / 41  # [m], dz = 0.84/41 m
+
+
 def _mpi_cpml_solver(monkeypatch, use_mpi: bool, dt: float | None = None):
-    """5 x 5 x 42 nodes (non-power-of-two, Nz divisible by 2 and 3), CPML in z."""
+    """5 x 5 x 42 nodes on z in [-0.42, 0.42] m (48 nodes on 4 ranks, same dz), CPML in z."""
     monkeypatch.setenv("WAKIS_STEP_COMPOSER", "registry")
     kw = {"use_mpi": True} if use_mpi else {}
+    zmax = _MPI_CPML_ZMAX
     grid = wakis.GridFIT3D(
-        -0.05, 0.05, -0.05, 0.05, -0.42, 0.42, 5, 5, 42, verbose=0, **kw
+        -0.05, 0.05, -0.05, 0.05, -zmax, zmax, 5, 5, _MPI_CPML_NZ, verbose=0, **kw
     )
     return wakis.SolverFIT3D(
         grid,
@@ -507,7 +513,7 @@ def _mpi_cpml_materials(emax: float, taper_cells: int = 10):
     )
     return [
         (crystal, None, None),
-        (kerr_top, (0.0, 0.0, 0.24), (0.06, 0.06, 0.14)),
+        (kerr_top, (0.0, 0.0, _MPI_CPML_ZMAX - 0.18), (0.06, 0.06, 0.14)),
     ]
 
 

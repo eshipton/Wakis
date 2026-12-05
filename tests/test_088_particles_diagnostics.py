@@ -1055,7 +1055,7 @@ def test_gpu_monitors_perform_no_host_sync_and_no_allocations(monkeypatch):
         zmax=0.08,
         Nx=6,
         Ny=6,
-        Nz=8,
+        Nz=8 * MPI.COMM_WORLD.Get_size(),  # Nz % size == 0
         verbose=0,
     )
     solver = SolverFIT3D(
@@ -1344,6 +1344,10 @@ def test_gpu_equals_cpu_all_monitors():
 
 @pytest.mark.skipif(
     not HAS_MPI_MULTI, reason="MPI test requires mpiexec -n >= 2"
+)
+@pytest.mark.skipif(
+    HAS_MPI_MULTI and 8 % MPI.COMM_WORLD.Get_size() != 0,
+    reason="the Nz=8 grid splits only over 2, 4 or 8 ranks",
 )
 def test_mpi_two_ranks_equals_serial_all_monitors(monkeypatch):
     """Verify 2-rank MPI .result() equals serial run (exact counts, float round-off).

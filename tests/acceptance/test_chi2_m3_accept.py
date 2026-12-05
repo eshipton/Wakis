@@ -110,7 +110,7 @@ def _host(a):
 # and a Kerr 'cell' + Raman box that lies in the last slab only.
 # ===========================================================================
 
-_NZ = 42  # nodes; divisible by 2 and 3 (whole slabs)
+_NZ = -(-42 // MPI_SIZE) * MPI_SIZE  # 42 z nodes (44 on 4 ranks): GridFIT3D needs Nz % size == 0
 _N_STEPS = 200
 
 

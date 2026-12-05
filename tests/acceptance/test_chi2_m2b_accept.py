@@ -1172,7 +1172,8 @@ def test_periodic_poling_cell_average_is_exact():
 
 def _cavity(use_mpi=False, dt=None, use_gpu=False):
     kw = {"use_mpi": True} if use_mpi else {}
-    grid = wakis.GridFIT3D(-0.1, 0.1, -0.1, 0.1, -0.3, 0.3, 7, 5, 42, verbose=0, **kw)
+    nz = -(-42 // MPI_SIZE) * MPI_SIZE  # 42 z nodes (44 on 4 ranks): GridFIT3D needs Nz % size == 0
+    grid = wakis.GridFIT3D(-0.1, 0.1, -0.1, 0.1, -0.3, 0.3, 7, 5, nz, verbose=0, **kw)
     return wakis.SolverFIT3D(grid, bc_low=["pec"] * 3, bc_high=["pec"] * 3, dt=dt, cfln=0.4,
                              use_gpu=use_gpu, verbose=0, **kw)
 

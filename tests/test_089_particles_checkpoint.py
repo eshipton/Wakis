@@ -167,6 +167,9 @@ def _build_coupled_case(
         ``load_checkpoint``.
     """
     xmin, ymin, ymax, zmin, zmax = -xmax, -0.06, 0.06, 0.0, 0.16
+    if use_mpi:  # GridFIT3D needs Nz % size == 0
+        size = _get_mpi().COMM_WORLD.Get_size()
+        nz = -(-nz // size) * size
     grid = GridFIT3D(
         xmin,
         xmax,

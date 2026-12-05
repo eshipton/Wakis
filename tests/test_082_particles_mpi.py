@@ -669,7 +669,8 @@ def _run_v3_cold_plasma(
     reverse_particles: bool = False,
 ):
     """Run a 1D-in-3D standing cold-plasma oscillation across MPI z-slabs."""
-    Nx, Ny, Nz = 2, 2, 32
+    size = MPI.COMM_WORLD.Get_size()
+    Nx, Ny, Nz = 2, 2, -(-32 // size) * size  # 32 z nodes (33 on 3 ranks): Nz % size == 0
     Lx, Ly, Lz = 0.02, 0.02, 0.32
     dz = Lz / (Nz - 1)
     # Standing mode m_z = 3 has sin(k_mode * z) = 0 at z = 0, Lz and near-maximal
@@ -786,6 +787,10 @@ def _run_v3_cold_plasma(
     }
 
 
+@pytest.mark.skipif(
+    MPI.COMM_WORLD.Get_size() not in (2, 4),
+    reason="the plasma oscillation crosses the slab boundaries of 2 and 4 ranks only",
+)
 def test_v3_cold_plasma_mpi_vs_serial():
     """V3/V8: Cold plasma oscillation across MPI z-slabs matches serial and conserves energy."""
     comm = MPI.COMM_WORLD
@@ -1047,13 +1052,14 @@ def test_mpi_mutations_fail(mutation, monkeypatch):
         use_mpi=True,
         verbose=0,
     )
-    z_faces = np.asarray([grid.Z[3], grid.Z[6], grid.Z[9]], dtype=np.float64)
+    k_faces = {3, 6, 9} | {r * (grid.NZ // grid.size) for r in range(1, grid.size)}
+    z_faces = np.asarray(grid.Z[sorted(k_faces)], dtype=np.float64)
     z0 = np.column_stack([z_faces - 1.5e-4, z_faces + 1.5e-4]).ravel()
     x0 = np.full_like(z0, 0.03)
     y0 = np.full_like(z0, 0.03)
     ux0 = np.full_like(z0, 0.25 * c)
     uy0 = np.full_like(z0, -0.25 * c)
-    uz0 = np.array([0.35 * c, -0.35 * c, 0.35 * c, -0.35 * c, 0.35 * c, -0.35 * c])
+    uz0 = np.tile([0.35 * c, -0.35 * c], z_faces.size)
     w0 = np.full_like(z0, 1.0e7)
     q_init = float(-e_charge * np.sum(w0))
 
@@ -1132,29 +1138,21 @@ def test_mpi_minimal_nz_two_per_rank_and_validation():
     with pytest.raises(ValueError, match="at least 2 owned z-cells"):
         ParticleSolver(solver_one_cell, species=[Species()], shape=1)
 
-    grid_non_div = GridFIT3D(
-        0.0,
-        0.04,
-        0.0,
-        0.04,
-        0.0,
-        0.04 * (2 * size + 1),
-        4,
-        4,
-        2 * size + 1,
-        use_mpi=True,
-        verbose=0,
-    )
-    solver_non_div = SolverFIT3D(
-        grid_non_div,
-        cfln=0.5,
-        bc_low=["periodic", "periodic", "pec"],
-        bc_high=["periodic", "periodic", "pec"],
-        use_mpi=True,
-        verbose=0,
-    )
-    with pytest.raises(ValueError, match="divisible by solver.size"):
-        ParticleSolver(solver_non_div, species=[Species()], shape=1)
+    # GridFIT3D itself rejects a non-divisible uniform Nz (it is never rounded)
+    with pytest.raises(ValueError, match="not divisible by the number of MPI ranks"):
+        GridFIT3D(
+            0.0,
+            0.04,
+            0.0,
+            0.04,
+            0.0,
+            0.04 * (2 * size + 1),
+            4,
+            4,
+            2 * size + 1,
+            use_mpi=True,
+            verbose=0,
+        )
 
     grid_min = GridFIT3D(
         0.0,
@@ -2689,7 +2687,7 @@ def test_multi_gpu_nccl_vs_pinned_mpi_single_step_bit_exact():
         y0 = np.full_like(z0, 0.03)
         ux0 = np.full_like(z0, 0.25 * c)
         uy0 = np.full_like(z0, -0.25 * c)
-        uz0 = np.array([0.35 * c, -0.35 * c, 0.35 * c, -0.35 * c, 0.35 * c, -0.35 * c])
+        uz0 = np.tile([0.35 * c, -0.35 * c], z_faces.size)
         w0 = np.full_like(z0, 1.0e7)
         sp = Species(name="electron", charge=-e_charge, mass=m_e, use_gpu=True)
         sp.add_particles(x=x0, y=y0, z=z0, ux=ux0, uy=uy0, uz=uz0, w=w0)
@@ -2771,13 +2769,14 @@ def test_multi_gpu_mutations_fail(mutation, monkeypatch):
         use_gpu=True,
         verbose=0,
     )
-    z_faces = np.asarray([grid.Z[3], grid.Z[6], grid.Z[9]], dtype=np.float64)
+    k_faces = {3, 6, 9} | {r * (grid.NZ // grid.size) for r in range(1, grid.size)}
+    z_faces = np.asarray(grid.Z[sorted(k_faces)], dtype=np.float64)
     z0 = np.column_stack([z_faces - 1.5e-4, z_faces + 1.5e-4]).ravel()
     x0 = np.full_like(z0, 0.03)
     y0 = np.full_like(z0, 0.03)
     ux0 = np.full_like(z0, 0.25 * c)
     uy0 = np.full_like(z0, -0.25 * c)
-    uz0 = np.array([0.35 * c, -0.35 * c, 0.35 * c, -0.35 * c, 0.35 * c, -0.35 * c])
+    uz0 = np.tile([0.35 * c, -0.35 * c], z_faces.size)
     w0 = np.full_like(z0, 1.0e7)
     q_init = float(-e_charge * np.sum(w0))
 

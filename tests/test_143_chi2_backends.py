@@ -357,12 +357,12 @@ def _pulse():
 @needs_mpi
 def test_mpi_middle_slab_cell_and_fixed_point_equal_serial(monkeypatch):
     """
-    Under MPI (2 and 3 ranks), a Kerr `'cell'` box confined to the middle slab
+    Under MPI (2, 3 and 4 ranks), a Kerr `'cell'` box confined to the middle slab
     and `method="fixed_point"` groups run 50 steps without deadlock and equal
     serial within `1e-12` relative with identical sweep counts.
     """
     n_steps = 50
-    nz = 30  # divisible by 2 and 3, non-power-of-two
+    nz = 36  # z nodes divisible by 2, 3 and 4 ranks, non-power-of-two
 
     probe = _small_solver(monkeypatch, nz=nz)
     dt = float(probe.dt)

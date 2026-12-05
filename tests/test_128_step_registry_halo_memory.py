@@ -470,7 +470,7 @@ def _attach_mpi_test_material(solver, family):
 )
 def test_mpi_matches_serial(monkeypatch, family):
     """
-    On a 7 x 5 x 30 PEC grid with a material box crossing the z-slab boundaries,
+    On a 7 x 5 x 36 PEC grid with a material box crossing the z-slab boundaries,
     150 steps under MPI match a serial run at the same `dt` to `max|a - b| < 1e-8 max|b|`.
     Control: the material changes the serial field by more than 1e-3 of its max.
     """
@@ -487,7 +487,7 @@ def test_mpi_matches_serial(monkeypatch, family):
             0.1,
             7,
             5,
-            30,  # divisible by 2 and 3 ranks (odd NZ: gather size differs, open item)
+            36,  # z nodes divisible by 2, 3 and 4 ranks (GridFIT3D requires Nz % size == 0)
             verbose=0,
             **kw,
         )
@@ -561,7 +561,7 @@ def test_mpi_one_exchange_per_step(monkeypatch):
             0.1,
             7,
             5,
-            30,
+            36,
             use_mpi=True,
             verbose=0,
             **stl_kw,

@@ -255,10 +255,11 @@ def test_pec_only_adjoint_dot_product(bc):
 
 # ----------------------------------------------------------- MPI consistency
 def _mpi_solver(use_mpi):
-    """PEC-only conformal ball across the MPI slab interface (14 x 14 x 16)."""
+    """PEC-only conformal ball across the MPI slab interface (14 x 14 x 16 nodes, z rounded up to a multiple of the rank count)."""
     kw = {"use_mpi": True} if use_mpi else {}
+    size = _mpi_ranks().COMM_WORLD.Get_size()
     grid = wakis.GridFIT3D(
-        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 14, 14, 16,
+        -0.1, 0.1, -0.1, 0.1, -0.1, 0.1, 14, 14, -(-16 // size) * size,
         stl_solids={"ball": pv.Sphere(radius=0.043, center=(0.021, -0.013, 0.008))},
         stl_materials={"ball": "pec"}, conformal="pec", verbose=0, **kw,
     )  # fmt: skip

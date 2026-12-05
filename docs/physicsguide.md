@@ -2660,6 +2660,7 @@ Wakis supports heterogeneous architecture computing thanks to open-source packag
 - Drop-in replacement of NumPy/SciPy operations when `use_gpu=True`
 - **MPI parallelization** using [**mpi4py**](https://mpi4py.readthedocs.io/)
 - Efficient longitudinal domain decomposition with ghost-cell synchronization
+- Equal $`z`$ slabs: the global $`z`$ node count must be divisible by the number of ranks (`Nz % size == 0`, uniform or explicit `z`), otherwise `GridFIT3D` raises a `ValueError`; it is never rounded, so an MPI run uses the same grid as the serial run
 - Seamless integration with **multi-GPU** setups using both `cupy` and `mpi4py` memory passing protocols
 
 ```{note}
