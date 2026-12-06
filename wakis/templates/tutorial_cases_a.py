@@ -12,7 +12,7 @@ textbook:
 
 * Ch01 `oblique_dielectric_slab` (`tutorials/01_fields_on_a_grid/01-02_slab_rt`)
 * Ch02 `emi_shielding_slab` (`tutorials/02_materials/02-04_emi_shielding_materials`)
-* Ch03 `temporal_interface_1d` (`tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media`)
+* Ch03 `temporal_interface_1d` (`tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media`)
 * Ch04 `mie_cylinder_2d` (`tutorials/04_diffraction_and_scattering/04-04_mie_cylinder`)
 * Ch04 `single_slit_diffraction_2d` (`tutorials/04_diffraction_and_scattering/04-01_single_slit`)
 * Ch05 `dipole_near_mirror_2d` (`tutorials/05_radiation_and_antennas/05-03_dipole_near_mirror`)
@@ -1110,10 +1110,10 @@ def emi_shielding_results(sim: _EMIShieldingSlabSimulation) -> dict[str, Any]:
 
 
 # ===========================================================================
-# Chapter 03 · 03-04_time_varying_media: temporal_interface_1d
+# Chapter 03 · 03-06_time_varying_media: temporal_interface_1d
 # ===========================================================================
 class _TemporalInterfaceSimulation(Simulation):
-    """`Simulation` subclass for a 1D periodic temporal permittivity interface (Tutorial 3.4)."""
+    """`Simulation` subclass for a 1D periodic temporal permittivity interface (Tutorial 3.6)."""
 
     def __init__(
         self,
@@ -1412,7 +1412,7 @@ def temporal_interface_1d(
     **simulation_kwargs: Any,
 ) -> Simulation:
     """
-    1D temporal permittivity interface $\\varepsilon_1 \\to \\varepsilon_2$ (Tutorial 3.4).
+    1D temporal permittivity interface $\\varepsilon_1 \\to \\varepsilon_2$ (Tutorial 3.6).
 
     Seeds a forward-travelling 1D Yee harmonic mode $k_z = 2\\pi m / L_z$ in a
     periodic medium of relative permittivity `eps1`, applies an abrupt temporal

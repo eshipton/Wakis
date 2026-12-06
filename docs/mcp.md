@@ -123,7 +123,7 @@ Registered in `wakis/mcp_server/registry_tutorial_a.py` (`EXTRA_TEMPLATES`) and 
 
 #### Ch03 `temporal_interface_1d`
 
-- **Tutorial source:** [`tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media`](../tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media) (Chapter 03: *Nonlinear and Time-Varying Materials — Time-Varying Media*).
+- **Tutorial source:** [`tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media`](../tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media) (Chapter 03: *Nonlinear and Time-Varying Materials — Time-Varying Media*).
 - **Builder & analyzer:** `wakis.templates.tutorial_cases_a.temporal_interface_1d`, `temporal_interface_results`.
 - **Parameters & defaults:**
   - `eps1`: `2.25` `[-]` — Initial relative permittivity before the temporal step ($n_1 = 1.5$).

@@ -1,0 +1,36 @@
+{
+  "config": {
+    "phi_target_rad": 0.0,
+    "length_m": 0.0009,
+    "t0_s": 4e-14,
+    "cells_per_wavelength": 40,
+    "courant": 0.9,
+    "box_t0": 10.0,
+    "chi3_m2_v2": 2e-19,
+    "chi3_sign": 1.0,
+    "degeneracy_factor": 1.0,
+    "snapshot": false,
+    "name": "lin_disp_t40fs",
+    "extra": {}
+  },
+  "derived": {
+    "n0": 1.457172382167378,
+    "dz_m": 2.6592598428446592e-08,
+    "dt_s": 7.98330243037733e-17,
+    "vg_m_s": 203025495.21829405,
+    "nz": 3054,
+    "box_m": 8.121379560047589e-05,
+    "n2_m2_w": 2.6613375584673266e-17,
+    "peak_intensity_w_m2": 0.0,
+    "e0_v_m": 1.0,
+    "delta_n_peak": 0.0,
+    "t_arrive_s": 4.432940794122016e-12,
+    "t_window_s": 4.00017719514263e-13,
+    "n_steps": 58035,
+    "k_d_rad_m": 5910632.637848117
+  },
+  "distance_m": 0.0008999999012123465,
+  "z_probe_m": 4.725504740734959e-05,
+  "wall_time_s": 185.94266507399993,
+  "preflight_seconds": 6.956041905882352
+}

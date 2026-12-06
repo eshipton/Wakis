@@ -1,0 +1,15 @@
+{
+ "summary": {
+  "rel_err_lc_lattice": 0.00010711575878296729,
+  "rel_err_lc_svea": 0.01965982942441248,
+  "dk_over_2_k2_plus_2k1": 0.0204392264876479,
+  "max_phase_res_lattice": 0.0011048156316282678,
+  "max_phase_res_svea": 0.03874280695569939,
+  "a1_ripple": 7.968145768755264e-06,
+  "wall_time_s": 15.084577548999988
+ },
+ "lc_over_dz": 117.2068971413002,
+ "source": "studies/chi2-maker",
+ "task": "study_baseline",
+ "task_wall_s": 15.098086449000022
+}

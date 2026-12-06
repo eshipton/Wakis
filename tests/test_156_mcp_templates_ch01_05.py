@@ -9,7 +9,7 @@ and `wakis.mcp_server.registry_tutorial_a`):
 
 1. `oblique_dielectric_slab` (Ch01 `01-02_slab_rt`)
 2. `emi_shielding_slab` (Ch02 `02-04_emi_shielding_materials`)
-3. `temporal_interface_1d` (Ch03 `03-04_time_varying_media`)
+3. `temporal_interface_1d` (Ch03 `03-06_time_varying_media`)
 4. `mie_cylinder_2d` (Ch04 `04-04_mie_cylinder`)
 5. `single_slit_diffraction_2d` (Ch04 `04-01_single_slit`)
 6. `dipole_near_mirror_2d` (Ch05 `05-03_dipole_near_mirror`)
@@ -729,7 +729,7 @@ def test_3_physics_temporal_interface_1d(
     shared_tutorial_runs: dict[str, dict[str, Any]],
 ) -> None:
     """
-    (3c) Ch03 `temporal_interface_1d` (`03-04_time_varying_media`):
+    (3c) Ch03 `temporal_interface_1d` (`03-06_time_varying_media`):
     Check forward (`tau_E`, `tau_D`) and signed backward (`rho_E`, `rho_D`) wave
     amplitudes, post-switch frequency shift `omega_2 / omega_1 = n_1 / n_2`
     measured from the field trace, wave-action conservation, and the discrete

@@ -1,0 +1,3 @@
+# Group summaries are intermediate (merged into ../summary.json by run_batch.py --merge); fetch them from
+# gs://cloud-code-511302-autoresearch/runs/tut31-{main,fine,reana}-1/out.tgz to re-merge.
+batch/*/summary_*.json

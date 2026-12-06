@@ -357,7 +357,7 @@ def test_taper_only_where_material_reaches_cpml(monkeypatch, coupling):
     A Kerr box ending about 4.7 cells before the z CPML entrances (inside the
     10-cell taper zone), or exactly at the upper entrance plane, keeps its full
     chi3 weight (no `nl_weight`, no taper warning); the same box extended into
-    the upper CPML is tapered near the upper entrance only (Tutorial 6.11 ring regression: a ring 7 cells from the
+    the upper CPML is tapered near the upper entrance only (Tutorial 3.4 ring regression: a ring 7 cells from the
     CPML lost 23 % of its Kerr shift when every face was tapered).
     """
     mat = KerrMaterial(eps_inf=2.0, chi3=1e-3, coupling=coupling, cpml_taper_cells=10)

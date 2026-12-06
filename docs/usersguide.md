@@ -1687,7 +1687,7 @@ lle_out = wakis.solve_lle(
 ```
 
 ```{seealso}
-See `examples/013_kerr_nonlinear_optics.py` and [Tutorial 6.11 · Kerr ($\chi^{(3)}$) Nonlinear Media in FIT and FIT-Informed Soliton Microcombs](../tutorials/06_guided_waves/06-11_kerr_microcomb/kerr_microcomb.ipynb) for complete worked examples.
+See `examples/013_kerr_nonlinear_optics.py` and [Tutorial 3.4 · Kerr ($\chi^{(3)}$) Nonlinear Media in FIT and FIT-Informed Soliton Microcombs](../tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb) for complete worked examples.
 ```
 
 ## ⚡ Relativistic Particle-in-Cell (`wakis.particles`)

@@ -1,0 +1,151 @@
+{
+ "growth": {
+  "ideal_pm": {
+   "rel_err_lattice": 0.00067215359,
+   "rel_err_lattice_abs": 0.00057860848,
+   "rel_err_lattice_all_walls_on": 0.00067215359,
+   "g_square_wave_svea": null,
+   "g_forward_edges": 1.0,
+   "bound_wave_wall_scale": 0.0012590586,
+   "a1_ripple": 0.00024760408,
+   "g_end": 1.0002953,
+   "slope_norm": 1.0001821,
+   "abs_a2_end": 222332.92,
+   "abs_a1_mean": 10015992.0,
+   "g1_theory": null,
+   "wall_time_s": 283.08344
+  },
+  "qpm_m1": {
+   "rel_err_lattice": 0.00031204108,
+   "rel_err_lattice_abs": 0.00031200533,
+   "rel_err_lattice_all_walls_on": 0.0021125309,
+   "g_square_wave_svea": 0.63653874,
+   "g_forward_edges": 0.63652555,
+   "bound_wave_wall_scale": 0.0019351501,
+   "a1_ripple": 9.9882337e-05,
+   "g_end": 0.63670524,
+   "slope_norm": 0.63333355,
+   "abs_a2_end": 141674.24,
+   "abs_a1_mean": 10207589.0,
+   "g1_theory": 0.63661977,
+   "wall_time_s": 366.55887
+  },
+  "m3_D0.500": {
+   "rel_err_lattice": 0.00053254787,
+   "rel_err_lattice_abs": 0.00049845295,
+   "rel_err_lattice_all_walls_on": 0.0086382777,
+   "g_square_wave_svea": 0.21217984,
+   "g_forward_edges": 0.21217527,
+   "bound_wave_wall_scale": 0.0048188988,
+   "a1_ripple": 1.6070649e-05,
+   "g_end": 0.21179153,
+   "slope_norm": 0.19372331,
+   "abs_a2_end": 56560.694,
+   "abs_a1_mean": 10207872.0,
+   "g1_theory": 0.21220659,
+   "wall_time_s": 488.39135
+  },
+  "mutant_period_3Lc": {
+   "rel_err_lattice": 0.00088484253,
+   "rel_err_lattice_abs": 0.00074992664,
+   "rel_err_lattice_all_walls_on": 0.016774246,
+   "g_square_wave_svea": 0.089929694,
+   "g_forward_edges": 0.089927863,
+   "bound_wave_wall_scale": 0.011742331,
+   "a1_ripple": 2.6368578e-06,
+   "g_end": 0.089226241,
+   "slope_norm": 0.0098967225,
+   "abs_a2_end": 19857.736,
+   "abs_a1_mean": 10207914.0,
+   "g1_theory": 0.63661977,
+   "wall_time_s": 355.68671
+  },
+  "unpoled": {
+   "rel_err_lattice": 0.0013886198,
+   "rel_err_lattice_abs": 0.0013551216,
+   "rel_err_lattice_all_walls_on": 0.0013886198,
+   "g_square_wave_svea": null,
+   "g_forward_edges": 0.00012770703,
+   "bound_wave_wall_scale": 0.019223446,
+   "a1_ripple": 1.0528574e-06,
+   "g_end": 0.00052257817,
+   "slope_norm": -0.0060424368,
+   "abs_a2_end": 116.30277,
+   "abs_a1_mean": 10207922.0,
+   "g1_theory": null,
+   "wall_time_s": 359.24916
+  }
+ },
+ "tuning": {
+  "period_fwhm_theory_rel": 0.17717858542115478,
+  "period_fwhm_fit_rel": 0.17679082897130247,
+  "period_max_dev_from_sinc2": 0.06666127257105514,
+  "period_max_dev_from_lattice": 0.0036705583212339743,
+  "lambda_fwhm_fit_m": 6.052900707140146e-08,
+  "lambda_fwhm_grid_theory_m": 6.003416591583935e-08,
+  "lambda_fwhm_zelmon_m": 6.502564947125439e-08,
+  "lambda_max_dev_from_sinc2": 0.0937124528321508,
+  "lambda_max_dev_from_lattice": 0.003908155577535322,
+  "lambda_fwhm_times_L_zelmon_nm_cm": 0.2059649862176589
+ },
+ "duty_orders": {
+  "duty_max_dev_sin2": 0.003521529168061144,
+  "orders_max_abs_dev": 0.00042171980333326214
+ },
+ "convergence": {
+  "lc_err_cpw20": 0.07082978748586788,
+  "lc_amplification": 21.61057599168017,
+  "lc_order": -1.986763713741792,
+  "conv_cpw": [
+   10.0,
+   14.0,
+   20.0,
+   28.0,
+   40.0
+  ],
+  "conv_err_lattice": [
+   0.00025267123,
+   0.00023854879,
+   0.00031204108,
+   0.00028012868,
+   0.00027993842
+  ],
+  "conv_wall_scale": [
+   0.0025234066,
+   0.002121204,
+   0.0019351501,
+   0.0018543236,
+   0.0018097766
+  ],
+  "conv_g_sellmeier_rel": [
+   0.0959801181995326,
+   0.17776672185207634,
+   0.7203589016635341,
+   0.9080206978966222,
+   0.9688412091038102
+  ],
+  "conv_g_grid_rel": [
+   1.0006236495466394,
+   0.9989676375191158,
+   1.000134252243063,
+   1.0005448269869608,
+   0.9984872408784919
+  ],
+  "walls_cpw10_staircase_err": 0.012118052158599402,
+  "walls_cpw10_subcell_err": 0.0001549130364218998,
+  "walls_cpw20_staircase_err": 0.003222874654567831,
+  "walls_cpw20_subcell_err": 2.1611305862534458e-05,
+  "walls_cpw40_staircase_err": 0.0030440438015595372,
+  "walls_cpw40_subcell_err": 5.962589295083198e-06,
+  "walls_sub_err_M100": 0.0007871758491007075,
+  "walls_st_err_M100": 0.04439812406601562
+ },
+ "zelmon": {
+  "n1": 2.1555364752263158,
+  "n2": 2.233567663820966,
+  "dk": 921587.2512775677,
+  "Lc": 3.408893351372538e-06,
+  "period_m1": 6.817786702745076e-06
+ },
+ "fwhm_sinc2_x_over_pi": 0.8858929413789046
+}

@@ -63,7 +63,7 @@ TEMPLATE_DOCS_TUTORIAL_A: dict[str, str] = {
         "Schelkunoff decomposition `SE = SE_R + SE_A + SE_M`."
     ),
     "temporal_interface_1d": (
-        "### 1D temporal interface: `temporal_interface_1d` (Ch03 · `03-04_time_varying_media`)\n\n"
+        "### 1D temporal interface: `temporal_interface_1d` (Ch03 · `03-06_time_varying_media`)\n\n"
         "Abrupt temporal permittivity switch `eps1 -> eps2` on a 1D periodic FIT\n"
         "domain seeded with a single forward-travelling Yee eigenmode.\n"
         "`temporal_interface_results(sim)` extracts the time-refracted forward\n"

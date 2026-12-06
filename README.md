@@ -72,14 +72,35 @@ studies behind each speed or accuracy claim, with their baselines, are in [studi
 - **Materials library** (`wakis.material_library`): Metals, semiconductors, dielectrics and tissues fitted from the original literature and CC0 refractive-index data, each entry with its source citation; ferrite models for NFC shielding.
 - **Thin sheets and thin wires** (`wakis.subcell`): Resistive and PEC sheets and wires thinner than a cell (graphene, resistive films, thin traces, wire antennas). Salisbury screen and wire resonance within 1 %, exact adjoint.
 - **Linear plasma wakefields** (`wakis.plasma`): Wakefields in a plasma-filled pipe.
-- **Gain media** (`wakis.gain`): Four-level atomic system coupled to the fields: lasing threshold, gain saturation and mode competition (a Fabry–Pérot laser is the first example); spontaneous-emission Langevin noise so lasers start from noise, and lifetime acceleration for slow upper-state lifetimes.
-- **Semiconductor gain** (`wakis.gain_semiconductor`): Carrier-density gain with linewidth enhancement factor (chirp), validated on a Fabry–Pérot diode laser (relaxation-oscillation frequency against rate equations with a measured cold-cavity photon lifetime).
-- **Kerr nonlinear media** (`wakis.nonlinear`): Sub-cycle χ⁽³⁾ Kerr and delayed Raman response in the time step, plus a FIT-informed Lugiato–Lefever solver for soliton microcombs (Tutorial 6.11).
-- **Time-varying materials** (`wakis.time_varying`): ε(t), σ(t) and time-varying Drude media for time interfaces and photonic time crystals (Tutorial 3.4).
 
 </td></tr></table>
 
-### 3 · Sources and boundaries
+### 3 · Nonlinear and time-varying optics
+
+<table><tr>
+<td width="300" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/soliton_maxwell_gnlse.ipynb"><img src="docs/img/readme/tut_03-03.jpg" width="300" alt="Raman soliton self-frequency shift in diamond: full Maxwell FIT against GNLSE and forward models (Tutorial 3.3)"></a><br><a href="tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb"><img src="docs/img/readme/tut_03-04.jpg" width="300" alt="Kerr microring and FIT-informed Lugiato-Lefever soliton microcomb (Tutorial 3.4)"></a><br><a href="tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb"><img src="docs/img/readme/tut_03-05.jpg" width="300" alt="Second-harmonic growth in periodically poled lithium niobate: phase matched, QPM orders, unpoled (Tutorial 3.5)"></a></td>
+<td valign="top">
+
+All of these live in [Chapter 3](tutorials/03_nonlinear_and_time_varying_materials/README.md) of the tutorial textbook.
+
+- **Kerr χ⁽³⁾ media** (`KerrMaterial`, `wakis.nonlinear`): Instantaneous sub-cycle Kerr term solved per edge or per cell in the time step (Newton, fixed-point or explicit ADE), with n₂ ↔ χ⁽³⁾ conversion and self-phase-modulation, cavity-shift and THG reference formulas; pulse self-phase modulation against the analytic SPM spectrum ([Tutorial 3.1](tutorials/03_nonlinear_and_time_varying_materials/03-01_kerr_spm/kerr_spm.ipynb); also [Tutorial 3.4](tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb), [`examples/013`](examples/013_kerr_nonlinear_optics.py)).
+- **Delayed Raman response** (`KerrMaterial(f_R=…, tau_1=…, tau_2=…)`): Blow–Wood damped-oscillator response driven by |E|², as an auxiliary differential equation; Raman solitons in diamond against the GNLSE ([Tutorial 3.3](tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/soliton_maxwell_gnlse.ipynb), [studies/nonlinear-periodic-soliton](studies/nonlinear-periodic-soliton), [studies/diamond-effective-host](studies/diamond-effective-host)).
+- **Third-harmonic generation in the full field**: the update acts on the real field, so THG comes out of the time step with no extra model; validated against the undepleted-pump efficiency and the sinc² Maker oscillation ([`tests/test_073_nonlinear_kerr.py`](tests/test_073_nonlinear_kerr.py), [Tutorial 3.3](tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/soliton_maxwell_gnlse.ipynb)).
+- **Full χ⁽²⁾ tensor** (`Chi2Material`, `wakis.chi2`): d ↔ χ⁽²⁾ and Voigt conversions, point-group tensors (`point_group_d`: 3m, -43m, mm2, 4mm, 6mm), crystal-to-grid rotation, Kleinman-symmetry check or symmetrization, d_eff for given polarizations, birefringent crystals and an optional χ⁽³⁾ term in the same material ([`tests/test_140_chi2_helpers.py`](tests/test_140_chi2_helpers.py)).
+- **Octant coupling** (`Chi2Material(stencil='octant')`, `wakis.chi2_octant`): Every tensor element couples the field components through cell-octant averages; its nonlinear field energy matches an independent cell-corner quadrature to 10⁻¹²; a per-edge diagonal stencil (`'edge'`) is the cheap alternative ([`tests/test_142_chi2_octant.py`](tests/test_142_chi2_octant.py)).
+- **Quasi-phase matching** (`PeriodicPoling`): Exact cell-averaged domain poling, QPM period and Fourier coefficient helpers; linear SHG growth across alternating domains, the (2/π)² penalty, tuning curves and the duty law ([Tutorial 3.5](tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb)).
+- **Lattice-exact SHG references** (`shg_discrete_couplings_per_V`, `shg_lattice_green_sum_m`): Maker fringes match the discrete lattice Green-function sum to 1.1×10⁻⁴, while the slowly-varying-envelope formula differs by 2 % at every resolution (a model error, not a grid error) ([studies/chi2-maker](studies/chi2-maker), [Tutorial 3.2](tutorials/03_nonlinear_and_time_varying_materials/03-02_shg_maker_fringes/shg_maker_fringes.ipynb)).
+- **Pockels effect** (`Chi2Material(bias_field_V_per_m=…)`, `pockels_delta_n`, `pockels_r_m_per_V`): A prescribed, optionally time-modulated bias field; the standing-wave frequency shift flips sign with the bias ([`tests/test_141_chi2_edge.py`](tests/test_141_chi2_edge.py)).
+- **CPML taper of nonlinear weights** (`cpml_taper_cells`): A raised-cosine taper switches the χ⁽²⁾/χ⁽³⁾ weights off inside the absorbing layer, only on the faces the material reaches ([`tests/test_143_chi2_cpml_taper.py`](tests/test_143_chi2_cpml_taper.py)).
+- **CuPy and MPI** (`NonlinearModule`): χ⁽²⁾ and Kerr groups run on GPU (equal to NumPy within 10⁻¹³) and on 2 or 3 MPI ranks (equal to serial within 10⁻¹²); memory and step time are calibrated for `wakis.estimate` ([`tests/test_143_chi2_backends.py`](tests/test_143_chi2_backends.py), [studies/chi2-backends](studies/chi2-backends)).
+- **Soliton microcombs** (`solve_lle`): A Lugiato–Lefever solver driven by ring dispersion and coupling extracted from FIT ([Tutorial 3.4](tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb)).
+- **Saturable gain and laser media** (`FourLevelGain`, `SaturableGain`, `wakis.gain`): Four-level atomic system coupled to the fields: lasing threshold, gain saturation and mode competition (a Fabry–Pérot laser is the first example); spontaneous-emission Langevin noise so lasers start from noise, and lifetime acceleration for slow upper-state lifetimes. Lasers in [Chapter 8](tutorials/08_light_sources/README.md).
+- **Semiconductor gain** (`wakis.gain_semiconductor`): Carrier-density gain with linewidth enhancement factor (chirp), validated on a Fabry–Pérot diode laser (relaxation-oscillation frequency against rate equations with a measured cold-cavity photon lifetime).
+- **Time-varying materials** (`wakis.time_varying`): ε(t), σ(t), μ(t), σ_m(t) and time-varying Drude plasmas ω_p(t), with temporal Fresnel, temporal-slab and photonic-time-crystal (Floquet/Mathieu) references; time interfaces and photonic time crystals in [Tutorial 3.6](tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb).
+
+</td></tr></table>
+
+### 4 · Sources and boundaries
 
 <table><tr>
 <td width="300" valign="top"><img src="docs/img/readme/cat3_sources.jpg" width="300" alt="Plane wave diffracted by a slanted grating with Bloch-periodic boundaries"></td>
@@ -97,7 +118,7 @@ studies behind each speed or accuracy claim, with their baselines, are in [studi
 
 </td></tr></table>
 
-### 4 · Ports, monitors and post-processing
+### 5 · Ports, monitors and post-processing
 
 <table><tr>
 <td width="300" valign="top"><img src="docs/img/readme/cat4_monitors.jpg" width="300" alt="Far-field patterns of a dielectric sphere from the near-to-far transform against Lorenz-Mie theory"></td>
@@ -112,7 +133,7 @@ studies behind each speed or accuracy claim, with their baselines, are in [studi
 
 </td></tr></table>
 
-### 5 · Inverse design
+### 6 · Inverse design
 
 <table><tr>
 <td width="300" valign="top"><img src="docs/img/readme/cat5_inverse.jpg" width="300" alt="invrs-gym designs optimized with the exact Wakis adjoint and their fields"></td>
@@ -128,7 +149,7 @@ This work builds on the adjoint inverse-design literature, and in particular on 
 
 </td></tr></table>
 
-### 6 · Performance and tooling
+### 7 · Performance and tooling
 
 <table><tr>
 <td width="300" valign="top"><img src="docs/img/readme/cat6_performance.jpg" width="300" alt="Fused GPU time step against the standard step on an NVIDIA L4"></td>
@@ -143,7 +164,7 @@ This work builds on the adjoint inverse-design literature, and in particular on 
 
 </td></tr></table>
 
-### 7 · Next up
+### 8 · Next up
 
 <table><tr>
 <td width="300" valign="top"><img src="docs/img/readme/cat7_development.jpg" width="300" alt="Fabry-Perot laser built with the gain-media feature: schematic and light-current curve, the starting point for the laser tutorials"></td>
@@ -159,7 +180,7 @@ This work builds on the adjoint inverse-design literature, and in particular on 
 
 ## The tutorial textbook
 
-61 tutorials in ten chapters, from fields on a grid and nonlinear materials to antennas, silicon photonics, light sources, vacuum
+65 tutorials in ten chapters, from fields on a grid and nonlinear materials to antennas, silicon photonics, light sources, vacuum
 electronics and inverse design. Each one is a single-source script that generates its notebook and figures,
 reproduces a publication or an exact result, and includes a resolution study. Open any of them in Colab with the
 badge. Full chapter guides: [`tutorials/README.md`](tutorials/README.md); every tutorial, study and planned
@@ -193,13 +214,24 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 
 ### Chapter 3 · Nonlinear and Time-Varying Materials
 
-[Chapter guide](tutorials/03_nonlinear_and_time_varying_materials/README.md) · planned: Kerr self-phase modulation;
-second-harmonic generation with Maker fringes against the exact lattice Green sum. Chapters 6–8 revisit these materials in devices.
+[Chapter guide](tutorials/03_nonlinear_and_time_varying_materials/README.md) · every χ⁽²⁾, χ⁽³⁾ (Kerr), Raman and
+time-varying tutorial is in this chapter. Planned after 3.6: diamond-waveguide Raman soliton, thin-film lithium niobate
+second-harmonic generation, quasi-BIC metasurface second-harmonic generation, supercontinuum, Kerr four-wave mixing,
+two-photon absorption in silicon, Kerr bistability in photonic-crystal cavities and electro-optic (Pockels) modulators
+(catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with saturable gain are in Chapter 8.
 
 <table>
 <tr>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-01_kerr_spm/kerr_spm.ipynb"><img src="docs/img/readme/tut_03-01.jpg" width="170" alt="Tutorial 3.1"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-01_kerr_spm/kerr_spm.ipynb">3.1 · Kerr self-phase modulation</a></b><br><sub>n₂ from χ⁽³⁾ (the 3/4); SPM spectra vs theory; cascaded third harmonic lowers the phase by r_b</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-01_kerr_spm/kerr_spm.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-02_shg_maker_fringes/shg_maker_fringes.ipynb"><img src="docs/img/readme/tut_03-02.jpg" width="170" alt="Tutorial 3.2"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-02_shg_maker_fringes/shg_maker_fringes.ipynb">3.2 · Second-harmonic generation and Maker fringes</a></b><br><sub>χ⁽²⁾ tensor and d_eff; Maker fringes vs the exact lattice sum; continuum L_c off 28 % at 20 cpw</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-02_shg_maker_fringes/shg_maker_fringes.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+</tr>
+<tr>
 <td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/soliton_maxwell_gnlse.ipynb"><img src="docs/img/readme/tut_03-03.jpg" width="170" alt="Tutorial 3.3"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/soliton_maxwell_gnlse.ipynb">3.3 · Raman solitons in diamond: Maxwell vs GNLSE</a></b><br><sub>Fission, dispersive wave and Raman shift; forward-model gap closed by the BFME</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-03_soliton_maxwell_gnlse/soliton_maxwell_gnlse.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
-<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media/time_varying_media.ipynb"><img src="docs/img/readme/tut_03-04.jpg" width="170" alt="Tutorial 3.4"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media/time_varying_media.ipynb">3.4 · Time interfaces and photonic time crystals</a></b><br><sub>Temporal Fresnel laws, momentum gaps and growth rate m/8</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-04_time_varying_media/time_varying_media.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb"><img src="docs/img/readme/tut_03-04.jpg" width="170" alt="Tutorial 3.4"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb">3.4 · Kerr nonlinear media and soliton microcombs</a></b><br><sub>χ⁽³⁾ in FIT; Bessel WGM dispersion; FIT-informed LLE</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+</tr>
+<tr>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb"><img src="docs/img/readme/tut_03-05.jpg" width="170" alt="Tutorial 3.5"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb">3.5 · Quasi-phase-matched SHG with periodic poling</a></b><br><sub>PPLN domains on the grid; (2/π)² penalty, tuning curves, duty law; grid dispersion detunes the grating</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb"><img src="docs/img/readme/tut_03-06.jpg" width="170" alt="Tutorial 3.6"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb">3.6 · Time interfaces and photonic time crystals</a></b><br><sub>Temporal Fresnel laws, momentum gaps and growth rate m/8</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 </tr>
 </table>
 
@@ -272,9 +304,6 @@ second-harmonic generation with Maker fringes against the exact lattice Green su
 <tr>
 <td width="170" valign="top"><a href="tutorials/06_guided_waves/06-09_ring_coupling/ring_coupling.ipynb"><img src="docs/img/readme/tut_06-09.jpg" width="170" alt="Tutorial 6.9"></a></td><td width="300" valign="top"><b><a href="tutorials/06_guided_waves/06-09_ring_coupling/ring_coupling.ipynb">6.9 · Waveguide-to-ring point coupler</a></b><br><sub>Coupling vs gap against coupled-mode theory</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/06_guided_waves/06-09_ring_coupling/ring_coupling.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 <td width="170" valign="top"><a href="tutorials/06_guided_waves/06-10_ring_add_drop/ring_add_drop.ipynb"><img src="docs/img/readme/tut_06-10.jpg" width="170" alt="Tutorial 6.10"></a></td><td width="300" valign="top"><b><a href="tutorials/06_guided_waves/06-10_ring_add_drop/ring_add_drop.ipynb">6.10 · Microring add-drop filter</a></b><br><sub>FSR, loaded Q and gap sweep vs coupled-mode theory</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/06_guided_waves/06-10_ring_add_drop/ring_add_drop.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
-</tr>
-<tr>
-<td width="170" valign="top"><a href="tutorials/06_guided_waves/06-11_kerr_microcomb/kerr_microcomb.ipynb"><img src="docs/img/readme/tut_06-11.jpg" width="170" alt="Tutorial 6.11"></a></td><td width="300" valign="top"><b><a href="tutorials/06_guided_waves/06-11_kerr_microcomb/kerr_microcomb.ipynb">6.11 · Kerr nonlinear media and soliton microcombs</a></b><br><sub>χ⁽³⁾ in FIT; Bessel WGM dispersion; FIT-informed LLE</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/06_guided_waves/06-11_kerr_microcomb/kerr_microcomb.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 </tr>
 </table>
 
@@ -400,8 +429,9 @@ second-harmonic generation with Maker fringes against the exact lattice Green su
 - [x] Gain media: four-level atomic system coupled to the fields (`wakis.gain`), with spontaneous-emission noise and lifetime acceleration
 - [x] Semiconductor gain with linewidth enhancement factor (`wakis.gain_semiconductor`)
 - [x] Kerr (χ⁽³⁾) and Raman nonlinear media with a FIT-informed LLE microcomb solver (`wakis.nonlinear`)
+- [x] Second-order χ⁽²⁾ media: full tensor with point-group helpers, octant coupling, periodic poling (QPM), Pockels bias, CPML taper, CuPy and MPI (`wakis.chi2`)
 - [x] Triangular/honeycomb lattices, band unfolding and Berry curvature (`wakis.lattices`)
-- [x] Time-varying materials: ε(t), σ(t), time-varying Drude media (`wakis.time_varying`)
+- [x] Time-varying materials: ε(t), σ(t), μ(t), σ_m(t), time-varying Drude media (`wakis.time_varying`)
 - [ ] Gerber/Excellon PCB import with stackup → 3D model
 - [ ] Circuit schematic ↔ 3D layout (lumped parts, transmission lines, S-parameter blocks of solved 3D designs)
 
@@ -468,8 +498,8 @@ second-harmonic generation with Maker fringes against the exact lattice Green su
 - [ ] Nonlinear plasma wakefields (blowout regime, `wakis.particles`)
 
 **Tutorials** ([tutorials/](tutorials/), Colab notebooks generated from runnable scripts)
-- [x] Tutorial textbook, Chapters 1–10: 61 tutorials, each reproducing a publication or an exact result with a resolution study (see [The tutorial textbook](#the-tutorial-textbook))
-- [x] Visual examples library ([EXAMPLES.md](EXAMPLES.md)): built tutorials, studies and 157 planned examples with literature references
+- [x] Tutorial textbook, Chapters 1–10: 65 tutorials, each reproducing a publication or an exact result with a resolution study (see [The tutorial textbook](#the-tutorial-textbook))
+- [x] Visual examples library ([EXAMPLES.md](EXAMPLES.md)): built tutorials, studies and 161 planned examples with literature references
 - [x] Setup schematics, labelled overlays and graded/non-square meshes in Chapters 2 and 4–8 and Tutorials 9.1, 9.2 and 9.4–9.8 (Chapter 1 and Tutorial 9.3 in progress)
 - [ ] Tutorial 4.5: 3D resolution study (staircase vs conformal vs tensor)
 - [ ] Illustrated user manual: one figure per concept, starting with Section 4 (FIT theory and method comparison); figures will live in `user_manual_figures/`
