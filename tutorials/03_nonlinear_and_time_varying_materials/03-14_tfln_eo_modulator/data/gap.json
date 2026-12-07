@@ -1,0 +1,742 @@
+{
+ "gap_10.0um": {
+  "E_center_over_V_per_g": 0.64831987,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -9.4852311e-06,
+  "dn_per_volt_pert": -9.3641641e-06,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -9.363962e-06
+   },
+   {
+    "V": 2.0,
+    "dneff": -1.872794e-05
+   }
+  ],
+  "gamma_conv": 0.57359007,
+  "gamma_pert": 0.62056289,
+  "geometry": {
+   "gap": 1e-05,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 1e-05,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 2.7371409e-08,
+    "loss_nx": 353,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9236035,
+    "rib_fraction_real_gold": 0.8316379
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 2.5601701e-08,
+    "loss_nx": 457,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235491,
+    "rib_fraction_real_gold": 0.83181939
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 2.4196359e-08,
+    "loss_nx": 643,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235407,
+    "rib_fraction_real_gold": 0.83179611
+   }
+  ],
+  "neff": 1.924842,
+  "nx": 253,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83099745,
+  "seconds": 56.517924,
+  "vpil_from_gamma_Vcm": 4.1381163,
+  "vpil_mzm_Vcm": 4.1381163
+ },
+ "gap_2.5um": {
+  "E_center_over_V_per_g": 0.68710765,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -3.3101658e-05,
+  "dn_per_volt_pert": -3.2544618e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -3.2568888e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -6.518741e-05
+   }
+  ],
+  "gamma_conv": 0.50620308,
+  "gamma_pert": 0.53918273,
+  "geometry": {
+   "gap": 2.5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 2.5e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 133.13383,
+    "loss_nx": 265,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9222896,
+    "rib_fraction_real_gold": 0.73736659
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 121.59391,
+    "loss_nx": 367,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9223059,
+    "rib_fraction_real_gold": 0.74615322
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 117.15353,
+    "loss_nx": 553,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9223253,
+    "rib_fraction_real_gold": 0.74941165
+   }
+  ],
+  "neff": 1.9241825,
+  "nx": 171,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.69343844,
+  "seconds": 53.94866,
+  "vpil_from_gamma_Vcm": 1.1906731,
+  "vpil_mzm_Vcm": 1.1906731
+ },
+ "gap_3.0um": {
+  "E_center_over_V_per_g": 0.67102894,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -3.1223636e-05,
+  "dn_per_volt_pert": -3.0781542e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -3.0788196e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -6.1590959e-05
+   }
+  ],
+  "gamma_conv": 0.56829699,
+  "gamma_pert": 0.61196759,
+  "geometry": {
+   "gap": 3e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 3e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 36.185764,
+    "loss_nx": 277,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9232975,
+    "rib_fraction_real_gold": 0.8073651
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 34.035225,
+    "loss_nx": 381,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9232519,
+    "rib_fraction_real_gold": 0.8091258
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 32.27952,
+    "loss_nx": 569,
+    "loss_ny": 214,
+    "neff_real_gold": 1.923251,
+    "rib_fraction_real_gold": 0.81037953
+   }
+  ],
+  "neff": 1.9246858,
+  "nx": 175,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.79286279,
+  "seconds": 45.514438,
+  "vpil_from_gamma_Vcm": 1.2588713,
+  "vpil_mzm_Vcm": 1.2588713
+ },
+ "gap_3.5um": {
+  "E_center_over_V_per_g": 0.66103955,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -2.7438016e-05,
+  "dn_per_volt_pert": -2.7075161e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -2.7076029e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -5.4155006e-05
+   }
+  ],
+  "gamma_conv": 0.58112227,
+  "gamma_pert": 0.62799456,
+  "geometry": {
+   "gap": 3.5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 3.5e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 8.5701558,
+    "loss_nx": 291,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9235348,
+    "rib_fraction_real_gold": 0.8262605
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 8.0224276,
+    "loss_nx": 395,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9234816,
+    "rib_fraction_real_gold": 0.82683223
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 7.5784725,
+    "loss_nx": 583,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9234746,
+    "rib_fraction_real_gold": 0.82712102
+   }
+  ],
+  "neff": 1.9248328,
+  "nx": 189,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.82200995,
+  "seconds": 57.739493,
+  "vpil_from_gamma_Vcm": 1.4312011,
+  "vpil_mzm_Vcm": 1.4312011
+ },
+ "gap_4.0um": {
+  "E_center_over_V_per_g": 0.65449147,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -2.3976275e-05,
+  "dn_per_volt_pert": -2.3665614e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -2.3665379e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -4.7331361e-05
+   }
+  ],
+  "gamma_conv": 0.57998989,
+  "gamma_pert": 0.62732782,
+  "geometry": {
+   "gap": 4e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 4e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 1.9329363,
+    "loss_nx": 305,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9235881,
+    "rib_fraction_real_gold": 0.83051465
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 1.8073394,
+    "loss_nx": 409,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235338,
+    "rib_fraction_real_gold": 0.83078264
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 1.7058714,
+    "loss_nx": 595,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235258,
+    "rib_fraction_real_gold": 0.830829
+   }
+  ],
+  "neff": 1.9248525,
+  "nx": 203,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.82899282,
+  "seconds": 54.204842,
+  "vpil_from_gamma_Vcm": 1.6373968,
+  "vpil_mzm_Vcm": 1.6373968
+ },
+ "gap_4.5um": {
+  "E_center_over_V_per_g": 0.65013133,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -2.1195723e-05,
+  "dn_per_volt_pert": -2.0922879e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -2.0922491e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -4.1845149e-05
+   }
+  ],
+  "gamma_conv": 0.57675202,
+  "gamma_pert": 0.62395139,
+  "geometry": {
+   "gap": 4.5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 4.5e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 0.43039071,
+    "loss_nx": 315,
+    "loss_ny": 123,
+    "neff_real_gold": 1.923599,
+    "rib_fraction_real_gold": 0.83140804
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 0.40235641,
+    "loss_nx": 417,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235459,
+    "rib_fraction_real_gold": 0.83161102
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 0.37966342,
+    "loss_nx": 605,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235371,
+    "rib_fraction_real_gold": 0.83160058
+   }
+  ],
+  "neff": 1.9248494,
+  "nx": 213,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83055973,
+  "seconds": 54.753834,
+  "vpil_from_gamma_Vcm": 1.8520395,
+  "vpil_mzm_Vcm": 1.8520395
+ },
+ "gap_5.0um": {
+  "E_center_over_V_per_g": 0.64726947,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.898724e-05,
+  "dn_per_volt_pert": -1.8743508e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.8743116e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.7486311e-05
+   }
+  ],
+  "gamma_conv": 0.5740259,
+  "gamma_pert": 0.62106589,
+  "geometry": {
+   "gap": 5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 5e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 0.095343752,
+    "loss_nx": 321,
+    "loss_ny": 123,
+    "neff_real_gold": 1.923603,
+    "rib_fraction_real_gold": 0.83159316
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 0.089137563,
+    "loss_nx": 425,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235483,
+    "rib_fraction_real_gold": 0.83177849
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 0.084103513,
+    "loss_nx": 613,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235395,
+    "rib_fraction_real_gold": 0.83175677
+   }
+  ],
+  "neff": 1.9248837,
+  "nx": 219,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83090638,
+  "seconds": 54.628115,
+  "vpil_from_gamma_Vcm": 2.0673824,
+  "vpil_mzm_Vcm": 2.0673824
+ },
+ "gap_6.0um": {
+  "E_center_over_V_per_g": 0.64444144,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.5736967e-05,
+  "dn_per_volt_pert": -1.5535477e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.5535152e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.1070347e-05
+   }
+  ],
+  "gamma_conv": 0.57096946,
+  "gamma_pert": 0.61772138,
+  "geometry": {
+   "gap": 6e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 6e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 0.0046471351,
+    "loss_nx": 331,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9236037,
+    "rib_fraction_real_gold": 0.8316371
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 0.0043449555,
+    "loss_nx": 435,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235491,
+    "rib_fraction_real_gold": 0.83181867
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 0.0040991607,
+    "loss_nx": 623,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235402,
+    "rib_fraction_real_gold": 0.83179392
+   }
+  ],
+  "neff": 1.9248361,
+  "nx": 231,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83099334,
+  "seconds": 56.333602,
+  "vpil_from_gamma_Vcm": 2.494291,
+  "vpil_mzm_Vcm": 2.494291
+ },
+ "gap_7.0um": {
+  "E_center_over_V_per_g": 0.64399468,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.3471367e-05,
+  "dn_per_volt_pert": -1.3299137e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.3298849e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -2.659773e-05
+   }
+  ],
+  "gamma_conv": 0.57020841,
+  "gamma_pert": 0.61693339,
+  "geometry": {
+   "gap": 7e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 7e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 0.00022620669,
+    "loss_nx": 337,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9236047,
+    "rib_fraction_real_gold": 0.83164022
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 0.0002113351,
+    "loss_nx": 443,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235489,
+    "rib_fraction_real_gold": 0.83181899
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 0.00019948111,
+    "loss_nx": 629,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235406,
+    "rib_fraction_real_gold": 0.83179594
+   }
+  ],
+  "neff": 1.924872,
+  "nx": 237,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83099964,
+  "seconds": 60.807432,
+  "vpil_from_gamma_Vcm": 2.913723,
+  "vpil_mzm_Vcm": 2.913723
+ },
+ "gap_8.0um": {
+  "E_center_over_V_per_g": 0.64485582,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.1798362e-05,
+  "dn_per_volt_pert": -1.1647648e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.1647395e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -2.3294815e-05
+   }
+  ],
+  "gamma_conv": 0.57074742,
+  "gamma_pert": 0.61751146,
+  "geometry": {
+   "gap": 8e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 8e-06,
+   "h_metals": [
+    4e-09,
+    2e-09,
+    1e-09
+   ]
+  },
+  "loss": [
+   {
+    "h_metal_m": 4e-09,
+    "loss_dB_per_cm": 1.1068242e-05,
+    "loss_nx": 343,
+    "loss_ny": 123,
+    "neff_real_gold": 1.9236046,
+    "rib_fraction_real_gold": 0.83163962
+   },
+   {
+    "h_metal_m": 2e-09,
+    "loss_dB_per_cm": 1.034782e-05,
+    "loss_nx": 447,
+    "loss_ny": 156,
+    "neff_real_gold": 1.9235494,
+    "rib_fraction_real_gold": 0.83182076
+   },
+   {
+    "h_metal_m": 1e-09,
+    "loss_dB_per_cm": 9.7569251e-06,
+    "loss_nx": 635,
+    "loss_ny": 214,
+    "neff_real_gold": 1.9235405,
+    "rib_fraction_real_gold": 0.83179559
+   }
+  ],
+  "neff": 1.9248667,
+  "nx": 243,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83099927,
+  "seconds": 58.63598,
+  "vpil_from_gamma_Vcm": 3.3268518,
+  "vpil_mzm_Vcm": 3.3268518
+ }
+}

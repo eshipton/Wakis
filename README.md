@@ -180,7 +180,7 @@ This work builds on the adjoint inverse-design literature, and in particular on 
 
 ## The tutorial textbook
 
-65 tutorials in ten chapters, from fields on a grid and nonlinear materials to antennas, silicon photonics, light sources, vacuum
+67 tutorials in ten chapters, from fields on a grid and nonlinear materials to antennas, silicon photonics, light sources, vacuum
 electronics and inverse design. Each one is a single-source script that generates its notebook and figures,
 reproduces a publication or an exact result, and includes a resolution study. Open any of them in Colab with the
 badge. Full chapter guides: [`tutorials/README.md`](tutorials/README.md); every tutorial, study and planned
@@ -215,10 +215,9 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 ### Chapter 3 · Nonlinear and Time-Varying Materials
 
 [Chapter guide](tutorials/03_nonlinear_and_time_varying_materials/README.md) · every χ⁽²⁾, χ⁽³⁾ (Kerr), Raman and
-time-varying tutorial is in this chapter. Planned after 3.6: diamond-waveguide Raman soliton, thin-film lithium niobate
-second-harmonic generation, quasi-BIC metasurface second-harmonic generation, supercontinuum, Kerr four-wave mixing,
-two-photon absorption in silicon, Kerr bistability in photonic-crystal cavities and electro-optic (Pockels) modulators
-(catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with saturable gain are in Chapter 8.
+time-varying tutorial is in this chapter. Planned: diamond-waveguide Raman soliton, quasi-BIC metasurface second-harmonic generation, supercontinuum, Kerr
+four-wave mixing, two-photon absorption in silicon, Kerr bistability in photonic-crystal cavities and a silicon-organic
+hybrid slot modulator (catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with saturable gain are in Chapter 8.
 
 <table>
 <tr>
@@ -232,6 +231,10 @@ two-photon absorption in silicon, Kerr bistability in photonic-crystal cavities 
 <tr>
 <td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb"><img src="docs/img/readme/tut_03-05.jpg" width="170" alt="Tutorial 3.5"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb">3.5 · Quasi-phase-matched SHG with periodic poling</a></b><br><sub>PPLN domains on the grid; (2/π)² penalty, tuning curves, duty law; grid dispersion detunes the grating</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-05_qpm_shg/qpm_shg.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 <td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb"><img src="docs/img/readme/tut_03-06.jpg" width="170" alt="Tutorial 3.6"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb">3.6 · Time interfaces and photonic time crystals</a></b><br><sub>Temporal Fresnel laws, momentum gaps and growth rate m/8</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-06_time_varying_media/time_varying_media.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+</tr>
+<tr>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-08_tfln_shg/tfln_shg.ipynb"><img src="docs/img/readme/tut_03-08.jpg" width="170" alt="Tutorial 3.8"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-08_tfln_shg/tfln_shg.ipynb">3.8 · Second-harmonic generation in thin-film LiNbO₃</a></b><br><sub>PPLN ridge from FIT modes + full-tensor CMT; Λ = 4.138 µm; 3D FIT check; QPM beats modal phase matching</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-08_tfln_shg/tfln_shg.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-14_tfln_eo_modulator/tfln_eo_modulator.ipynb"><img src="docs/img/readme/tut_03-14.jpg" width="170" alt="Tutorial 3.14"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-14_tfln_eo_modulator/tfln_eo_modulator.ipynb">3.14 · Thin-film LiNbO₃ electro-optic modulator</a></b><br><sub>FIT electrostatics + Pockels overlap; V_πL = 2.07 V·cm at 5 µm gap; gold loss; 3D FIT phase shift</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-14_tfln_eo_modulator/tfln_eo_modulator.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 </tr>
 </table>
 
@@ -498,8 +501,8 @@ two-photon absorption in silicon, Kerr bistability in photonic-crystal cavities 
 - [ ] Nonlinear plasma wakefields (blowout regime, `wakis.particles`)
 
 **Tutorials** ([tutorials/](tutorials/), Colab notebooks generated from runnable scripts)
-- [x] Tutorial textbook, Chapters 1–10: 65 tutorials, each reproducing a publication or an exact result with a resolution study (see [The tutorial textbook](#the-tutorial-textbook))
-- [x] Visual examples library ([EXAMPLES.md](EXAMPLES.md)): built tutorials, studies and 161 planned examples with literature references
+- [x] Tutorial textbook, Chapters 1–10: 67 tutorials, each reproducing a publication or an exact result with a resolution study (see [The tutorial textbook](#the-tutorial-textbook))
+- [x] Visual examples library ([EXAMPLES.md](EXAMPLES.md)): built tutorials, studies and 159 planned examples with literature references
 - [x] Setup schematics, labelled overlays and graded/non-square meshes in Chapters 2 and 4–8 and Tutorials 9.1, 9.2 and 9.4–9.8 (Chapter 1 and Tutorial 9.3 in progress)
 - [ ] Tutorial 4.5: 3D resolution study (staircase vs conformal vs tensor)
 - [ ] Illustrated user manual: one figure per concept, starting with Section 4 (FIT theory and method comparison); figures will live in `user_manual_figures/`

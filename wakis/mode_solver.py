@@ -272,7 +272,7 @@ class Mode:
                 d[k] = d[k] * scale
 
 
-def solve_modes(solver, frequency, center, size, n_modes=1):
+def solve_modes(solver, frequency, center, size, n_modes=1, neff_target=None):
     """
     Propagating modes of a guide that is uniform along the normal of a plane.
 
@@ -301,6 +301,13 @@ def solve_modes(solver, frequency, center, size, n_modes=1):
         on the port edges (e.g. to exclude CPML layers).
     n_modes : int, optional
         Number of modes to return, sorted by decreasing effective index.
+    neff_target : float, optional
+        Return the `n_modes` modes whose discrete propagation constant is
+        nearest to ``beta_t = omega_t * neff_target / c`` (shift-invert
+        around it) instead of the modes nearest to the plane-wave bound
+        n_max. Use it to reach higher-order modes far below the fundamental.
+        Also use it when other modes crowd that bound, e.g. metal-clad or
+        surface-plasmon modes next to metals with a negative permittivity.
 
     Returns
     -------
@@ -361,7 +368,10 @@ def solve_modes(solver, frequency, center, size, n_modes=1):
     eps_mu = eps_mu * inv(
         np.concatenate([plane.imu_c.ravel("F"), plane.imu_b.ravel("F")])
     )
-    sigma = w**2 * eps_mu[active].max()
+    if neff_target is None:
+        sigma = w**2 * eps_mu[active].max()
+    else:
+        sigma = (w * float(neff_target) / c_light) ** 2
     k = min(n_modes, active.size - 2)
     if k < 1:
         raise ValueError("The port plane has too few active samples.")

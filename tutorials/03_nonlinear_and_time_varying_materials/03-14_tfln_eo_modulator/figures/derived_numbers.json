@@ -1,0 +1,49 @@
+{
+ "gap_5um_cpw20": {
+  "gamma_conv": 0.5740259,
+  "gamma_pert": 0.62106589,
+  "neff": 1.9248837,
+  "vpil_mzm_Vcm": 2.0673824
+ },
+ "gap_5um_gamma_conv": 0.5740259,
+ "gap_5um_gamma_pert": 0.62106589,
+ "gap_5um_vpil_mzm_Vcm": 2.0673824,
+ "loss": {
+  "3um": {
+   "finest_h_metal_m": 5e-10,
+   "loss_dB_per_cm": 32.431041,
+   "rel_spread_two_finest": 0.004672097944682148,
+   "second_finest_h_metal_m": 1e-09,
+   "second_finest_loss_dB_per_cm": 32.27952
+  },
+  "5um": {
+   "finest_h_metal_m": 5e-10,
+   "loss_dB_per_cm": 0.084582001,
+   "rel_spread_two_finest": 0.005657090094144251,
+   "second_finest_h_metal_m": 1e-09,
+   "second_finest_loss_dB_per_cm": 0.084103513
+  }
+ },
+ "loss_gap3um_finest_dB_per_cm": 32.431041,
+ "loss_gap3um_rel_spread_two_finest": 0.004672097944682148,
+ "loss_gap5um_finest_dB_per_cm": 0.084582001,
+ "loss_gap5um_rel_spread_two_finest": 0.005657090094144251,
+ "model_gap_for_vpil_m": {
+  "2.2": 5.310646353809692e-06,
+  "2.8": 6.728864273589044e-06
+ },
+ "model_gap_for_vpil_um": {
+  "2.2": 5.310646353809692,
+  "2.8": 6.728864273589044
+ },
+ "td_1d_dk_ratio": {
+  "20": 1.0000459371278563,
+  "40": 1.0000491377560041,
+  "80": 0.9999502825782133
+ },
+ "td_3d_dneff_ratio": {
+  "12": 1.002413995472485,
+  "16": 0.9995762536866764,
+  "20": 0.9998378785795317
+ }
+}

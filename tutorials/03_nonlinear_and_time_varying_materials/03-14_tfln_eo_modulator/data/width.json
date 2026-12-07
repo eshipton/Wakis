@@ -1,0 +1,222 @@
+{
+ "w_0.8um": {
+  "E_center_over_V_per_g": 0.61687166,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.8453919e-05,
+  "dn_per_volt_pert": -1.8128572e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.8128182e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.6256399e-05
+   }
+  ],
+  "gamma_conv": 0.55171438,
+  "gamma_pert": 0.60068999,
+  "geometry": {
+   "gap": 5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 8e-07,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 5e-06,
+   "w_top": 8e-07
+  },
+  "neff": 1.8977375,
+  "nx": 213,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.7765731,
+  "seconds": 10.297399,
+  "vpil_from_gamma_Vcm": 2.1375098,
+  "vpil_mzm_Vcm": 2.1375098
+ },
+ "w_1.0um": {
+  "E_center_over_V_per_g": 0.63252222,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.8681584e-05,
+  "dn_per_volt_pert": -1.8398605e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.8398213e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.6796467e-05
+   }
+  ],
+  "gamma_conv": 0.56247468,
+  "gamma_pert": 0.60963751,
+  "geometry": {
+   "gap": 5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 5e-06,
+   "w_top": 1e-06
+  },
+  "neff": 1.9134997,
+  "nx": 217,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.81095804,
+  "seconds": 10.214158,
+  "vpil_from_gamma_Vcm": 2.106138,
+  "vpil_mzm_Vcm": 2.106138
+ },
+ "w_1.2um": {
+  "E_center_over_V_per_g": 0.64726947,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.898724e-05,
+  "dn_per_volt_pert": -1.8743508e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.8743116e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.7486311e-05
+   }
+  ],
+  "gamma_conv": 0.5740259,
+  "gamma_pert": 0.62106589,
+  "geometry": {
+   "gap": 5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 5e-06,
+   "w_top": 1.2e-06
+  },
+  "neff": 1.9248837,
+  "nx": 219,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.83090638,
+  "seconds": 10.137744,
+  "vpil_from_gamma_Vcm": 2.0673824,
+  "vpil_mzm_Vcm": 2.0673824
+ },
+ "w_1.6um": {
+  "E_center_over_V_per_g": 0.67444875,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -1.9674649e-05,
+  "dn_per_volt_pert": -1.9492216e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.9491822e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.8983728e-05
+   }
+  ],
+  "gamma_conv": 0.5972867,
+  "gamma_pert": 0.64587432,
+  "geometry": {
+   "gap": 5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 1.6e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 5e-06,
+   "w_top": 1.6e-06
+  },
+  "neff": 1.9393952,
+  "nx": 225,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.85105154,
+  "seconds": 10.745589,
+  "vpil_from_gamma_Vcm": 1.987973,
+  "vpil_mzm_Vcm": 1.987973
+ },
+ "w_2.0um": {
+  "E_center_over_V_per_g": 0.69960275,
+  "cpw": 20,
+  "dn_per_volt_exact_r33_r13": -2.0071169e-05,
+  "dn_per_volt_pert": -1.9936223e-05,
+  "exact_r33": [
+   {
+    "V": 1.0,
+    "dneff": -1.9924966e-05
+   },
+   {
+    "V": 2.0,
+    "dneff": -3.9826803e-05
+   }
+  ],
+  "gamma_conv": 0.6111743,
+  "gamma_pert": 0.66058647,
+  "geometry": {
+   "gap": 5e-06,
+   "sidewall_deg": 60.0,
+   "t_au": 5e-07,
+   "t_clad": 8e-07,
+   "t_film": 6e-07,
+   "t_slab": 3e-07,
+   "w_el": 6e-06,
+   "w_top": 2e-06,
+   "y_max": 3e-06,
+   "y_min": -2.5e-06
+  },
+  "h_fine_m": 3.5050253e-08,
+  "inputs": {
+   "cpw": 20,
+   "gap": 5e-06,
+   "w_top": 2e-06
+  },
+  "neff": 1.9479569,
+  "nx": 229,
+  "ny": 83,
+  "ok": true,
+  "rib_fraction": 0.84719069,
+  "seconds": 9.8021333,
+  "vpil_from_gamma_Vcm": 1.9436982,
+  "vpil_mzm_Vcm": 1.9436982
+ }
+}

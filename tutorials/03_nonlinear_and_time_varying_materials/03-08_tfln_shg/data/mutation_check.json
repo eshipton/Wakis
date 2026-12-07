@@ -1,0 +1,52 @@
+[
+ {
+  "test": "test_solve_modes_neff_target",
+  "mutation": "solve_modes ignores neff_target",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_cmt_efficiency_plane_wave_limit",
+  "mutation": "eta without the 1/2",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_cmt_efficiency_plane_wave_limit",
+  "mutation": "d = chi2 instead of chi2/2 in the overlap",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_xcut_tensor_in_grid_frame",
+  "mutation": "identity crystal-to-grid rotation",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_miller_scaling",
+  "mutation": "Miller with chi = n instead of n^2 - 1",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_te00_selection_and_bounds",
+  "mutation": "take the first SH mode instead of the TE00 test",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_cross_section_equals_3d_plane",
+  "mutation": "cross-section with 2 cells of 1.5 h along z",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_td_matches_cmt_and_converges",
+  "mutation": "CMT coupling without the 1/2",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_td_matches_cmt_and_converges",
+  "mutation": "wrong sign of the mismatch phase under the CMT integral",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_td_tuning_follows_cmt",
+  "mutation": "5 % error in the phase mismatch",
+  "outcome": "KILLED"
+ }
+]

@@ -279,3 +279,27 @@ def test_mode_orthogonality(use_gpu):
     S = pulse.fourier_transform(f)
     np.testing.assert_allclose(np.abs(te20) ** 2, np.abs(S) ** 2, rtol=1e-2)
     assert np.all(np.abs(te10) < 1e-6 * np.abs(te20))
+
+
+def test_neff_target_selects_nearest_mode():
+    """
+    `neff_target` moves the shift-invert target: with n_modes=1 the default returns TE10 (largest
+    index), while neff_target at the TE20 index returns TE20 (beta within grid dispersion of the
+    continuum sqrt(k^2 - (2 pi/a)^2), field changing sign across the guide).
+
+    Mutation: ignoring neff_target returns TE10 and fails the TE20 assertions.
+    """
+    _, solver = _pec_guide(20, 10, 10, ends="pec")
+    a = 20 * DX
+    fc = c / (2 * a)
+    f = 2.6 * fc
+    k = 2 * np.pi * f / c
+    plane = dict(center=(0, 0, 5 * DX), size=(np.inf, np.inf, 0))
+    beta10 = np.sqrt(k**2 - (np.pi / a) ** 2)
+    beta20 = np.sqrt(k**2 - (2 * np.pi / a) ** 2)
+    (m0,) = solve_modes(solver, f, n_modes=1, **plane)
+    np.testing.assert_allclose(m0.beta, beta10, rtol=1e-2)
+    (m2,) = solve_modes(solver, f, n_modes=1, neff_target=beta20 / k, **plane)
+    np.testing.assert_allclose(m2.beta, beta20, rtol=1e-2)
+    Ey = m2.e["c"][:, 5].real
+    assert Ey[3] * Ey[16] < 0

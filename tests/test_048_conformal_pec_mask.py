@@ -280,17 +280,36 @@ def test_pec_only_mpi_materials_match_serial():
     """
     On MPI slabs (each rank builds its own conformal geometry) the fixed
     PEC-only path gives every rank the serial ieps, sigma and open lengths
-    on all its edges (ghost layers included). Runs under ``mpiexec -n >= 2``.
+    on all its edges, ghost layers included, except the z edges of the high
+    ghost layer (ranks below the last): their far node lies outside the slab,
+    so the slab gives them open length 0 and ieps 0, as the global grid does
+    for the z edges of its last node. That E layer is overwritten with the
+    neighbour's owned values after every E update
+    (`SolverFIT3D._mpi_communicate`), so those values never act on a field;
+    the test pins them to 0. Every rank reports before any rank asserts, so
+    a mismatch on one rank fails all ranks instead of leaving the others
+    waiting in a collective. Runs under ``mpiexec -n >= 2``.
     """
     MPI = _mpi_ranks()
     par, ser = _mpi_solver(True), _mpi_solver(False)
     g = par.grid
     off = g.rank * (g.NZ // g.size) - (1 if g.rank > 0 else 0)
+    has_hi_ghost = g.rank < g.size - 1
+    errors = []
     for name in ("ieps", "sigma", "L"):
         p = _edge_arrays_named(par, name)
-        s = _edge_arrays_named(ser, name)[:, :, :, off : off + par.Nz]
-        np.testing.assert_allclose(p, s, rtol=1e-12, atol=0, err_msg=name)
-    MPI.COMM_WORLD.Barrier()
+        s = _edge_arrays_named(ser, name)[:, :, :, off : off + par.Nz].copy()
+        if has_hi_ghost and name in ("ieps", "L"):
+            n_nonzero = int(np.count_nonzero(p[2, :, :, -1]))
+            if n_nonzero:
+                errors.append(f"{name}: {n_nonzero} high-ghost z edges are not 0")
+            s[2, :, :, -1] = 0.0
+        try:
+            np.testing.assert_allclose(p, s, rtol=1e-12, atol=0, err_msg=name)
+        except AssertionError as exc:
+            errors.append(str(exc))
+    failed = {r: e for r, e in enumerate(MPI.COMM_WORLD.allgather(errors)) if e}
+    assert not failed, failed
 
 
 def _edge_arrays_named(solver, name):
@@ -300,16 +319,26 @@ def _edge_arrays_named(solver, name):
                      for i in range(3)])  # fmt: skip
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="known MPI limitation (pre-existing, not from this fix): the small-"
-    "face redistribution is built per slab, so groups that would cross a slab "
-    "interface get other receivers than in serial (point DFT differs ~8e-3 "
-    "on this grid, also with dielectric solids on develop aa2293f)",
-)
-def test_pec_only_mpi_fields_match_serial():
-    """Point DFT of an MPI run equals the serial run (currently not true)."""
+def test_pec_only_mpi_fields_match_serial(request):
+    """
+    Point DFT of an MPI run equals the serial run. On 2 ranks it does (max
+    relative difference 6.5e-16 measured). On 3 and 4 ranks it does not
+    (5.1e-1 and 6.9e-2 measured) while the same case without the conformal
+    ball, or with a staircase ball, agrees exactly (difference 0): the
+    conformal face operators (small-face redistribution) are built per slab
+    and differ from serial where a slab face cuts them (strict xfail there).
+    """
     MPI = _mpi_ranks()
+    if MPI.COMM_WORLD.Get_size() > 2:
+        request.node.add_marker(
+            pytest.mark.xfail(
+                strict=True,
+                reason="known MPI limitation: the conformal small-face "
+                "redistribution is built per slab, so groups cut by a slab "
+                "face differ from serial (point DFT differs 5.1e-1 on 3 and "
+                "6.9e-2 on 4 ranks on this grid)",
+            )
+        )
 
     def run(use_mpi):
         solver = _mpi_solver(use_mpi)

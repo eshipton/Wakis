@@ -267,9 +267,9 @@ def _build_coupled_case(
             solver._mpi_communicate(solver.H)
 
         # Seed:
-        # 0..3: interior 3D moving particles (particle 2 at z=0.078 with +uz
-        #       and particle 3 at z=0.082 with -uz cross the z=0.08 MPI slab
-        #       boundary in opposite directions)
+        # 0..3: interior 3D moving particles (particles 2 (+uz) and 3 (-uz)
+        #       start on either side of z_face and cross it in opposite
+        #       directions; under MPI z_face is the rank 0 | rank 1 slab face)
         # 4: heavy particle right next to x_high=xmax that gets absorbed on step 0
         #    (sets a large initial _particles_q_scale_ref and boundary_absorbed)
         # 5: particle just upstream of collector z=0.095 that gets absorbed by
@@ -291,17 +291,6 @@ def _build_coupled_case(
             [-0.010, 0.015, 0.022, -0.018, 0.004, -0.006],
             dtype=np.float64,
         )
-        z_init = np.array(
-            [
-                0.045,
-                0.062,
-                0.0785,
-                0.0815,
-                0.065,
-                0.095 - 0.15 * dz_cell,
-            ],
-            dtype=np.float64,
-        )
         ux_init = np.array(
             [1.5e7, -1.2e7, 0.9e7, -1.8e7, 0.45 * c_light, 0.4e7],
             dtype=np.float64,
@@ -312,6 +301,31 @@ def _build_coupled_case(
         )
         uz_init = np.array(
             [2.8e7, 2.2e7, 0.38 * c_light, -0.38 * c_light, 0.6e7, 0.45 * c_light],
+            dtype=np.float64,
+        )
+        if use_mpi and int(getattr(solver, "size", 1)) > 1:
+            # Uniform grids take Nz as the node count, so the rank 0 | rank 1
+            # face is the node Z[NZ // size] (0.0853 m for 16 nodes on 2 ranks,
+            # not the domain midpoint). Place particles 2 and 3 by their z
+            # travel per step, v_z dt = u_z dt / gamma: particle 2 crosses
+            # upward during step 3 (before the checkpoint at step 4) and
+            # particle 3 downward during step 6 (after the restart).
+            z_face = float(grid.Z[grid.NZ // int(solver.size)])
+            u23 = np.array([ux_init[2:4], uy_init[2:4], uz_init[2:4]])
+            gamma = np.sqrt(1.0 + np.sum(u23**2, axis=0) / c_light**2)
+            dz_step = np.abs(uz_init[2:4]) / gamma * float(solver.dt)
+            z_23 = (z_face - 2.5 * dz_step[0], z_face + 5.5 * dz_step[1])
+        else:
+            z_23 = (0.0785, 0.0815)
+        z_init = np.array(
+            [
+                0.045,
+                0.062,
+                z_23[0],
+                z_23[1],
+                0.065,
+                0.095 - 0.15 * dz_cell,
+            ],
             dtype=np.float64,
         )
         w_init = np.array(
@@ -2000,11 +2014,10 @@ def test_mpi_cpu_bitwise_restart(
         solver_a.one_step()
     snap_a = _extract_state_snapshot(ps_a)
 
-    # Verify bidirectional migration across the z=0.08 slab interface occurred
-    mig_total = int(
-        comm.allreduce(ps_a._n_migrated_lo + ps_a._n_migrated_hi, op=MPI.SUM)
-    )
-    assert mig_total > 0
+    # Verify bidirectional migration across the rank 0 | rank 1 slab face
+    mig_lo = int(comm.allreduce(ps_a._n_migrated_lo, op=MPI.SUM))
+    mig_hi = int(comm.allreduce(ps_a._n_migrated_hi, op=MPI.SUM))
+    assert mig_lo > 0 and mig_hi > 0, (mig_lo, mig_hi)
 
     # Run B part 1: N steps + save_checkpoint across all MPI ranks
     solver_b1, ps_b1 = _build_coupled_case(seed_initial_state=True, use_mpi=True)
@@ -2024,6 +2037,11 @@ def test_mpi_cpu_bitwise_restart(
     for _ in range(n_half):
         solver_b2.one_step()
     snap_b = _extract_state_snapshot(ps_b2)
+    # Migration counters are not checkpointed: these count post-restart moves
+    mig_b2 = int(
+        comm.allreduce(ps_b2._n_migrated_lo + ps_b2._n_migrated_hi, op=MPI.SUM)
+    )
+    assert mig_b2 > 0
 
     _assert_snapshots_bitwise_equal(snap_a, snap_b)
 
