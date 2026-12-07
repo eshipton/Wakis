@@ -585,7 +585,6 @@ def run_td(
     import time
 
     from wakis.chi2 import Chi2Material, PeriodicPoling
-    from wakis.chi2_octant import cell_poling
     from wakis.sources.current import ContinuousSource
     from wakis.mode_solver import ModeSource
 
@@ -688,9 +687,8 @@ def run_td(
     sign[part] = (
         poling.cell_average(lo_c[part], hi_c[part]) * (hi_c[part] - lo_c[part]) / h_m
     )
-    fill = np.ones(cells.size)
-    solver._add_nonlinear_octant(mat, cells, fill, sign, eps_bg=None)
-    _ = cell_poling  # the library helper evaluates the same exact cell mean; kept for reference
+    # global cell ids, binary LN fill (cell centre inside the polygon), explicit per-cell signs
+    solver.add_nonlinear_cells(mat, cells, fill=1.0, sign=sign)
 
     # CMT prediction from the same modes and cell signs (SVEA, undepleted)
     s_z = cell_signs(z, poling, z0, z1)

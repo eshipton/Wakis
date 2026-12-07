@@ -4457,7 +4457,10 @@ class ParticleSolver:
             H_prev = s.H.toarray()
         if H_next is None:
             if hasattr(s, "tDsiDmuiDaC"):
-                H_next = H_prev - float(s.dt) * (s.tDsiDmuiDaC * E_arr)
+                curl = s.tDsiDmuiDaC * E_arr
+                if getattr(s, "_conformal_halo", None) is not None:
+                    curl = curl + s._conformal_halo.curl(s, E_arr)  # MPI conformal
+                H_next = H_prev - float(s.dt) * curl
                 if self.use_mpi and int(getattr(s, "size", 1)) > 1:
                     from ..field import Field
 
@@ -4736,7 +4739,10 @@ class ParticleSolver:
         N = Nx * Ny * Nz
         H_curr = s.H.toarray()
         if hasattr(s, "tDsiDmuiDaC") and self.n_particle_steps > 0:
-            H_next = H_curr - s.dt * (s.tDsiDmuiDaC * s.E.toarray())
+            curl = s.tDsiDmuiDaC * s.E.toarray()
+            if getattr(s, "_conformal_halo", None) is not None:
+                curl = curl + s._conformal_halo.curl(s, s.E.toarray())  # MPI conformal
+            H_next = H_curr - s.dt * curl
             if self.use_mpi and int(getattr(s, "size", 1)) > 1:
                 from ..field import Field
 

@@ -180,7 +180,7 @@ This work builds on the adjoint inverse-design literature, and in particular on 
 
 ## The tutorial textbook
 
-67 tutorials in ten chapters, from fields on a grid and nonlinear materials to antennas, silicon photonics, light sources, vacuum
+68 tutorials in ten chapters, from fields on a grid and nonlinear materials to antennas, silicon photonics, light sources, vacuum
 electronics and inverse design. Each one is a single-source script that generates its notebook and figures,
 reproduces a publication or an exact result, and includes a resolution study. Open any of them in Colab with the
 badge. Full chapter guides: [`tutorials/README.md`](tutorials/README.md); every tutorial, study and planned
@@ -216,8 +216,8 @@ example: [`EXAMPLES.md`](EXAMPLES.md).
 
 [Chapter guide](tutorials/03_nonlinear_and_time_varying_materials/README.md) · every χ⁽²⁾, χ⁽³⁾ (Kerr), Raman and
 time-varying tutorial is in this chapter. Planned: diamond-waveguide Raman soliton, quasi-BIC metasurface second-harmonic generation, supercontinuum, Kerr
-four-wave mixing, two-photon absorption in silicon, Kerr bistability in photonic-crystal cavities and a silicon-organic
-hybrid slot modulator (catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with saturable gain are in Chapter 8.
+four-wave mixing, two-photon absorption in silicon and Kerr bistability in photonic-crystal cavities
+(catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with saturable gain are in Chapter 8.
 
 <table>
 <tr>
@@ -235,6 +235,9 @@ hybrid slot modulator (catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with sat
 <tr>
 <td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-08_tfln_shg/tfln_shg.ipynb"><img src="docs/img/readme/tut_03-08.jpg" width="170" alt="Tutorial 3.8"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-08_tfln_shg/tfln_shg.ipynb">3.8 · Second-harmonic generation in thin-film LiNbO₃</a></b><br><sub>PPLN ridge from FIT modes + full-tensor CMT; Λ = 4.138 µm; 3D FIT check; QPM beats modal phase matching</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-08_tfln_shg/tfln_shg.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 <td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-14_tfln_eo_modulator/tfln_eo_modulator.ipynb"><img src="docs/img/readme/tut_03-14.jpg" width="170" alt="Tutorial 3.14"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-14_tfln_eo_modulator/tfln_eo_modulator.ipynb">3.14 · Thin-film LiNbO₃ electro-optic modulator</a></b><br><sub>FIT electrostatics + Pockels overlap; V_πL = 2.07 V·cm at 5 µm gap; gold loss; 3D FIT phase shift</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-14_tfln_eo_modulator/tfln_eo_modulator.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
+</tr>
+<tr>
+<td width="170" valign="top"><a href="tutorials/03_nonlinear_and_time_varying_materials/03-15_soh_slot_modulator/soh_slot_modulator.ipynb"><img src="docs/img/readme/tut_03-15.jpg" width="170" alt="Tutorial 3.15"></a></td><td width="300" valign="top"><b><a href="tutorials/03_nonlinear_and_time_varying_materials/03-15_soh_slot_modulator/soh_slot_modulator.ipynb">3.15 · Silicon-organic hybrid slot modulator</a></b><br><sub>Doped-Si rails + poled polymer slot; V_πL = 0.385 V·mm at 190 nm (0.32 measured); Elmore RC limit; 3D FIT phase check</sub><br><a href="https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/03_nonlinear_and_time_varying_materials/03-15_soh_slot_modulator/soh_slot_modulator.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"></a></td>
 </tr>
 </table>
 
@@ -501,8 +504,8 @@ hybrid slot modulator (catalogue in [EXAMPLES.md](EXAMPLES.md)). Lasers with sat
 - [ ] Nonlinear plasma wakefields (blowout regime, `wakis.particles`)
 
 **Tutorials** ([tutorials/](tutorials/), Colab notebooks generated from runnable scripts)
-- [x] Tutorial textbook, Chapters 1–10: 67 tutorials, each reproducing a publication or an exact result with a resolution study (see [The tutorial textbook](#the-tutorial-textbook))
-- [x] Visual examples library ([EXAMPLES.md](EXAMPLES.md)): built tutorials, studies and 159 planned examples with literature references
+- [x] Tutorial textbook, Chapters 1–10: 68 tutorials, each reproducing a publication or an exact result with a resolution study (see [The tutorial textbook](#the-tutorial-textbook))
+- [x] Visual examples library ([EXAMPLES.md](EXAMPLES.md)): built tutorials, studies and 158 planned examples with literature references
 - [x] Setup schematics, labelled overlays and graded/non-square meshes in Chapters 2 and 4–8 and Tutorials 9.1, 9.2 and 9.4–9.8 (Chapter 1 and Tutorial 9.3 in progress)
 - [ ] Tutorial 4.5: 3D resolution study (staircase vs conformal vs tensor)
 - [ ] Illustrated user manual: one figure per concept, starting with Section 4 (FIT theory and method comparison); figures will live in `user_manual_figures/`

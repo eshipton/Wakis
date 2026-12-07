@@ -1,0 +1,130 @@
+{
+ "pad_1um": {
+  "C_per_m": 9.8822249e-11,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98617852,
+  "charge_sum_per_m": 9.8822249e-11,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 1e-06,
+   "y_min": -1e-06
+  },
+  "h_slot_m": 1.1875e-08,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 1e-06,
+    "y_min": -1e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 109,
+  "ny": 76,
+  "ok": true,
+  "seconds": 0.073312125,
+  "tau_elmore_1e17_s": 3.8786945e-12,
+  "tau_lumped_1e17_s": 4.242214e-12
+ },
+ "pad_2um": {
+  "C_per_m": 1.1049916e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98612289,
+  "charge_sum_per_m": 1.1049916e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 2e-06,
+   "y_min": -2e-06
+  },
+  "h_slot_m": 1.1875e-08,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 2e-06,
+    "y_min": -2e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 109,
+  "ny": 96,
+  "ok": true,
+  "seconds": 0.077789479,
+  "tau_elmore_1e17_s": 4.1068046e-12,
+  "tau_lumped_1e17_s": 4.743477e-12
+ },
+ "pad_4um": {
+  "C_per_m": 1.1393921e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98611107,
+  "charge_sum_per_m": 1.1393921e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 1.1875e-08,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 109,
+  "ny": 136,
+  "ok": true,
+  "seconds": 0.11850559,
+  "tau_elmore_1e17_s": 4.1697831e-12,
+  "tau_lumped_1e17_s": 4.8911508e-12
+ },
+ "pad_8um": {
+  "C_per_m": 1.1410065e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98611215,
+  "charge_sum_per_m": 1.1410065e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 8e-06,
+   "y_min": -8e-06
+  },
+  "h_slot_m": 1.1875e-08,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 8e-06,
+    "y_min": -8e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 109,
+  "ny": 216,
+  "ok": true,
+  "seconds": 0.20547094,
+  "tau_elmore_1e17_s": 4.1727499e-12,
+  "tau_lumped_1e17_s": 4.8980809e-12
+ }
+}

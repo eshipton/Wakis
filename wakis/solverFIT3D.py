@@ -269,6 +269,8 @@ class SolverFIT3D(
         self.use_stl = use_stl
         self.use_gpu = use_gpu
         self.use_mpi = use_mpi
+        # MPI conformal FIT: remote face couplings (`conformal.ConformalHalo`)
+        self._conformal_halo = None
         self.use_sibc = use_sibc
         self.fmax = fmax  # nominal frequency of interest [Hz]
         self.activate_abc = False  # Will turn true if abc BCs are chosen
@@ -1085,6 +1087,8 @@ class SolverFIT3D(
         copy A every step); on the GPU the update is one fused kernel.
         """
         curl = self.tDsiDmuiDaC * self.E.toarray()
+        if self._conformal_halo is not None:
+            curl += self._conformal_halo.curl(self, self.E.toarray())
         if self.use_gpu:
             _gpu_kernels()[0](curl, self.dt, self.H.array)
         else:
@@ -1388,6 +1392,12 @@ class SolverFIT3D(
             )
             self.H.field_y[self.idx_H_z_high] -= (
                 self.dt * self.imu.field_y[self.idx_H_z_high] * self.psiHa_y_high
+            )
+
+        if self._conformal_halo is not None:  # MPI conformal: remote faces
+            self.H.fromarray(
+                self.H.toarray()
+                - self.dt * self._conformal_halo.curl(self, self.E.toarray())
             )
 
         self._add_magnetic_current()
@@ -1733,6 +1743,12 @@ class SolverFIT3D(
             )
             self.H.field_y[self.idx_H_z_high] -= (
                 self.dt * self.imu.field_y[self.idx_H_z_high] * self.psiHa_y_high
+            )
+
+        if self._conformal_halo is not None:  # MPI conformal: remote faces
+            self.H.fromarray(
+                self.H.toarray()
+                - self.dt * self._conformal_halo.curl(self, self.E.toarray())
             )
 
         self._add_magnetic_current()
@@ -2133,10 +2149,10 @@ class SolverFIT3D(
         self._last_ghost_exchange_s = 0.0
         self._capture_mid_step_H()
         H_n = self._capture_dispersive_H()
-        self.H.fromarray(
-            self.H.toarray()
-            - self.dt * dot_product_mkl(self.tDsiDmuiDaC, self.E.toarray())
-        )
+        curl = dot_product_mkl(self.tDsiDmuiDaC, self.E.toarray())
+        if self._conformal_halo is not None:
+            curl = curl + self._conformal_halo.curl(self, self.E.toarray())
+        self.H.fromarray(self.H.toarray() - self.dt * curl)
         self._add_magnetic_current()
 
         if self.source_type == "tfsf":
@@ -2567,6 +2583,8 @@ class SolverFIT3D(
             del self.Dbc_x, self.Dbc_y, self.Dbc_z
 
         # Matrices
+        if self._conformal_halo is not None:  # needs C and Ds: build it first
+            self._conformal_halo.prepare(self)
         del self.Px, self.Py, self.Pz
         del self.Ds, self.iDa, self.tDs, self.itDa
         del self.C

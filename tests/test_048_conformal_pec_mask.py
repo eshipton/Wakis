@@ -286,7 +286,8 @@ def test_pec_only_mpi_materials_match_serial():
     for the z edges of its last node. That E layer is overwritten with the
     neighbour's owned values after every E update
     (`SolverFIT3D._mpi_communicate`), so those values never act on a field;
-    the test pins them to 0. Every rank reports before any rank asserts, so
+    the test pins them to 0. The count of unstable small faces (summed over
+    the ranks) equals the serial one. Every rank reports before any rank asserts, so
     a mismatch on one rank fails all ranks instead of leaving the others
     waiting in a collective. Runs under ``mpiexec -n >= 2``.
     """
@@ -308,6 +309,11 @@ def test_pec_only_mpi_materials_match_serial():
             np.testing.assert_allclose(p, s, rtol=1e-12, atol=0, err_msg=name)
         except AssertionError as exc:
             errors.append(str(exc))
+    if par.conformal_unstable_faces != ser.conformal_unstable_faces:
+        errors.append(
+            f"unstable faces: MPI {par.conformal_unstable_faces}, "
+            f"serial {ser.conformal_unstable_faces}"
+        )
     failed = {r: e for r, e in enumerate(MPI.COMM_WORLD.allgather(errors)) if e}
     assert not failed, failed
 
@@ -319,26 +325,21 @@ def _edge_arrays_named(solver, name):
                      for i in range(3)])  # fmt: skip
 
 
-def test_pec_only_mpi_fields_match_serial(request):
+def test_pec_only_mpi_fields_match_serial():
     """
-    Point DFT of an MPI run equals the serial run. On 2 ranks it does (max
-    relative difference 6.5e-16 measured). On 3 and 4 ranks it does not
-    (5.1e-1 and 6.9e-2 measured) while the same case without the conformal
-    ball, or with a staircase ball, agrees exactly (difference 0): the
-    conformal face operators (small-face redistribution) are built per slab
-    and differ from serial where a slab face cuts them (strict xfail there).
+    Point DFT of an MPI run equals the serial run on any number of ranks.
+    The redistribution groups of small cut faces (an unstable face and its
+    receivers, up to 2 cells apart in the face plane) of x and y faces
+    extend along z and can straddle a slab face. Built on each slab alone
+    they differed from serial and between the two ranks, so the global
+    operator was not symmetric: on 3 ranks the run was unstable (field
+    energy up by 1e21 in 3000 steps, point DFT 5.1e-1 off at 300 steps),
+    on 4 ranks wrong (6.9e-2); 2 ranks happened to cut no group;
+    each rank now builds its rows on a global window around its slab and
+    takes the fluxes of faces owned by other ranks from them every step
+    (`conformal._mpi_redistribution`, `conformal.ConformalHalo`).
     """
     MPI = _mpi_ranks()
-    if MPI.COMM_WORLD.Get_size() > 2:
-        request.node.add_marker(
-            pytest.mark.xfail(
-                strict=True,
-                reason="known MPI limitation: the conformal small-face "
-                "redistribution is built per slab, so groups cut by a slab "
-                "face differ from serial (point DFT differs 5.1e-1 on 3 and "
-                "6.9e-2 on 4 ranks on this grid)",
-            )
-        )
 
     def run(use_mpi):
         solver = _mpi_solver(use_mpi)

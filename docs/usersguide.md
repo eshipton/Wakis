@@ -1678,6 +1678,10 @@ solver = wakis.SolverFIT3D(
 )
 solver.add_nonlinear_material(kerr_mat, center=(0.0, 0.0, 5.0e-6), size=(0.2e-6, 0.2e-6, 6.0e-6))
 
+# Non-box shapes need an octant-coupled material (KerrMaterial(coupling="octant") or Chi2Material):
+# solver.add_nonlinear_shape(mat, PolySlab(polygon_xy, z_min, z_max, 1.0))   # extruded polygon
+# solver.add_nonlinear_cells(mat, cells, fill=fill, sign=sign)              # your own per-cell fill/sign
+
 # 3. Solve the FIT-informed Lugiato-Lefever Equation (LLE) for a soliton microcomb
 phi = np.linspace(-np.pi, np.pi, 256, endpoint=False)
 sol_ref = wakis.lle_soliton_analytic(phi, zeta_0=4.0, d2=0.04, f_pump=2.3)

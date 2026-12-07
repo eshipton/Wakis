@@ -1,0 +1,194 @@
+{
+ "ns128": {
+  "C_per_m": 1.1353247e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98514251,
+  "charge_sum_per_m": 1.1353247e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 1.484375e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 128
+  },
+  "n_slot": 128,
+  "nx": 245,
+  "ny": 183,
+  "ok": true,
+  "seconds": 0.44870724,
+  "tau_elmore_1e17_s": 4.1519524e-12,
+  "tau_lumped_1e17_s": 4.8736904e-12
+ },
+ "ns16": {
+  "C_per_m": 1.1393921e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98611107,
+  "charge_sum_per_m": 1.1393921e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 1.1875e-08,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 109,
+  "ny": 136,
+  "ok": true,
+  "seconds": 0.13404879,
+  "tau_elmore_1e17_s": 4.1697831e-12,
+  "tau_lumped_1e17_s": 4.8911508e-12
+ },
+ "ns256": {
+  "C_per_m": 1.1351487e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98515583,
+  "charge_sum_per_m": 1.1351487e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 7.421875e-10,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 256
+  },
+  "n_slot": 256,
+  "nx": 381,
+  "ny": 199,
+  "ok": true,
+  "seconds": 0.86695486,
+  "tau_elmore_1e17_s": 4.151179e-12,
+  "tau_lumped_1e17_s": 4.872935e-12
+ },
+ "ns32": {
+  "C_per_m": 1.1368439e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98509822,
+  "charge_sum_per_m": 1.1368439e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 5.9375e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 32
+  },
+  "n_slot": 32,
+  "nx": 131,
+  "ny": 150,
+  "ok": true,
+  "seconds": 0.1921582,
+  "tau_elmore_1e17_s": 4.1586105e-12,
+  "tau_lumped_1e17_s": 4.8802117e-12
+ },
+ "ns64": {
+  "C_per_m": 1.1357665e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.98490367,
+  "charge_sum_per_m": 1.1357665e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 2.96875e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 64
+  },
+  "n_slot": 64,
+  "nx": 173,
+  "ny": 165,
+  "ok": true,
+  "seconds": 0.2825755,
+  "tau_elmore_1e17_s": 4.1538886e-12,
+  "tau_lumped_1e17_s": 4.8755869e-12
+ },
+ "ns8": {
+  "C_per_m": 1.1440833e-10,
+  "C_pp_per_m": 3.358729e-11,
+  "E_centre_w_over_V": 0.9871862,
+  "charge_sum_per_m": 1.1440833e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1.9e-07,
+   "y_max": 4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 2.2284691e-08,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "y_max": 4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 8
+  },
+  "n_slot": 8,
+  "nx": 97,
+  "ny": 128,
+  "ok": true,
+  "seconds": 0.11404822,
+  "tau_elmore_1e17_s": 4.190351e-12,
+  "tau_lumped_1e17_s": 4.9112889e-12
+ }
+}

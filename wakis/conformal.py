@@ -722,7 +722,14 @@ def _material_tensors(solver, geo):
 
 
 def _redistribution(
-    lengths, areas, cell_lengths, ghosts, threshold, pattern=None, merge_only=()
+    lengths,
+    areas,
+    cell_lengths,
+    ghosts,
+    threshold,
+    pattern=None,
+    merge_only=(),
+    count_z=None,
 ):
     """
     Stabilized inverse face-area operator G (H = G b / mu for face fluxes b)
@@ -749,6 +756,9 @@ def _redistribution(
     semi-definite and the faces of one plane share their dual length, so the
     update keeps a conserved discrete energy; a uniform H is reproduced
     exactly (and the knife-edge field near sheet edges).
+
+    `count_z` = (lo, hi) counts only the unstable faces with a z index in
+    [lo, hi] (the owned layers of an MPI window, `_mpi_redistribution`).
 
     Faces of the components in `merge_only` use weight 1 to the first
     neighbour only (cell merging, no extrapolation). `threshold` may be a
@@ -850,7 +860,11 @@ def _redistribution(
             first_c = np.where(take, n1, first_c)
             second_c = np.where(take, np.where(ok2, n2, -1), second_c)
         fixed_c = first_c >= 0
-        n_unstable += int(fixed_c.sum())
+        if count_z is None:
+            n_unstable += int(fixed_c.sum())
+        else:
+            kz = ijk[2][fixed_c]
+            n_unstable += int(np.count_nonzero((kz >= count_z[0]) & (kz <= count_z[1])))
         a = A.ravel(order="F")
         # Faces next to a sheet edge: one partner, weight from the edge field
         fx, fst, snd = cand[fixed_c], first_c[fixed_c], second_c[fixed_c]
@@ -908,6 +922,219 @@ def _redistribution(
         couple = coo_matrix((vals, (rows, cols)), shape=(n, n))
         ops.append((diags(np.where(keep, inv, 0.0)) + couple).tocsr())
     return ops, n_unstable
+
+
+# Half-width [cells] of the global z window on which an MPI rank builds the
+# redistribution of its slab (`_mpi_redistribution`). The row of a face in
+# G = T^T diag(1/Â) T couples faces up to 4 layers away (donor -> receiver ->
+# donor, 2 layers each) and depends on the receiving areas Â of the receivers
+# within 2 layers, hence on the donor choice of faces within 4 layers, which
+# tests receivers within 6 layers and reads their edges one layer further:
+# 7 layers fix a row, the window adds one for margin.
+MPI_HALO = 8
+
+
+def _mpi_owned(grid, r):
+    """Global z layers [lo, hi] owned by MPI rank r."""
+    nz = grid.NZ // grid.size
+    return r * nz, (grid.NZ - 1 if r == grid.size - 1 else (r + 1) * nz - 1)
+
+
+def _mpi_window(grid, arrays, halo):
+    """
+    Global z window [lo, hi] = owned layers +- `halo` (clipped to the grid)
+    of slab arrays (Nx, Ny, Nz_local), each layer taken from the rank that
+    owns it, so that the window holds exactly the serial values.
+
+    Returns the window arrays and (lo, hi).
+    """
+    rank, size = grid.rank, grid.size
+    off = rank * (grid.NZ // size) - (rank > 0)  # global z of local layer 0
+    stack = np.stack(arrays)
+    lo, hi = _mpi_owned(grid, rank)
+
+    def window(r):
+        a, b = _mpi_owned(grid, r)
+        return max(0, a - halo), min(grid.NZ - 1, b + halo)
+
+    send = []
+    for r in range(size):
+        wlo, whi = window(r)
+        a, b = max(lo, wlo), min(hi, whi)
+        send.append((a, stack[..., a - off : b - off + 1]) if a <= b else None)
+    wlo, whi = window(rank)
+    out = np.zeros(stack.shape[:-1] + (whi - wlo + 1,), dtype=stack.dtype)
+    for item in grid.comm.alltoall(send):
+        if item is not None:
+            a, block = item
+            out[..., a - wlo : a - wlo + block.shape[-1]] = block
+    return list(out), (wlo, whi)
+
+
+def _mpi_redistribution(
+    grid, lengths, areas, cell_lengths, threshold, pattern, merge_only
+):
+    """
+    `_redistribution` of an MPI slab, equal to the rows of the serial
+    operator on every owned face.
+
+    The redistribution groups (an unstable face and its receivers, up to 2
+    cells apart in the face plane) of x and y faces extend along z, so a
+    group can straddle a slab face. Built on the slab alone, the two ranks
+    see different neighbours and choose different groups, and the global
+    operator is neither the serial one nor symmetric. Here every rank builds
+    the operator on the global window of `MPI_HALO` layers around its owned
+    layers (`_mpi_window`) and keeps the rows of its local layers.
+
+    Returns
+    -------
+    ops : list of 3 csr (N x N)
+        Local rows; columns of the owned layers only (the update operator).
+    slab_ops : list of 3 csr (N x N)
+        Local rows and columns (ghost layers included): the symmetric
+        principal block, for the time-step estimate and the CPML operators.
+    remote : list of 3 tuples (rows, global columns, values)
+        The entries of the owned rows in columns outside the owned layers:
+        their face fluxes come from the owning rank every step
+        (`ConformalHalo`). Ghost rows keep only their owned columns (their
+        H is overwritten by the neighbour's after every update).
+    n_unstable : int
+        Unstable faces of the whole grid (as serial).
+    """
+    from mpi4py import MPI
+    from scipy.sparse import csr_matrix
+
+    rank, size = grid.rank, grid.size
+    shape = lengths[0].shape
+    nxy = shape[0] * shape[1]
+    n = int(np.prod(shape))
+    off = rank * (grid.NZ // size) - (rank > 0)
+    own_lo, own_hi = _mpi_owned(grid, rank)
+    win, (wlo, whi) = _mpi_window(
+        grid, list(lengths) + list(areas) + list(cell_lengths), MPI_HALO
+    )
+    win_pattern = None
+    if pattern is not None:
+        field, _ = _mpi_window(grid, list(pattern[0]), MPI_HALO)
+        segment, _ = _mpi_window(grid, list(pattern[1]), MPI_HALO)
+        win_pattern = (field, segment)
+    ops_w, n_unstable = _redistribution(
+        win[0:3], win[3:6], win[6:9], (1, 1, 1), threshold, win_pattern,
+        merge_only=merge_only, count_z=(own_lo - wlo, own_hi - wlo),
+    )  # fmt: skip
+    n_unstable = grid.comm.allreduce(n_unstable, op=MPI.SUM)
+    shift = nxy * (off - wlo)  # local flat index -> window flat index
+    rows = np.arange(n) + shift
+    ops, slab_ops, remote = [], [], []
+    for w in range(3):
+        G = ops_w[w].tocsr()[rows].tocoo()
+        kg = G.col // nxy + wlo
+        own = (kg >= own_lo) & (kg <= own_hi)
+        local = (G.col >= shift) & (G.col < shift + n)
+        for keep, out in ((own, ops), (local, slab_ops)):
+            out.append(
+                csr_matrix(
+                    (G.data[keep], (G.row[keep], G.col[keep] - shift)), shape=(n, n)
+                )
+            )
+        # Ghost rows are overwritten by `_mpi_communicate` after every H
+        # update: only owned rows need their remote entries
+        row_kg = G.row // nxy + off
+        far = ~own & (row_kg >= own_lo) & (row_kg <= own_hi)
+        remote.append((G.row[far], G.col[far] + nxy * wlo, G.data[far]))
+    return ops, slab_ops, remote, n_unstable
+
+
+class ConformalHalo:
+    """
+    Remote couplings of the MPI conformal face operator.
+
+    H on an owned face i is sum_j G_ij imu_j b_j with the face fluxes
+    b = C Ds E. For faces j of another rank's owned layers (or of the high
+    ghost layer, whose b needs E beyond the slab), the owner computes
+    imu_j b_j from its own E every step and sends it (`Alltoallv`); the
+    receiving rank adds sum_j G_ij (imu_j b_j) to its curl. Built and
+    called collectively by every rank (also with no remote entries).
+    """
+
+    def __init__(self, grid, n, remote):
+        from mpi4py import MPI
+        from scipy.sparse import coo_matrix
+
+        comm, size = grid.comm, grid.size
+        nxy = grid.Nx * grid.Ny
+        n_glob = nxy * grid.NZ
+        nz = grid.NZ // size
+        off = grid.rank * nz - (grid.rank > 0)
+        rows = np.concatenate([w * n + r for w, (r, _, _) in enumerate(remote)])
+        keys = np.concatenate([w * n_glob + c for w, (_, c, _) in enumerate(remote)])
+        vals = np.concatenate([v for _, _, v in remote])
+        ukeys, col = np.unique(keys, return_inverse=True)
+        owner = np.minimum((ukeys % n_glob) // nxy // nz, size - 1)
+        order = np.argsort(owner, kind="stable")
+        rank_of = np.empty_like(order)
+        rank_of[order] = np.arange(order.size)
+        ukeys, owner = ukeys[order], owner[order]
+        self.R = coo_matrix(
+            (vals, (rows, rank_of[col.ravel()])), shape=(3 * n, ukeys.size)
+        ).tocsr()
+        self.recv_counts = [int(c) for c in np.bincount(owner, minlength=size)]
+        requests = comm.alltoall([ukeys[owner == r] for r in range(size)])
+        self.send_counts = [int(r.size) for r in requests]
+        send = np.concatenate(requests) if requests else np.zeros(0, np.int64)
+        comp, flat = send // n_glob, send % n_glob
+        own_lo, own_hi = _mpi_owned(grid, grid.rank)
+        kz = flat // nxy
+        ok = bool(np.all((kz >= own_lo) & (kz <= own_hi)))
+        if not comm.allreduce(ok, op=MPI.LAND):
+            raise RuntimeError(
+                "ConformalHalo: a requested face is not owned by its rank"
+            )
+        self.send_rows = comp * n + flat - nxy * off
+        self.send_displs = [0] + np.cumsum(self.send_counts)[:-1].tolist()
+        self.recv_displs = [0] + np.cumsum(self.recv_counts)[:-1].tolist()
+        self.n_remote = int(ukeys.size)
+        self.comm = comm
+        self._M = None
+
+    def prepare(self, solver):
+        """
+        Build imu C Ds on the requested faces (host) and the device copies;
+        called before `SolverFIT3D._attrcleanup` deletes C and Ds.
+        """
+        if self._M is not None:
+            return
+        C = solver.C.get() if hasattr(solver.C, "get") else solver.C
+        imu = solver.imu.toarray()
+        imu = imu.get() if hasattr(imu, "get") else np.asarray(imu)
+        ds = np.asarray(solver.L.toarray())
+        ds = ds.get() if hasattr(ds, "get") else ds
+        M = C.tocsr()[self.send_rows] @ diags(ds)
+        M = diags(imu[self.send_rows]) @ M
+        dtype = np.result_type(solver.dtype, M.dtype, self.R.dtype)
+        self._M, self._R = M.astype(dtype).tocsr(), self.R.astype(dtype)
+        if solver.use_gpu:
+            from cupyx.scipy.sparse import csr_matrix as gpu_csr
+
+            self._M, self._R = gpu_csr(self._M), gpu_csr(self._R)
+
+    def curl(self, solver, E):
+        """sum_j G_ij imu_j b_j over the remote faces j, as a local 3N vector."""
+        self.prepare(solver)
+        mine = self._M @ E
+        if solver.use_gpu:
+            mine = mine.get()
+        mine = np.ascontiguousarray(mine)
+        theirs = np.empty(sum(self.recv_counts), dtype=mine.dtype)
+        self.comm.Alltoallv(
+            [mine, (self.send_counts, self.send_displs)],
+            [theirs, (self.recv_counts, self.recv_displs)],
+        )
+        if solver.use_gpu:
+            import cupy as cp
+
+            theirs = cp.asarray(theirs)
+        return self._R @ theirs
 
 
 # Edges and faces within this many cells of a sheet edge get the
@@ -1171,10 +1398,24 @@ def apply_conformal_materials(solver):
         if tete
         else MERGE_THRESHOLD
     )
-    ops, n_unstable = _redistribution(
-        L_open, A_open, L, (1, 1, 1), threshold, pattern,
-        merge_only=(0, 1) if tete else (),
-    )  # fmt: skip
+    merge_only = (0, 1) if tete else ()
+    slab_ops = None
+    solver._conformal_halo = None
+    if solver.use_mpi and getattr(grid, "use_mpi", False):
+        ops, slab_ops, remote, n_unstable = _mpi_redistribution(
+            grid, L_open, A_open, L, threshold, pattern, merge_only
+        )
+        n_remote = sum(r[0].size for r in remote)
+        if grid.comm.allreduce(n_remote) > 0:
+            if tete:  # x, y faces are not redistributed (threshold 0)
+                raise NotImplementedError(
+                    "scheme='tete' with MPI: unexpected redistribution across slabs."
+                )
+            solver._conformal_halo = ConformalHalo(grid, solver.N, remote)
+    else:
+        ops, n_unstable = _redistribution(
+            L_open, A_open, L, (1, 1, 1), threshold, pattern, merge_only=merge_only
+        )
     solver.conformal_unstable_faces = n_unstable
 
     solver.L = solver.L.copy()
@@ -1186,6 +1427,13 @@ def apply_conformal_materials(solver):
     solver.Ds = diags(solver.L.toarray(), shape=(N3, N3), dtype=solver.dtype)
     solver.iDa = block_diag(ops, format="csr", dtype=solver.dtype)
     solver.conformal_face_ops = [op.astype(solver.dtype) for op in ops]
+    # MPI: the symmetric slab block of G for the time-step estimate (the
+    # update operator `iDa` keeps only the owned columns)
+    solver._conformal_iDa_slab = (
+        None
+        if slab_ops is None
+        else block_diag(slab_ops, format="csr", dtype=solver.dtype)
+    )
 
     # Replace the cell-mask materials of `_apply_stl_materials` on every
     # edge, also when only PEC solids are present: the legacy mask zeroes the
@@ -1312,14 +1560,21 @@ def apply_conformal_timestep(solver, dt_given):
     exceeds the limit.
     """
     op = getattr(solver, "tensor_operator", None)
-    if op is not None:
-        from . import tensor_averaging
+    iDa = solver.iDa
+    slab = getattr(solver, "_conformal_iDa_slab", None)
+    if slab is not None:  # MPI: estimate on the symmetric slab block
+        solver.iDa = slab
+    try:
+        if op is not None:
+            from . import tensor_averaging
 
-        # Edges in PEC (open length 0) and ghost edges now have ieps = 0
-        op.assemble(solver)
-        dt_max = tensor_averaging.max_stable_dt(solver, op)
-    else:
-        dt_max = max_stable_dt(solver)
+            # Edges in PEC (open length 0) and ghost edges now have ieps = 0
+            op.assemble(solver)
+            dt_max = tensor_averaging.max_stable_dt(solver, op)
+        else:
+            dt_max = max_stable_dt(solver)
+    finally:
+        solver.iDa = iDa
     if solver.use_mpi and solver.grid.use_mpi:
         # Every rank estimates its own slab: step with the smallest limit
         from mpi4py import MPI

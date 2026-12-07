@@ -342,6 +342,13 @@ class AdjointStepper:
                 "With MPI, the adjoint supports the standard step only (no CPML, "
                 "lumped elements, dispersive media, tensor averaging or beams)."
             )
+        if self.mpi and getattr(solver, "_conformal_halo", None) is not None:
+            # Same on every rank (created collectively), so all ranks raise
+            raise NotImplementedError(
+                "With MPI, the adjoint does not support conformal small-face "
+                "redistribution groups that cross a slab face "
+                "(`conformal.ConformalHalo`)."
+            )
 
         self.solver = solver
         self.xp = xp = solver.E.xp

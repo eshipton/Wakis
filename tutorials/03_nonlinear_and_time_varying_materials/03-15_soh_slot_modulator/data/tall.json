@@ -1,0 +1,172 @@
+{
+ "h_0.22um": {
+  "C_per_m": 1.5658712e-10,
+  "C_pp_per_m": 6.381585e-11,
+  "E_centre_w_over_V": 0.99932747,
+  "charge_sum_per_m": 1.5658712e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 2.2e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1e-07,
+   "y_max": 4.22e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 6.25e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "h_rail": 2.2e-07,
+    "w_slot": 1e-07,
+    "y_max": 4.22e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 115,
+  "ny": 150,
+  "ok": true,
+  "seconds": 0.14534689,
+  "tau_elmore_1e17_s": 5.9695899e-12,
+  "tau_lumped_1e17_s": 6.7219283e-12
+ },
+ "h_0.40um": {
+  "C_per_m": 2.0752219e-10,
+  "C_pp_per_m": 1.1602882e-10,
+  "E_centre_w_over_V": 0.99999641,
+  "charge_sum_per_m": 2.0752219e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 4e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1e-07,
+   "y_max": 4.4e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 6.25e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "h_rail": 4e-07,
+    "w_slot": 1e-07,
+    "y_max": 4.4e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 115,
+  "ny": 158,
+  "ok": true,
+  "seconds": 0.14516736,
+  "tau_elmore_1e17_s": 8.0648221e-12,
+  "tau_lumped_1e17_s": 8.7321516e-12
+ },
+ "h_0.80um": {
+  "C_per_m": 3.2207086e-10,
+  "C_pp_per_m": 2.3205764e-10,
+  "E_centre_w_over_V": 1.0,
+  "charge_sum_per_m": 3.2207086e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 8e-07,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1e-07,
+   "y_max": 4.8e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 6.25e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "h_rail": 8e-07,
+    "w_slot": 1e-07,
+    "y_max": 4.8e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 115,
+  "ny": 176,
+  "ok": true,
+  "seconds": 0.15528372,
+  "tau_elmore_1e17_s": 1.2816791e-11,
+  "tau_lumped_1e17_s": 1.3384936e-11
+ },
+ "h_1.60um": {
+  "C_per_m": 5.5315216e-10,
+  "C_pp_per_m": 4.6411528e-10,
+  "E_centre_w_over_V": 1.0,
+  "charge_sum_per_m": 5.5315216e-10,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 1.6e-06,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1e-07,
+   "y_max": 5.6e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 6.25e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "h_rail": 1.6e-06,
+    "w_slot": 1e-07,
+    "y_max": 5.6e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 115,
+  "ny": 212,
+  "ok": true,
+  "seconds": 0.19258588,
+  "tau_elmore_1e17_s": 2.2379939e-11,
+  "tau_lumped_1e17_s": 2.2844847e-11
+ },
+ "h_3.20um": {
+  "C_per_m": 1.0170053e-09,
+  "C_pp_per_m": 9.2823055e-10,
+  "E_centre_w_over_V": 1.0,
+  "charge_sum_per_m": 1.0170053e-09,
+  "cpw": 20,
+  "geometry": {
+   "h_rail": 3.2e-06,
+   "h_slab": 7e-08,
+   "w_rail": 2.4e-07,
+   "w_slab": 1.66e-06,
+   "w_slot": 1e-07,
+   "y_max": 7.2e-06,
+   "y_min": -4e-06
+  },
+  "h_slot_m": 6.25e-09,
+  "inputs": {
+   "cpw": 20,
+   "geom": {
+    "h_rail": 3.2e-06,
+    "w_slot": 1e-07,
+    "y_max": 7.2e-06,
+    "y_min": -4e-06
+   },
+   "n_slot": 16
+  },
+  "n_slot": 16,
+  "nx": 115,
+  "ny": 284,
+  "ok": true,
+  "seconds": 0.24035912,
+  "tau_elmore_1e17_s": 4.1475944e-11,
+  "tau_lumped_1e17_s": 4.1869697e-11
+ }
+}

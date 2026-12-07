@@ -1873,6 +1873,286 @@ class NonlinearMixin:
             idx_e, w_e = self._box_edges(center, size, dual=False)
         self._add_nonlinear_edges(material, idx_e, w_e)
 
+    def _global_cell_shape(self):
+        """Global primary-cell counts ``(Nx - 1, Ny - 1, NZ - 1)`` (``NZ`` = global z nodes)."""
+        nz_glob = int(self.NZ) if getattr(self, "use_mpi", False) else int(self.Nz)
+        return int(self.Nx) - 1, int(self.Ny) - 1, nz_glob - 1
+
+    def _local_from_global_cells(self, cells_global):
+        """
+        Map global flat primary-cell ids to this rank's local flat ids.
+
+        Returns ``(cells_local, keep)``: ``keep`` selects the input cells whose two
+        z nodes both lie in this rank's local z nodes (ghost layers included, as for
+        the box path, which builds its cells from the same local grid).
+        """
+        nx, ny = int(self.Nx), int(self.Ny)
+        nxy = nx * ny
+        ck, rest = np.divmod(cells_global, nxy)
+        if not getattr(self, "use_mpi", False):
+            return cells_global.copy(), np.ones(cells_global.size, dtype=bool)
+        z_glob, z_loc = self._mpi_rank_z_slices(self.rank)
+        offset = int(z_glob.start) - int(z_loc.start)
+        ck_local = ck - offset
+        keep = (ck_local >= 0) & (ck_local <= int(self.Nz) - 2)
+        return rest[keep] + nxy * ck_local[keep], keep
+
+    def add_nonlinear_cells(
+        self, material, cells, fill=None, sign=None, *, eps_bg=None
+    ):
+        """
+        Place an octant-coupled nonlinear material on an arbitrary set of primary cells.
+
+        This is the general entry point behind `add_nonlinear_material` (boxes),
+        `add_nonlinear_shape` (extruded polygons and other shapes with a ``fill``
+        method) and STL solids: each primary cell ``c`` carries a volume fill
+        fraction ``f_c`` and a mean domain-poling sign ``s_c``, and the octant
+        stencil turns them into the per-edge linear fill ``sum_o f_c V_o / W_e``
+        and the signed ``chi^(2)`` / unsigned ``chi^(3)`` octant weights
+        (`wakis.chi2_octant.octant_weights`). CPML tapering, MPI ownership, GPU
+        transfer, overlap resolution with earlier nonlinear or dispersive groups
+        and the step-registry hook are the same as for boxes.
+
+        Parameters
+        ----------
+        material : NonlinearMaterial
+            `Chi2Material` with ``stencil='octant'`` or `KerrMaterial` with
+            ``coupling='octant'``.
+        cells : array_like of int, shape (n_cells,)
+            Global flat primary-cell indices ``i + Nx * j + Nx * Ny * k`` with
+            ``0 <= i <= Nx - 2``, ``0 <= j <= Ny - 2`` and ``0 <= k <= NZ - 2``,
+            where ``Nx``, ``Ny`` are the node counts and ``NZ`` the global z node
+            count (``solver.NZ`` under MPI, ``solver.Nz`` serially). Cell
+            ``(i, j, k)`` spans the nodes ``[x_i, x_{i+1}] x [y_j, y_{j+1}] x
+            [z_k, z_{k+1}]``. Indices must be unique. Under MPI every rank passes the
+            same global arrays and keeps the cells of its own z slab (ghost layer
+            included).
+        fill : float or array_like of float, shape (n_cells,), optional
+            Volume fill fraction ``f_c in [0, 1]`` [-] of the material in each cell
+            (values within 1e-12 outside the interval are clipped).
+            Default ``None`` (``1.0`` for every cell). The rest of the cell is the
+            background permittivity ``eps_bg``.
+        sign : float or array_like of float, shape (n_cells,), optional
+            Mean domain-poling sign ``s_c in [-1, 1]`` [-] of the material part of
+            each cell (``chi^(2)`` is multiplied by it; ``chi^(3)`` and the linear
+            permittivity are not). Default ``None``: the exact cell mean of
+            ``material.poling`` over the whole cell (`wakis.chi2_octant.cell_poling`),
+            or ``1.0`` when ``material.poling`` is ``None``.
+        eps_bg : float or None, optional
+            Relative permittivity [-] mixed with the material in partially filled
+            edges. Default ``None``: the permittivity currently in ``solver.ieps`` on
+            each edge.
+
+        Raises
+        ------
+        TypeError
+            If ``material`` is not a `NonlinearMaterial` or ``cells`` is not integer.
+        ValueError
+            If the material is not octant-coupled, ``cells`` has duplicates or ids
+            outside the global cell range, ``fill`` / ``sign`` have the wrong length,
+            are not finite or lie outside ``[0, 1]`` / ``[-1, 1]``, or ``dt`` is
+            unstable for the material.
+        NotImplementedError
+            For ``fused=True``, ``scheme='tete'`` or complex-valued fields.
+
+        Notes
+        -----
+        A cell listed twice in one call is rejected; cells shared by two calls are
+        resolved as in `add_nonlinear_material`: the later call owns the shared E
+        edges. Cells with ``fill == 0`` are ignored.
+        """
+        if not isinstance(material, NonlinearMaterial):
+            raise TypeError(
+                f"material must be a NonlinearMaterial (e.g. Chi2Material), "
+                f"got {type(material).__name__}."
+            )
+        if getattr(material, "coupling", None) != "octant":
+            raise ValueError(
+                "add_nonlinear_cells needs an octant-coupled material "
+                "(Chi2Material(stencil='octant') or KerrMaterial(coupling='octant')); "
+                f"got coupling={getattr(material, 'coupling', None)!r}. Use "
+                "add_nonlinear_material for 'edge'/'cell' coupled boxes."
+            )
+        cells_in = np.asarray(cells)
+        if cells_in.ndim != 1:
+            raise ValueError(
+                f"cells must be a 1-D array of flat cell ids, got shape {cells_in.shape}."
+            )
+        if cells_in.size and not np.issubdtype(cells_in.dtype, np.integer):
+            raise TypeError(
+                f"cells must be integer flat cell ids, got dtype {cells_in.dtype}."
+            )
+        cells_g = cells_in.astype(np.int64, copy=False)
+        n = cells_g.size
+        mx, my, mz = self._global_cell_shape()
+        if n:
+            nxy = int(self.Nx) * int(self.Ny)
+            ck, rest = np.divmod(cells_g, nxy)
+            cj, ci = np.divmod(rest, int(self.Nx))
+            bad = (cells_g < 0) | (ci > mx - 1) | (cj > my - 1) | (ck > mz - 1)
+            if np.any(bad):
+                raise ValueError(
+                    f"{int(np.count_nonzero(bad))} cell ids lie outside the global "
+                    f"primary-cell range (i <= {mx - 1}, j <= {my - 1}, k <= {mz - 1}); "
+                    "ids are i + Nx*j + Nx*Ny*k with node counts Nx, Ny."
+                )
+            if np.unique(cells_g).size != n:
+                raise ValueError("cells contains duplicate ids.")
+
+        def _per_cell(values, name, lo, hi, default):
+            if values is None:
+                return (
+                    None if default is None else np.full(n, default, dtype=np.float64)
+                )
+            arr = np.asarray(values, dtype=np.float64)
+            if arr.ndim == 0:
+                arr = np.full(n, float(arr), dtype=np.float64)
+            if arr.shape != (n,):
+                raise ValueError(
+                    f"{name} must be a scalar or have shape ({n},) like cells, "
+                    f"got {arr.shape}."
+                )
+            if not np.all(np.isfinite(arr)):
+                raise ValueError(f"{name} must be finite.")
+            # round-off margin 1e-12 (e.g. fills from area ratios), then clip
+            if np.any(arr < lo - 1e-12) or np.any(arr > hi + 1e-12):
+                raise ValueError(f"{name} must lie in [{lo:g}, {hi:g}].")
+            return np.clip(arr, lo, hi)
+
+        fill_g = _per_cell(fill, "fill", 0.0, 1.0, 1.0)
+        sign_g = _per_cell(sign, "sign", -1.0, 1.0, None)
+
+        cells_l, keep = self._local_from_global_cells(cells_g)
+        fill_l = fill_g[keep]
+        if sign_g is None:
+            from .chi2_octant import cell_poling
+
+            sign_l = cell_poling(
+                self, cells_l, getattr(material, "poling", None), center=None, size=None
+            )
+        else:
+            sign_l = sign_g[keep]
+        self._add_nonlinear_octant(material, cells_l, fill_l, sign_l, eps_bg=eps_bg)
+
+    def add_nonlinear_shape(self, material, shape, *, eps_bg=None):
+        """
+        Place an octant-coupled nonlinear material inside a solid shape.
+
+        The volume fill fraction of every primary cell is computed by the
+        shape's own ``fill`` method, the same sub-cell rule `assign_materials`
+        uses for the linear permittivity (`PolySlab`: analytic overlap along z,
+        ``n_sub x n_sub`` in-plane supersampling, ``n_sub = shape.n_sub_assign``,
+        default 16), including periodic images on periodic axes. The poling sign of
+        each cell is the exact mean of ``material.poling`` over the part of the
+        cell inside the shape's bounding box (`wakis.chi2_octant.cell_poling`).
+        The cells are then registered with `add_nonlinear_cells`.
+
+        Parameters
+        ----------
+        material : NonlinearMaterial
+            `Chi2Material` with ``stencil='octant'`` or `KerrMaterial` with
+            ``coupling='octant'``.
+        shape : object
+            Solid with ``bounds`` (``(lo, hi)`` corners [m]) and
+            ``fill(X, Y, Z, hx, hy, hz, n_sub)`` returning the volume fraction of
+            the cell centred at ``(X, Y, Z)`` [m] with sides ``(hx, hy, hz)`` [m],
+            e.g. `wakis.templates.photonics.PolySlab` (extruded polygon, optional
+            sidewall angle and holes). Its ``material`` attribute is ignored.
+        eps_bg : float or None, optional
+            As in `add_nonlinear_cells`.
+
+        Raises
+        ------
+        TypeError
+            If ``shape`` has no ``fill`` method (use `add_nonlinear_material` for
+            axis-aligned boxes).
+
+        Notes
+        -----
+        The poling sign is averaged over the cell clipped to the bounding box, so
+        it is exact along the poling axis when the shape is a prism along that axis
+        (a `PolySlab` poled along z). In cut cells of sloped or curved walls the
+        transverse clipping is to the box, not to the wall (first order there).
+        """
+        if not isinstance(material, NonlinearMaterial):
+            raise TypeError(
+                f"material must be a NonlinearMaterial (e.g. Chi2Material), "
+                f"got {type(material).__name__}."
+            )
+        if getattr(material, "coupling", None) != "octant":
+            raise ValueError(
+                "add_nonlinear_shape needs an octant-coupled material "
+                "(Chi2Material(stencil='octant') or KerrMaterial(coupling='octant')); "
+                f"got coupling={getattr(material, 'coupling', None)!r}."
+            )
+        if not callable(getattr(shape, "fill", None)):
+            raise TypeError(
+                f"shape must provide fill(X, Y, Z, hx, hy, hz, n_sub) (e.g. PolySlab), "
+                f"got {type(shape).__name__}; use add_nonlinear_material for boxes."
+            )
+        from .chi2_octant import cell_poling
+        from .templates.shapes import _periodic_fill
+
+        use_mpi = bool(getattr(self, "use_mpi", False))
+        nodes = (
+            np.asarray(self.grid.x, dtype=np.float64),
+            np.asarray(self.grid.y, dtype=np.float64),
+            np.asarray(self.grid.z, dtype=np.float64),
+        )
+        z_glob = np.asarray(self.Z, dtype=np.float64) if use_mpi else nodes[2]
+        glob = (nodes[0], nodes[1], z_glob)
+        periodic = [
+            str(self.bc_low[d]).lower() in ("periodic", "bloch") for d in range(3)
+        ]
+        shifts = [
+            (0.0, -(g[-1] - g[0]), g[-1] - g[0]) if periodic[d] else (0.0,)
+            for d, g in enumerate(glob)
+        ]
+        tol = 1e-6 * min(float(np.min(np.diff(n_))) for n_ in nodes)
+        lo, hi = (np.asarray(b, dtype=np.float64).reshape(3) for b in shape.bounds)
+        # Cell ranges that can overlap the bounding box (all cells on periodic axes)
+        ranges = []
+        for d in range(3):
+            n_ = nodes[d]
+            if periodic[d]:
+                ranges.append(np.arange(n_.size - 1))
+            else:
+                ranges.append(
+                    np.flatnonzero((n_[1:] >= lo[d] - tol) & (n_[:-1] <= hi[d] + tol))
+                )
+        nx, ny = int(self.Nx), int(self.Ny)
+        if min(r.size for r in ranges) == 0:
+            cells_l = np.zeros(0, dtype=np.int64)
+            fill_l = np.zeros(0, dtype=np.float64)
+        else:
+            centres = [
+                0.5 * (nodes[d][r] + nodes[d][r + 1]) for d, r in enumerate(ranges)
+            ]
+            widths = [nodes[d][r + 1] - nodes[d][r] for d, r in enumerate(ranges)]
+            X, Y, Z = np.meshgrid(*centres, indexing="ij")
+            HX, HY, HZ = np.meshgrid(*widths, indexing="ij")
+            f3 = np.broadcast_to(
+                _periodic_fill(shape, (X, Y, Z), (HX, HY, HZ), shifts, tol), X.shape
+            )
+            a, b, c = np.nonzero(f3 > 0.0)
+            fill_l = np.clip(f3[a, b, c], 0.0, 1.0).astype(np.float64)
+            cells_l = (
+                ranges[0][a].astype(np.int64)
+                + nx * ranges[1][b].astype(np.int64)
+                + nx * ny * ranges[2][c].astype(np.int64)
+            )
+            order = np.argsort(cells_l)
+            cells_l, fill_l = cells_l[order], fill_l[order]
+
+        sign_l = cell_poling(
+            self,
+            cells_l,
+            getattr(material, "poling", None),
+            center=0.5 * (lo + hi),
+            size=hi - lo,
+        )
+        self._add_nonlinear_octant(material, cells_l, fill_l, sign_l, eps_bg=eps_bg)
+
     def _stl_octant_cells(self, key):
         """Return sorted 1-D flat primary-cell indices inside STL solid ``key``."""
         cx, cy, cz = self.Nx - 1, self.Ny - 1, self.Nz - 1

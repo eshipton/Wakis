@@ -1,0 +1,125 @@
+{
+ "es_conv_finest_C_pF_per_m": 113.51487,
+ "geometry_default": {
+  "h_rail_nm": 220.0,
+  "h_slab_nm": 70.0,
+  "w_rail_nm": 239.99999999999997,
+  "w_slab_um": 1.66,
+  "w_slot_nm": 190.0
+ },
+ "kieninger2018_reference": {
+  "implied_gamma": 0.2000679347826087,
+  "vpil_Vmm": 0.32,
+  "w_slot_nm": 190.0
+ },
+ "live_190nm_cpw20_ns16": {
+  "C_per_m_pF_per_m": 113.93921184292523,
+  "C_pp_per_m_pF_per_m": 33.58728966788184,
+  "E_centre_w_over_V_doped": 0.9861785213408533,
+  "E_centre_w_over_V_undoped": 0.05054394514928579,
+  "enhancement_ratio": 3.2564327006691576,
+  "enhancement_ratio_exact": 3.6917562115268763,
+  "gamma_conv": 0.1874563715907858,
+  "gamma_pert": 0.1663192416651405,
+  "h_slot_nm": 11.875,
+  "neff": 2.1719444129777568,
+  "nx": 109,
+  "ny": 76,
+  "q_rail_fraction": 0.65575727,
+  "slot_fraction_Ex2": 0.17932069012280064,
+  "slot_power_fraction_E2": 0.18703557108127217,
+  "vpil_Vmm": 0.3849328465514124,
+  "vpil_cladding_Vmm": 0.3408761044652235,
+  "vpil_full_Vmm": 0.38441107870953944
+ },
+ "materials": {
+  "eps_Si_over_eps_EO": 3.6917562115268763,
+  "n3r33_pm_per_V": 2300.0,
+  "n_EO": 1.81,
+  "n_Si": 3.477723756220899,
+  "r13_pm_per_V": 129.2917627712014,
+  "r33_pm_per_V": 387.8752883136042
+ },
+ "slot_sweep": {
+  "100nm": {
+   "C_per_m_pF_per_m": 156.56573,
+   "C_pp_per_m_pF_per_m": 63.81585,
+   "gamma_pert": 0.21319529,
+   "neff": 2.2309687,
+   "slot_power_fraction_E2": 0.24014495,
+   "vpil_Vmm": 0.15805064,
+   "vpil_cladding_Vmm": 0.14876366,
+   "vpil_full_Vmm": 0.15791446
+  },
+  "120nm": {
+   "C_per_m_pF_per_m": 142.37685000000002,
+   "C_pp_per_m_pF_per_m": 53.179875,
+   "gamma_pert": 0.20229038,
+   "neff": 2.2119525,
+   "slot_power_fraction_E2": 0.22732047,
+   "vpil_Vmm": 0.19988485,
+   "vpil_cladding_Vmm": 0.18568259,
+   "vpil_full_Vmm": 0.19968692
+  },
+  "150nm": {
+   "C_per_m_pF_per_m": 127.42337,
+   "C_pp_per_m_pF_per_m": 42.5439,
+   "gamma_pert": 0.18595461,
+   "neff": 2.1909416,
+   "slot_power_fraction_E2": 0.2088522,
+   "vpil_Vmm": 0.27180546,
+   "vpil_cladding_Vmm": 0.24744619,
+   "vpil_full_Vmm": 0.27149005
+  },
+  "190nm": {
+   "C_per_m_pF_per_m": 113.93921,
+   "C_pp_per_m_pF_per_m": 33.58729,
+   "gamma_pert": 0.16631924,
+   "neff": 2.1719444,
+   "slot_power_fraction_E2": 0.18703557,
+   "vpil_Vmm": 0.38493285,
+   "vpil_cladding_Vmm": 0.3408761,
+   "vpil_full_Vmm": 0.38441108
+  },
+  "200nm": {
+   "C_per_m_pF_per_m": 111.28384,
+   "C_pp_per_m_pF_per_m": 31.907925,
+   "gamma_pert": 0.1620596,
+   "neff": 2.1680949,
+   "slot_power_fraction_E2": 0.18228528,
+   "vpil_Vmm": 0.41584271,
+   "vpil_cladding_Vmm": 0.36571202,
+   "vpil_full_Vmm": 0.41526348
+  },
+  "60nm": {
+   "C_per_m_pF_per_m": 209.16795000000002,
+   "C_pp_per_m_pF_per_m": 106.35975,
+   "gamma_pert": 0.22758559,
+   "neff": 2.2906035,
+   "slot_power_fraction_E2": 0.26109623,
+   "vpil_Vmm": 0.088834232,
+   "vpil_cladding_Vmm": 0.08578325,
+   "vpil_full_Vmm": 0.088785698
+  },
+  "80nm": {
+   "C_per_m_pF_per_m": 176.89727,
+   "C_pp_per_m_pF_per_m": 79.769813,
+   "gamma_pert": 0.22262804,
+   "neff": 2.2561509,
+   "slot_power_fraction_E2": 0.25224108,
+   "vpil_Vmm": 0.12108323,
+   "vpil_cladding_Vmm": 0.11544606,
+   "vpil_full_Vmm": 0.1209971
+  }
+ },
+ "td_3d_dneff_ratio": {
+  "12": 1.011867085599206,
+  "16": 1.0024124807663684,
+  "20": 1.001933735445384
+ },
+ "td_3d_neff_diff": {
+  "12": 2.157326885325079,
+  "16": 2.1722352546909813,
+  "20": 2.170974149339905
+ }
+}
