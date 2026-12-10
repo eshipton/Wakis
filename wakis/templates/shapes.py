@@ -416,9 +416,17 @@ def _periodic_fill(shape, pos, sizes, shifts, tol):
         period = max(shift)
         if period > 0 and hi[d] - lo[d] >= period - tol:
             if d == 2:
+                # extrusion axis: the analytic z overlap of a full-period solid is 1
                 pos[d] = np.full_like(pos[d], 0.5 * (lo[d] + hi[d]))
                 sizes[d] = np.zeros_like(sizes[d])
-            shifts[d] = (0.0,)
+                shifts[d] = (0.0,)
+            elif hi[d] - lo[d] > period + tol:
+                # wider than a period: it covers every cell along d by itself; its
+                # images would overlap it and double partial fills on the other axes
+                shifts[d] = (0.0,)
+            # else (in-plane axis, solid exactly one period wide): keep the images. A
+            # cell straddling the periodic boundary is covered half by the solid and
+            # half by its image; dropping the images left it half filled.
     w = 0.0
     for sx in shifts[0]:
         for sy in shifts[1]:

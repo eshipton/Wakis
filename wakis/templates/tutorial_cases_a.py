@@ -104,15 +104,33 @@ class _PlanarSlabZ(Box):
             raise ValueError("z_hi must be > z_lo.")
         self.z_lo = float(z_lo)
         self.z_hi = float(z_hi)
+        self.xy_span = float(xy_span)
         center = (0.5 * xy_span, 0.5 * xy_span, 0.5 * (self.z_lo + self.z_hi))
         size = (xy_span, xy_span, self.z_hi - self.z_lo)
         super().__init__(center, size, material)
 
+    @staticmethod
+    def _overlap(c, h, lo, hi):
+        """Fraction of [c - h/2, c + h/2] inside [lo, hi] (point test where h == 0)."""
+        c, h = np.broadcast_arrays(np.asarray(c, dtype=float), np.asarray(h, dtype=float))
+        a = np.maximum(c - 0.5 * h, lo)
+        b = np.minimum(c + 0.5 * h, hi)
+        inside = ((c >= lo) & (c <= hi)).astype(float)
+        return np.where(h > 0, np.clip(b - a, 0.0, None) / np.where(h > 0, h, 1.0), inside)
+
     def fill(self, x, y, z, hx, hy, hz, n_sub: int = 16) -> np.ndarray:
-        del x, y, hx, hy, n_sub
-        lo = np.maximum(z - 0.5 * hz, self.z_lo)
-        hi = np.minimum(z + 0.5 * hz, self.z_hi)
-        return np.clip(hi - lo, 0.0, None) / np.maximum(hz, 1e-30)
+        """True volume overlap of the cell with the box [0, xy_span]^2 x [z_lo, z_hi].
+
+        The x and y factors matter: the slab spans exactly one periodic cell, and
+        `_periodic_fill` sums the fills of its periodic images, so an x/y-blind fill
+        would be counted once per image.
+        """
+        del n_sub
+        return (
+            self._overlap(x, hx, 0.0, self.xy_span)
+            * self._overlap(y, hy, 0.0, self.xy_span)
+            * self._overlap(z, hz, self.z_lo, self.z_hi)
+        )
 
     def normal(self, x, y, z) -> np.ndarray:
         del y

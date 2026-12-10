@@ -121,6 +121,34 @@ def discover_built_tutorials(repo_root: Path) -> list[tuple[str, Path, Path, Pat
     return results
 
 
+def find_misnamed_tutorials(repo_root: Path) -> list[Path]:
+    """Return tutorial folders that hold a notebook but no ``slug.py``.
+
+    ``discover_built_tutorials`` treats a folder without ``slug.py`` as not
+    built yet and skips it, so a built tutorial whose files are not named after
+    the folder slug would otherwise drop out of every check without notice.
+
+    Parameters
+    ----------
+    repo_root : Path
+        Repository root directory.
+
+    Returns
+    -------
+    folders : list of Path
+        Folders (relative to ``repo_root``) with at least one ``*.ipynb`` but
+        no script named after the folder slug.
+    """
+    misnamed: list[Path] = []
+    for tut_dir in sorted((repo_root / "tutorials").glob("[0-9][0-9]_*/[0-9][0-9]-[0-9][0-9]_*")):
+        if not tut_dir.is_dir():
+            continue
+        slug = tut_dir.name.split("_", 1)[1]
+        if any(tut_dir.glob("*.ipynb")) and not (tut_dir / f"{slug}.py").is_file():
+            misnamed.append(tut_dir.relative_to(repo_root))
+    return misnamed
+
+
 def validate_markdown(text: str, repo_root: Path) -> list[str]:
     """Validate ``EXAMPLES.md`` content and return a list of error strings.
 
@@ -201,6 +229,11 @@ def validate_markdown(text: str, repo_root: Path) -> list[str]:
             errors.append(f"Broken relative link: {target}")
 
     # 5. Check every built tutorial folder appears with number N.M and links
+    for rel_dir in find_misnamed_tutorials(repo_root):
+        errors.append(
+            f"Tutorial folder {rel_dir} has a notebook but no '{rel_dir.name.split('_', 1)[1]}.py' "
+            "(name the script and notebook after the folder slug)"
+        )
     built_tutorials = discover_built_tutorials(repo_root)
     if not built_tutorials:
         errors.append("No built tutorials discovered under tutorials/")
@@ -295,7 +328,24 @@ def run_mutation_checks(text: str, repo_root: Path) -> None:
         "Mutation check 5 failed: legacy ID W01 was not detected"
     )
 
-    # Mutation 6: tutorial script figure/GIF reference checks
+    # Mutation 6: tutorial folder whose notebook/script are not named after its slug
+    import shutil
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fake = Path(tmp) / "tutorials" / "99_fake_chapter" / "99-01_fake_slug"
+        fake.mkdir(parents=True)
+        (fake / "other_name.ipynb").write_text("{}", encoding="utf-8")
+        (fake / "other_name.py").write_text("", encoding="utf-8")
+        assert find_misnamed_tutorials(Path(tmp)) == [fake.relative_to(tmp)], (
+            "Mutation check 6 failed: misnamed tutorial folder was not detected"
+        )
+        shutil.move(fake / "other_name.py", fake / "fake_slug.py")
+        assert find_misnamed_tutorials(Path(tmp)) == [], (
+            "Mutation check 6 failed: correctly named tutorial folder was flagged"
+        )
+
+    # Mutation 7: tutorial script figure/GIF reference checks
     run_figure_mutation_checks(repo_root)
 
 
@@ -328,7 +378,7 @@ def main() -> int:
     print(
         f"OK: EXAMPLES.md validated ({len(built_tutorials)} built tutorials, "
         f"{n_scripts} standalone scripts, {n_notebooks} upstream notebooks, "
-        f"{n_studies} method studies; 5/5 mutation checks passed)."
+        f"{n_studies} method studies; 7/7 mutation checks passed)."
     )
     return 0
 

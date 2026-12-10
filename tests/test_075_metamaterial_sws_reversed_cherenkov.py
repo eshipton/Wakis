@@ -19,7 +19,7 @@ Verifies:
    leapfrog Poynting + absorber energy bookkeeping, and single-parameter
    code-path mutations (`termination='smooth_air'` and `plain_plate=True`).
 5. Johnson (1955) BWO start-oscillation condition (I_st ~ N^-3), `LinearizedBeam`
-   coupling, and exact agreement between the `metamaterial_sws.py` Quantitative
+   coupling, and exact agreement between the `metamaterial_sws_reversed_cherenkov.py` Quantitative
    Summary markdown table and `data/*.json`.
 """
 
@@ -677,7 +677,7 @@ def test_bwo_start_current_and_quantitative_summary_table():
     gif_path = h.FIG_DIR / "reversed_cherenkov_wavefronts.gif"
     assert gif_path.exists() and gif_path.stat().st_size > 10_000
 
-    script_path = TUT_DIR / "metamaterial_sws.py"
+    script_path = TUT_DIR / "metamaterial_sws_reversed_cherenkov.py"
     script_text = script_path.read_text(encoding="utf-8")
     assert "eshipton/Wakis" in script_text and "ImanolJG/wakis" not in script_text
     assert "build_quantitative_summary_markdown" in script_text
@@ -874,7 +874,7 @@ def test_every_json_key_read_by_notebook_and_summary_exists():
     Round 7 shipped five metadata keys under names the code never wrote; the notebook build crashed only on the
     cloud. This static check fails first (mutation below proves it can).
     """
-    notebook = (TUT_DIR / "metamaterial_sws.py").read_text(encoding="utf-8")
+    notebook = (TUT_DIR / "metamaterial_sws_reversed_cherenkov.py").read_text(encoding="utf-8")
     nb_vars = {"cold": "cold", "sparam": "sparam", "rcr": "rcr", "bwo": "bwo", "sp_meta": "sparam.mesh_meta"}
     summary = inspect.getsource(h.build_quantitative_summary_markdown)
     sm_vars = {"cold": "cold", "sp": "sp", "rcr": "rcr", "bwo": "bwo"}

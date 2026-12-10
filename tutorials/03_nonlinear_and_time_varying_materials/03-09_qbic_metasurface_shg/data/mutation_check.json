@@ -1,0 +1,62 @@
+[
+ {
+  "test": "test_xcut_frame_only_d33_couples_te",
+  "mutation": "optic axis on grid x (Tutorial 3.8 rotation)",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_tcmt_laws",
+  "mutation": "detuning law |a|^2 instead of |a|^4",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_tcmt_laws",
+  "mutation": "loss factor squared instead of fourth power",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_full_period_polyslab_fills_boundary_cells",
+  "mutation": "drop the in-plane periodic images of a full-period solid (pre-fix code)",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_linear_and_octant_paths_identical",
+  "mutation": "chi2 path without the half-film neighbour extensions",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_bic_and_quasi_bic_q",
+  "mutation": "symmetric cell built with the slant even at alpha = 0",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_td_shg_matches_reciprocity_overlap",
+  "mutation": "P(2w) = eps0 chi E^2 (missing 1/2) in the overlap",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_td_shg_matches_reciprocity_overlap",
+  "mutation": "reciprocal source phasor taken at the E time level (t + dt) instead of t + dt/2",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_tensor_and_symmetry_mutations",
+  "mutation": "swap the d33-only and d33-zero results",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_q_alpha_law_and_convergence",
+  "mutation": "Q independent of alpha (symmetric cell)",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_shg_laws_from_chi2_runs",
+  "mutation": "SH intensities replaced by pump intensities (slope 1)",
+  "outcome": "KILLED"
+ },
+ {
+  "test": "test_reciprocity_overlap_matches_td_at_20_cpw",
+  "mutation": "overlap with P = eps0 chi E^2 (factor 2 in field)",
+  "outcome": "KILLED"
+ }
+]

@@ -13,7 +13,7 @@
 # ---
 
 # %% [markdown]
-# [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/09_vacuum_electronics/09-07_metamaterial_sws_reversed_cherenkov/metamaterial_sws.ipynb)
+# [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/eshipton/Wakis/blob/main/tutorials/09_vacuum_electronics/09-07_metamaterial_sws_reversed_cherenkov/metamaterial_sws_reversed_cherenkov.ipynb)
 #
 # # Tutorial 9.7 · A Metamaterial Slow-Wave Structure: Reversed Cherenkov Radiation
 #
