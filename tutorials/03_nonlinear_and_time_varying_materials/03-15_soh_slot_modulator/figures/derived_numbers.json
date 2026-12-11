@@ -12,6 +12,44 @@
   "vpil_Vmm": 0.32,
   "w_slot_nm": 190.0
  },
+ "kieninger_reconciliation_190nm": {
+  "gamma_implied_0p315Vmm": 0.20324361628709456,
+  "gamma_implied_0p32Vmm": 0.2000679347826087,
+  "n3r33_inferred_pm_per_V": 2178.5455282911876,
+  "published_gamma": 0.208,
+  "steps": [
+   {
+    "gamma": 0.16688332,
+    "step": "Section 5: slot only, $E_x$, uniform $r_{33}$",
+    "vpil_Vmm_at_2300": 0.38363174420568086
+   },
+   {
+    "gamma": 0.16944808,
+    "step": "Eq. (S6) weighting (diagonal)",
+    "vpil_Vmm_at_2300": 0.37782510802385477
+   },
+   {
+    "gamma": 0.17156701,
+    "step": "+ oblique term",
+    "vpil_Vmm_at_2300": 0.37315879743101427
+   },
+   {
+    "gamma": 0.17683693,
+    "step": "+ 5\u00b0 walls, 150 nm trench (unpoled)",
+    "vpil_Vmm_at_2300": 0.36203828651874237
+   },
+   {
+    "gamma": 0.19254226,
+    "step": "+ poled trench",
+    "vpil_Vmm_at_2300": 0.33250746683057936
+   },
+   {
+    "gamma": 0.2145745,
+    "step": "+ poled cladding ($r \\propto |E|$, in $A_\\mathrm{EO}$)",
+    "vpil_Vmm_at_2300": 0.2983660180050975
+   }
+  ]
+ },
  "live_190nm_cpw20_ns16": {
   "C_per_m_pF_per_m": 113.93921184292523,
   "C_pp_per_m_pF_per_m": 33.58728966788184,

@@ -1,0 +1,62 @@
+{
+ "config": {
+  "peak_intensity_w_m2": 2000000000000000.0,
+  "t0_s": 5e-14,
+  "probe1_m": 2e-05,
+  "probe2_m": 6e-05,
+  "cells_per_wavelength": 20,
+  "courant": 0.4,
+  "beta_tpa_m_w": 0.0,
+  "n2_m2_w": 2.325e-18,
+  "carrier_lifetime_s": 0.0,
+  "free_carriers": false,
+  "wavelength_factor": 1.0,
+  "sign_dn": 1.0,
+  "record_energy": false,
+  "dispersive_host": true,
+  "name": "kerr_only",
+  "extra": {}
+ },
+ "derived": {
+  "dz_m": 2.228469120394315e-08,
+  "dt_s": 2.973349143285406e-17,
+  "vg_m_s": 82135134.1901864,
+  "nz": 4904,
+  "box_m": 0.00010928412566413721,
+  "z_launch_m": 2.4640540257055917e-05,
+  "e0_v_m": 658260413.2807012,
+  "n_steps": 32977,
+  "k_d_rad_m": 14155359.358486436
+ },
+ "probe1_m": 1.9995696224442214e-05,
+ "probe2_m": 5.999671693552017e-05,
+ "wall_time_s": 253.02366452099997,
+ "preflight_seconds": 6.350756925490196,
+ "analysis": {
+  "delta_L_m": 4.000102071107795e-05,
+  "peak_I1_w_m2": 1989320112744661.8,
+  "peak_I2_w_m2": 1926267085626248.2,
+  "peak_Iref_w_m2": 1925968946694023.8,
+  "fluence1_j_m2": 177.32522521944387,
+  "fluence2_j_m2": 177.35780960905097,
+  "fluence_ref_j_m2": 177.32488719159804,
+  "fluence_T_fit": 1.0001837549596613,
+  "fluence_T_ref": 0.9999980937407782,
+  "rel_err_fluence": 0.0001856615728020446,
+  "rel_err_peak": 0.00015479944925190164,
+  "envelope_rel_l2": 0.0013224091049663872,
+  "intensity_rel_l2": 0.00019724506897789544,
+  "beta_fit_peak_m_w": 4.1135207340604704e-13,
+  "envelope_model_rel_l2": 0.01569062337959202,
+  "envelope_model_fluence_T": 0.9999999999999716,
+  "fluence_T_closed": 1.0,
+  "centroid_shift_fit_hz": 22240861120.25,
+  "centroid_shift_ref_hz": 22643555594.8125,
+  "reference": {
+   "beta": 0.0,
+   "n2": 2.325e-18
+  },
+  "wall_time_s": 253.02366452099997,
+  "energy": null
+ }
+}

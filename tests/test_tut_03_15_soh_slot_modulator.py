@@ -367,3 +367,118 @@ def test_parallel_plate_formula_units(sm):
     """eps0 eps h/w for the default slot equals the hand value (unit check of the analytic reference)."""
     g = sm.Geometry()
     assert abs(sm.parallel_plate_C_per_m(g, 3.0) / (epsilon_0 * 3.0 * 220 / 190) - 1) < 1e-12
+
+
+# ------------------------------------------------------------------------------------------------
+# 4. Gamma reconciliation with Kieninger et al. (2018), Supplement 1
+# ------------------------------------------------------------------------------------------------
+def test_kieninger_gamma_definition_live(sm):
+    """
+    Eq. (S6) of Kieninger et al. (2018) on the live (10 cpw, 8 cells/slot) fabricated cross-section
+    (5 deg sidewalls, 150 nm EO-filled trench):
+
+    * its diagonal part equals first-order perturbation theory with the poling profile
+      r = r33 |E| / mean_slot|E| (`pockels_delta_eps(model='kieninger')`) and an exact mode re-solve with
+      that Delta eps (1e-3): the integral is the physical phase shift of that poling model;
+    * the A_EO window of Fig. S3(b) (0.9 x 0.7 um) captures the full integral (0.5 %), as stated there;
+    * on vertical walls, slot only, Eq. (S6) and this tutorial's slot Gamma agree within 3 % (|E| ~ U/w in
+      the slot, the definitions differ only by the |E|/mean weighting and the oblique terms);
+    * Gamma grows slot < slot + trench < all polymer (poled material only adds phase shift).
+
+    Failure regime: dropping the over-etch (trench = 0) makes slot + trench equal to slot, and capping
+    r at the slot value or dropping the |E| weight changes the cladding term (see the artifact test).
+    """
+    from dataclasses import replace
+
+    fab = sm.analyse_kieninger(replace(sm.Geometry(), **sm.KIENINGER_2018_SIM), cpw=10, n_slot=8)
+    assert abs(fab["gamma_k_pert_diag"] / fab["gamma_k_all_diag"] - 1) < 1e-9
+    assert abs(fab["gamma_k_exact_diag"] / fab["gamma_k_pert_diag"] - 1) < 1e-3
+    assert abs(fab["gamma_k_window"] / fab["gamma_k_all"] - 1) < 5e-3
+    assert fab["gamma_k_slot"] < fab["gamma_k_slot_trench"] - 5e-3 < fab["gamma_k_all"] - 1e-2
+    vert = sm.analyse_kieninger(sm.Geometry(), cpw=10, n_slot=8)
+    assert abs(vert["gamma_k_slot"] / vert["gamma_ours"] - 1) < 0.03
+    assert abs(vert["gamma_k_slot_trench"] - vert["gamma_k_slot"]) < 1e-12
+
+
+def test_kieninger_oblique_term_independent_discretisation(sm):
+    """
+    The oblique (cross) term of Eq. (S6), 2 E_x E_y Re(e_x e_y*), is evaluated by `gamma_kieninger` on cell
+    centres from the native edge fields. An independent evaluation of the whole integrand
+    |E_RF . e|^2 with every field averaged to the nodes (dual-cell areas) gives the same cross-term share
+    of Gamma within 0.5 percentage points (both ~4 % at this mesh, 5 % converged).
+
+    Failure regime: dropping the cross term (share 0) or flipping its sign (share ~ -4 %) fails.
+    """
+    from dataclasses import replace
+
+    from scipy.constants import c
+
+    from wakis.electrostatics import _dual_lengths
+
+    g = replace(sm.Geometry(), **sm.KIENINGER_2018_SIM)
+    x, y = sm.build_mesh(g, 10, 8)
+    m = sm.cell_masks(g, x, y)
+    f = m["fill"]
+    rf = sm.rf_field(g, x, y, 1.0, sm.EPS_RF_EO, m)
+    s = sm.em14.optical_solver(x, y, *sm.optical_permittivity(g, x, y, m))
+    mode = sm.te_slot_mode(s, g)
+    plane = sm.em14.plane_of(s)
+    eo = 1 - f["si"] - f["box"]
+    gk, gd, e_bar = sm.gamma_kieninger(g, mode, plane, rf, eo, f["slot"])
+    nx, ny = x.size, y.size
+    Ex, Ey = rf["Ex"], rf["Ey"]
+    exr = np.zeros((nx, ny))
+    exr[1:-1], exr[0], exr[-1] = 0.5 * (Ex[1:] + Ex[:-1]), Ex[0], Ex[-1]
+    eyr = np.zeros((nx, ny))
+    eyr[:, 1:-1], eyr[:, 0], eyr[:, -1] = 0.5 * (Ey[:, 1:] + Ey[:, :-1]), Ey[:, 0], Ey[:, -1]
+    eb, ec = mode.e["b"][: nx - 1, :ny], mode.e["c"][:nx, : ny - 1]
+    exo = np.zeros((nx, ny), complex)
+    exo[1:-1] = 0.5 * (eb[1:] + eb[:-1])
+    eyo = np.zeros((nx, ny), complex)
+    eyo[:, 1:-1] = 0.5 * (ec[:, 1:] + ec[:, :-1])
+    rho = sm.em14._node_average(x, y, eo)
+    dA = np.outer(_dual_lengths(x), _dual_lengths(y))
+    full = np.sum(rho * np.abs(exr * exo + eyr * eyo) ** 2 * dA)
+    diag = np.sum(rho * (np.abs(exr * exo) ** 2 + np.abs(eyr * eyo) ** 2) * dA)
+    share_nodal = full / diag - 1
+    share_edge = gk / gd - 1
+    assert 0.02 < share_edge < 0.08
+    assert abs(share_edge - share_nodal) < 5e-3
+    assert abs(c * epsilon_0 * sm.N_EO / 2 * g.w_slot / e_bar * full / gk - 1) < 0.2  # same magnitude
+
+
+def test_kieninger_gamma_reconciled(sm):
+    """
+    Committed Batch run (``kieninger.json``, 40 cpw, 64 cells across the slot): on the cross-section of
+    Kieninger et al. (2018), Suppl. 1 (5 deg walls, 150 nm EO-filled trench), with their overlap definition
+    Eq. (S6) and their poling model, this model reproduces their published interaction factor
+    Gamma = 0.208 (Fig. S5) at 190 nm within the +-0.011 they state for it. The tolerance is theirs; the
+    residual (+0.007, +3 %) is recorded in the notebook. The mesh is converged (vs 56 cpw / 128 cells:
+    < 0.5 %), the slope dGamma/dn_EO matches Fig. S5 (0.011 per 0.1) within 30 %, and Gamma vs slot width
+    lies within the same +-0.011 of Fig. S4 at every width inside its range (112-317 nm).
+
+    Failure regime: the slot-only definition of Section 5 (0.167) misses 0.208 by 0.041, and the
+    Eq. (S6) integral restricted to slot + trench (0.193) by 0.015: both fail the first gate, so the
+    test separates the definitions.
+    """
+    d = _load("kieninger.json")
+    ref = sm.KIENINGER_2018_SUPP
+    tol = ref["dgamma_for_dn_0p1"]
+    fab = d["step_fab_fine"]
+    assert abs(fab["gamma_k_window"] - ref["gamma_190nm"]) < tol
+    assert abs(fab["gamma_k_window"] / fab["gamma_k_all"] - 1) < 5e-3
+    for wrong in (d["step_vertical_fine"]["gamma_ours"], fab["gamma_k_slot_trench"]):
+        assert abs(wrong - ref["gamma_190nm"]) > tol
+    fin = d["conv_cpw56_ns128"]
+    assert abs(fab["gamma_k_window"] / fin["gamma_k_window"] - 1) < 5e-3
+    assert abs(fab["gamma_k_exact_diag"] / fab["gamma_k_pert_diag"] - 1) < 1e-3
+    slope = (d["n_1.91"]["gamma_k_window"] - d["n_1.71"]["gamma_k_window"]) / 0.2
+    assert abs(slope / (ref["dgamma_for_dn_0p1"] / 0.1) - 1) < 0.3
+    ws = sorted([fab] + [r for k, r in d.items() if k.startswith("w_")], key=lambda r: r["geometry"]["w_slot"])
+    w_nm = np.array([r["geometry"]["w_slot"] * 1e9 for r in ws])
+    inside = (w_nm >= ref["fig_s4_w_nm"][0]) & (w_nm <= ref["fig_s4_w_nm"][-1])
+    assert inside.sum() >= 5
+    g_ref = np.interp(w_nm, ref["fig_s4_w_nm"], ref["fig_s4_gamma"])
+    g = np.array([r["gamma_k_window"] for r in ws])
+    assert np.all(np.abs(g - g_ref)[inside] < tol)
+    assert np.all(np.diff(g) < 0) and np.all(np.diff(g_ref) < 0)

@@ -1881,6 +1881,87 @@ def fig08_td_crosscheck():
 
 
 # ------------------------------------------------------------------------------------------------
+def kieninger_waterfall(kd, res="fine"):
+    """Ordered Gamma steps from this tutorial's slot model to Eq. (S6) on the fabricated cross-section."""
+    v, f = kd[f"step_vertical_{res}"], kd[f"step_fab_{res}"]
+    return [
+        ("Section 5:\nslot only, $E_x$,\nuniform $r_{33}$", v["gamma_ours"]),
+        ("Eq. (S6)\nweighting\n(diagonal)", v["gamma_k_slot_diag"]),
+        ("+ oblique\nterm", v["gamma_k_slot"]),
+        ("+ 5° walls,\n150 nm trench\n(unpoled)", f["gamma_k_slot"]),
+        ("+ poled\ntrench", f["gamma_k_slot_trench"]),
+        ("+ poled cladding\n($r \\propto |E|$,\nin $A_\\mathrm{EO}$)", f["gamma_k_window"]),
+    ]
+
+
+def fig09_gamma_reconciliation():
+    """
+    (a) Waterfall of the overlap Gamma from the slot-only model to Eq. (S6) of Kieninger et al. (2018) on
+    their simulated cross-section; (b) Gamma vs slot width against their Fig. S4; (c) Gamma vs n_EO against
+    their Fig. S5 band.
+    """
+    kd = load("kieninger")
+    if kd is None:
+        print("SKIP fig09: data/kieninger.json missing")
+        return
+    ref = sm.KIENINGER_2018_SUPP
+    steps = kieninger_waterfall(kd)
+    fig, axs = plt.subplots(1, 3, figsize=(14.5, 4.6), constrained_layout=True,
+                            gridspec_kw={"width_ratios": [1.5, 1.0, 1.0]})
+    ax = axs[0]
+    prev = 0.0
+    for k, (lab, g) in enumerate(steps):
+        if k == 0:
+            ax.bar(k, g, color=C_BLUE, width=0.62)
+        else:
+            lo, hi = sorted((prev, g))
+            ax.bar(k, hi - lo, bottom=lo, color=C_GREEN if g >= prev else C_RED, width=0.62)
+            ax.plot([k - 1.31, k + 0.31], [prev, prev], color=C_GREY, lw=0.8, ls=":")
+        ax.text(k, g + 0.002, f"{g:.3f}", ha="center", va="bottom", fontsize=8.5)
+        prev = g
+    ax.axhline(ref["gamma_190nm"], color=C_RED, lw=1.4, ls="--")
+    ax.text(-0.4, ref["gamma_190nm"] + 0.0015, f"published $\\Gamma$ = {ref['gamma_190nm']:.3f} (Kieninger et al., Fig. S5)",
+            ha="left", va="bottom", color=C_RED, fontsize=8.5)
+    g_impl = sm.gamma_from_vpil(190e-9, ref["u_pi_V"] * ref["length_mm"])
+    ax.axhline(g_impl, color=C_GOLD, lw=1.2, ls="-.")
+    ax.text(-0.4, g_impl - 0.002, f"implied by 0.315 V·mm and 2300 pm/V: {g_impl:.3f}", ha="left", va="top",
+            color=C_DARK, fontsize=8)
+    ax.set_xticks(range(len(steps)))
+    ax.set_xticklabels([s[0] for s in steps], fontsize=7.6)
+    ax.set_ylim(0.14, 0.225)
+    ax.set_ylabel(r"interaction factor $\Gamma$ [-]")
+    ax.set_title(r"(a) $\Gamma$ at $w$ = 190 nm: model steps (40 cpw, 64 cells/slot)")
+
+    ax = axs[1]
+    rows = [kd["step_fab_fine"]] + [r for k, r in kd.items() if k.startswith("w_") and r.get("ok")]
+    rows.sort(key=lambda r: r["geometry"]["w_slot"])
+    w = np.array([r["geometry"]["w_slot"] * NM for r in rows])
+    ax.plot(w, [r["gamma_k_window"] for r in rows], "o-", color=C_BLUE, label=r"this model, Eq. (S6)")
+    ax.plot(w, [r["gamma_k_slot_trench"] for r in rows], "s--", color=C_PURPLE, mfc="w",
+            label="this model, slot + trench only")
+    ax.plot(ref["fig_s4_w_nm"], ref["fig_s4_gamma"], "x", color=C_RED, ms=8, mew=1.8,
+            label="Kieninger et al., Fig. S4 (read off)")
+    ax.set_xlabel(r"slot width at half rail height $w_\mathrm{slot}$ [nm]")
+    ax.set_ylabel(r"$\Gamma$ [-]")
+    ax.set_title(r"(b) $\Gamma$ vs slot width ($n_\mathrm{EO}$ = 1.81)")
+    ax.legend(fontsize=7.8, loc="upper right")
+
+    ax = axs[2]
+    rows = [kd["step_fab_fine"]] + [r for k, r in kd.items() if k.startswith("n_") and r.get("ok")]
+    rows.sort(key=lambda r: r["n_eo"])
+    n = np.array([r["n_eo"] for r in rows])
+    ax.plot(n, [r["gamma_k_window"] for r in rows], "o-", color=C_BLUE, label=r"this model, Eq. (S6)")
+    g0, dg = ref["gamma_190nm"], ref["dgamma_for_dn_0p1"]
+    ax.errorbar([1.81], [g0], yerr=[dg], fmt="*", color=C_RED, ms=11, capsize=4,
+                label=r"Fig. S5: $\Gamma$ = 0.208 $\pm$ 0.011 for $n$ = 1.81 $\pm$ 0.1")
+    ax.plot([1.71, 1.91], [g0 - dg, g0 + dg], ":", color=C_RED, lw=1.0)
+    ax.set_xlabel(r"EO-material index $n_\mathrm{EO}$ [-]")
+    ax.set_ylabel(r"$\Gamma$ [-]")
+    ax.set_title(r"(c) $\Gamma$ vs $n_\mathrm{EO}$ ($w$ = 190 nm)")
+    ax.legend(fontsize=7.8, loc="upper left")
+    savefig(fig, "09_gamma_reconciliation.png")
+
+
 def compute_derived_numbers(geom_ref, live):
     """Build the dictionary written to ``figures/derived_numbers.json`` from ``data/*.json`` and ``live``."""
     f = live["_fields"]
@@ -1964,6 +2045,19 @@ def compute_derived_numbers(geom_ref, live):
         derived["es_conv_finest_C_pF_per_m"] = float(es_rows[-1]["C_per_m"] * 1e12)
 
     td3 = load_td3d()
+    kd = load("kieninger")
+    if kd is not None:
+        ref = sm.KIENINGER_2018_SUPP
+        derived["kieninger_reconciliation_190nm"] = {
+            "steps": [{"step": lab.replace("\n", " "), "gamma": float(g),
+                       "vpil_Vmm_at_2300": float(sm.vpil_from_gamma_Vmm(190e-9, g))} for lab, g in kieninger_waterfall(kd)],
+            "published_gamma": ref["gamma_190nm"],
+            "gamma_implied_0p315Vmm": float(sm.gamma_from_vpil(190e-9, ref["u_pi_V"] * ref["length_mm"])),
+            "gamma_implied_0p32Vmm": float(sm.gamma_from_vpil(190e-9, ref["vpil_Vmm"])),
+            "n3r33_inferred_pm_per_V": float(2300 * sm.gamma_from_vpil(190e-9, ref["u_pi_V"] * ref["length_mm"])
+                                             / kd["step_fab_fine"]["gamma_k_window"]),
+        }
+
     derived["td_3d_dneff_ratio"] = {
         str(k): float(td3[k]["dneff_td"] / td3[k]["dneff_mode_exact"])
         for k in sorted(td3)
@@ -1988,6 +2082,7 @@ def main():
     fig06_vpil_vs_slot()
     fig07_loss_bandwidth()
     fig08_td_crosscheck()
+    fig09_gamma_reconciliation()
 
     FIG.mkdir(exist_ok=True)
     derived = compute_derived_numbers(geom, live)

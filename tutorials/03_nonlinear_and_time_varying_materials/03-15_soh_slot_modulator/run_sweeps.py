@@ -18,6 +18,10 @@ Groups and outputs (``data/<group>.json``):
 * ``tall``    - electrostatics only, rail height 0.22 .. 3.2 um at w = 100 nm (fringing capacitance, 4 um BOX/cladding)
 * ``domain``  - BOX/cladding truncation 1.0 vs 1.5 vs 2.0 um at w = 190 nm (optics)
 * ``es_pad``  - electrostatics only, BOX/cladding extent 1 .. 8 um (C' and Elmore RC time constant)
+* ``kieninger`` - Gamma reconciliation with Kieninger et al. (2018), Supplement 1 (`sm.analyse_kieninger`):
+                geometry steps (vertical / 150 nm trench / 5 deg walls / both), mesh refinement of the
+                fabricated cross-section, Gamma vs n_EO (Fig. S5), vs slot width (Fig. S4), vs polymer RF
+                permittivity and vs trench depth
 
 Usage::
 
@@ -45,7 +49,8 @@ import numpy as np  # noqa: E402
 import soh_model as sm  # noqa: E402
 
 CPW_MAIN, NSLOT_MAIN = 20, 16
-GROUPS = ("slot", "conv", "es_conv", "tall", "domain", "es_pad")
+GROUPS = ("slot", "conv", "es_conv", "tall", "domain", "es_pad", "kieninger")
+CPW_FINE, NSLOT_FINE = 40, 64
 EPS_RF_LIST = (sm.EPS_RF_EO, 3.0, 4.0, 5.0, 6.0)
 
 
@@ -82,7 +87,10 @@ def run_task(task):
     t0 = time.perf_counter()
     try:
         geom = replace(sm.Geometry(), **kw.get("geom", {}))
-        if group in ("es_conv", "tall", "es_pad"):
+        if group == "kieninger":
+            res = sm.analyse_kieninger(geom, cpw=kw["cpw"], n_slot=kw["n_slot"], n_eo=kw.get("n_eo", sm.N_EO),
+                                       eps_rf_eo=kw.get("eps_rf", sm.EPS_RF_EO))
+        elif group in ("es_conv", "tall", "es_pad"):
             res = electrostatics_only(geom, kw["cpw"], kw["n_slot"])
         else:
             res = sm.analyse(geom, cpw=kw["cpw"], n_slot=kw["n_slot"], exact_volts=(0.05, 0.1),
@@ -127,6 +135,25 @@ def tasks_for(group, quick=False):
         for d in ((1.0, 2.0) if quick else (1.0, 2.0, 4.0, 8.0)):
             t.append((group, f"pad_{d:.0f}um", {"geom": {"y_min": -d * 1e-6, "y_max": d * 1e-6},
                                                "cpw": CPW_MAIN, "n_slot": NSLOT_MAIN}))
+    elif group == "kieninger":
+        k = dict(sm.KIENINGER_2018_SIM)
+        fine = (14, 8) if quick else (CPW_FINE, NSLOT_FINE)
+        steps = {"vertical": {}, "trench": {"over_etch": k["over_etch"]}, "tilt": {"sidewall_deg": k["sidewall_deg"]},
+                 "fab": k}
+        for res_name, (cpw, ns) in (("main", (10, 8) if quick else (CPW_MAIN, NSLOT_MAIN)), ("fine", fine)):
+            for name, g in steps.items():
+                t.append((group, f"step_{name}_{res_name}", {"geom": g, "cpw": cpw, "n_slot": ns}))
+        if not quick:
+            for cpw, ns in ((10, 8), (14, 8), (28, 32), (56, 128)):
+                t.append((group, f"conv_cpw{cpw}_ns{ns}", {"geom": k, "cpw": cpw, "n_slot": ns}))
+        for n in ((1.71, 1.91) if quick else (1.71, 1.76, 1.86, 1.91)):
+            t.append((group, f"n_{n:.2f}", {"geom": k, "cpw": fine[0], "n_slot": fine[1], "n_eo": n}))
+        for w in ((150,) if quick else (110, 150, 230, 270, 310)):
+            t.append((group, f"w_{w}nm", {"geom": dict(k, w_slot=w * 1e-9), "cpw": fine[0], "n_slot": fine[1]}))
+        for e in ((4.0,) if quick else (4.0, 5.0)):
+            t.append((group, f"epsrf_{e:.1f}", {"geom": k, "cpw": fine[0], "n_slot": fine[1], "eps_rf": e}))
+        for d in ((130,) if quick else (110, 130, 170)):
+            t.append((group, f"trench_{d}nm", {"geom": dict(k, over_etch=d * 1e-9), "cpw": fine[0], "n_slot": fine[1]}))
     else:
         raise ValueError(group)
     return t

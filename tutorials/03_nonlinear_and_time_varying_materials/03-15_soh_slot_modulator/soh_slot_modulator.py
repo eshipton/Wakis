@@ -194,7 +194,8 @@ print(f"eps_Si/eps_EO = {sm.EPS_OPT_SI / sm.EPS_OPT_EO:.3f};  1/gamma_EO at n_ef
 # **Assumptions to keep in mind.** $r_{33}$ is held at the 190 nm in-device value for every slot width, although [2]
 # measured systematically lower $n^3r_{33}$ in 150 nm slots (surface effects on poling); the curves below are
 # therefore the *geometric* trend at fixed material response. Only the polymer in the slot is poled in the main
-# model; a variant poles the whole cladding with $r\propto|E_\mathrm{pol}|$ (Section 5).
+# model; a variant poles the whole cladding with $r\propto|E_\mathrm{pol}|$ (Section 5). The published
+# $n^3r_{33}$ of [2] is defined with a poled trench and cladding; Section 5b reconciles the two definitions.
 
 # %%
 geom = sm.Geometry()
@@ -326,14 +327,115 @@ print(f"n^3 r33 that this model would infer from 0.32 V mm: {2300 * r190['vpil_V
 
 # %% [markdown]
 # The model's slot-only overlap is below the one implied by [2], i.e. with the same material figure of merit the
-# model predicts a larger $U_\pi L$; poling the cladding as well (with the linear-regime strength
-# $r\propto|E_\mathrm{pol}|$) closes part of the gap. We could not obtain the supplement of [2] that defines their
-# overlap integral and simulation geometry (fabricated slot width, rail sidewall angle, cladding poling), so the
-# difference is recorded as an open question rather than tuned away. The ranking of the slot widths is robust:
-# at fixed $r_{33}$ a narrower slot always gives a smaller $V_\pi L$ (the $1/w$ RF field wins over the loss of
-# optical confinement), which is why [2] obtains the same $U_\pi L$ from 150 nm slots despite their lower measured
-# $n^3r_{33}$.
+# model predicts a larger $U_\pi L$. The ranking of the slot widths is robust: at fixed $r_{33}$ a narrower slot
+# always gives a smaller $V_\pi L$ (the $1/w$ RF field wins over the loss of optical confinement), which is why [2]
+# obtains the same $U_\pi L$ from 150 nm slots despite their lower measured $n^3r_{33}$. Where the 17 % comes from is
+# the subject of the next subsection.
 #
+# ### 5b. Reconciling $\Gamma$ with Kieninger *et al.*: definition, poling extent and geometry
+#
+# The supplement of [2] (Supplement 1, open access under CC BY 4.0 [12]) states how their $n^3r_{33}$ was obtained.
+# Three points matter (page numbers of the supplement):
+#
+# 1. **Poling model (p. 2, Eq. S3).** The chromophores align along the local poling field, whose shape is taken equal
+#    to the RF field, and $r_{33}$ is *proportional to it*: $r_{33}(x,y) = \overline{r_{33}}_\mathrm{slot}\,
+#    |E_\mathrm{RF}|/\overline{|E_\mathrm{RF}|}_\mathrm{slot}\;\rho(x,y)$, with $\rho = 1$ in *all* EO material,
+#    cladding included. The quoted "in-device $n^3r_{33}$" is the slot **mean** $n^3\overline{r_{33}}_\mathrm{slot}$
+#    (p. 4: "all reported values for $n^3r_{33}$ ... actually refer to $n^3\overline{r_{33}}_\mathrm{slot}$").
+# 2. **Interaction factor (p. 3, Eq. S6).**
+#
+# $$ \Gamma_\mathrm{K} = \frac{\varepsilon_0 c\,n}{2P}\int \frac{|E_\mathrm{RF}|^2\rho}
+#    {\overline{|E_\mathrm{RF}|}_\mathrm{slot}\,U/w}\,|E_\mathrm{opt}|^2\cos^2\vartheta\,dA,\qquad
+#    n^3\overline{r_{33}}_\mathrm{slot} = \frac{\lambda w}{2U_\pi L}\,\frac{1}{\Gamma_\mathrm{K}}, $$
+#
+#    integrated over an area $A_\mathrm{EO}$ of 0.9 µm × 0.7 µm that already gives the full-domain value (Fig. S3).
+#    With $|E_\mathrm{RF}|^2|E_\mathrm{opt}|^2\cos^2\vartheta = |\mathbf E_\mathrm{RF}\cdot\mathbf e|^2$ this is exactly
+#    the first-order phase shift of a uniaxial medium with $\Delta\varepsilon_{ij} = -n^4 r_{33}(x,y)|E|\,a_ia_j$
+#    (no $r_{13}$), including the off-diagonal term. Our Section 5 $\Gamma$ is the special case
+#    $\rho$ = slot, $r_{33}$ uniform, $\hat{\mathbf a} = \hat{\mathbf x}$.
+# 3. **Cross-section (Fig. S2 caption, p. 3).** Slot over-etched 150 nm into the BOX (FIB: 130 ± 20 nm), the trench
+#    filled with EO material; rail sidewalls inclined by 5°; slot width measured at half the rail height. They report
+#    $\Gamma_\mathrm{K}$ = 0.208 ± 0.011 at 190 nm for $n$ = 1.81 ± 0.1 (Fig. S5) and $\Gamma_\mathrm{K}(w)$ in Fig. S4.
+#
+# So the 2300 pm/V is not a material constant that can be dropped into a slot-only model: it is defined *together*
+# with $\Gamma_\mathrm{K}$. The consistent test of our machinery is therefore to compute $\Gamma_\mathrm{K}$ itself on
+# their cross-section and compare it with 0.208. `sm.analyse_kieninger` does this (`sm.gamma_kieninger`: the diagonal
+# terms on the native FIT edges, the oblique cross term on cell centres; the tilted walls enter through sub-cell fill
+# fractions, harmonic for $\varepsilon_x$ and arithmetic for $\varepsilon_y,\varepsilon_z$, while the conductor rails
+# are staircased on the majority rule). The diagonal part is checked against an exact mode re-solve with the
+# corresponding $\Delta\varepsilon$, and the cross term against an independent nodal discretisation (both give a
+# 5.0 % share at 16 and 32 cells across the slot). The Batch run (`run_sweeps.py --group kieninger`, data in
+# `data/kieninger.json`) steps from our definition to theirs at 40 cpw and 64 cells across the slot. Nothing is
+# fitted: every input is the published value.
+
+# %%
+kd = load("kieninger")
+ref = sm.KIENINGER_2018_SUPP
+v, fb = kd["step_vertical_fine"], kd["step_fab_fine"]
+steps = [("this tutorial (slot only, E_x, uniform r33, vertical walls)", v["gamma_ours"]),
+         ("Eq. (S6) weighting |E|^2/mean|E| (diagonal), slot only", v["gamma_k_slot_diag"]),
+         ("+ oblique cross term (cos^2 theta)", v["gamma_k_slot"]),
+         ("+ fabricated geometry (5 deg walls, 150 nm trench, trench not counted)", fb["gamma_k_slot"]),
+         ("+ poled trench", fb["gamma_k_slot_trench"]),
+         ("+ poled cladding inside A_EO (= Eq. S6 on their cross-section)", fb["gamma_k_window"])]
+prev = None
+for name, g in steps:
+    dv = "" if prev is None else f"  ({g - prev:+.4f})"
+    print(f"{name:74s} Gamma = {g:.4f}{dv}   V_pi L (n^3 r33 = 2300 pm/V) = {sm.vpil_from_gamma_Vmm(190e-9, g):.4f} V mm")
+    prev = g
+vpil_meas = ref["u_pi_V"] * ref["length_mm"]
+print(f"published Gamma (Fig. S5): {ref['gamma_190nm']:.3f};  implied by 2300 pm/V and U_pi L = {vpil_meas:.3f} V mm "
+      f"(210 mV x 1.5 mm): {sm.gamma_from_vpil(190e-9, vpil_meas):.4f}; by the rounded 0.32 V mm: {sm.gamma_from_vpil(190e-9, 0.32):.4f}")
+print(f"residual: this model / published = {fb['gamma_k_window'] / ref['gamma_190nm']:.4f}; n^3 r33 this model infers from "
+      f"{vpil_meas:.3f} V mm: {2300 * sm.gamma_from_vpil(190e-9, vpil_meas) / fb['gamma_k_window']:.0f} pm/V "
+      f"(published 2300 +- 170)")
+print(f"diagonal part vs exact re-solve: {fb['gamma_k_pert_diag']:.5f} / {fb['gamma_k_exact_diag']:.5f};  "
+      f"with r13 = r33/3 (diagonal): {fb['gamma_k_r13_diag']:.4f} vs {fb['gamma_k_window_diag']:.4f}")
+conv = sorted([fb] + [r for k, r in kd.items() if k.startswith("conv_")], key=lambda r: r["n_slot"])
+print("mesh (cpw, cells/slot): " + ", ".join(f"({r['cpw']}, {r['n_slot']}) {r['gamma_k_window']:.4f}" for r in conv))
+print("unstated inputs: eps_RF of the polymer 3.28 / 4 / 5 -> " + " / ".join(
+    f"{r['gamma_k_window']:.4f}" for r in (fb, kd["epsrf_4.0"], kd["epsrf_5.0"]))
+      + ";  trench 110 / 130 / 150 / 170 nm -> " + " / ".join(
+    f"{r['gamma_k_window']:.4f}" for r in (kd["trench_110nm"], kd["trench_130nm"], fb, kd["trench_170nm"])))
+g_area = ref["gamma_190nm"] * ref["n3r33_pm_per_V"] / ref["n3r33_slot_area_only_pm_per_V"]
+print(f"slot + trench only: this model {fb['gamma_k_slot_trench']:.4f}, Fig. S3(a) implies {g_area:.4f} (2700 pm/V)")
+show("09_gamma_reconciliation.png")
+
+# %% [markdown]
+# **What the waterfall says.** With the same $n^3r_{33}$ = 2300 pm/V, the slot-only model of Section 5 gives
+# $\Gamma$ = 0.167 and $V_\pi L$ = 0.384 V·mm. Evaluating *their* integral on *their* cross-section gives
+# $\Gamma_\mathrm{K}$ = 0.215 and 0.298 V·mm. The steps, in the order above:
+#
+# * the Eq. (S6) weighting and the oblique term together add 0.005 (3 %): inside the slot $|E_\mathrm{RF}|\approx U/w$,
+#   so the two definitions agree there, as they must;
+# * the fabricated geometry adds 0.005 (tilted walls and trench change both the mode and the RF field);
+# * the poled EO material outside the slot adds most of it: 0.016 from the trench and 0.022 from the cladding above
+#   and around the rails, where the poling model of [2] gives $r_{33}\propto|E|$ with no cap.
+#
+# The steps are not additive in another order: poling the cladding first on vertical walls adds 0.026. The
+# split between trench and cladding does not match theirs: Fig. S3(a) implies $\Gamma$ = 0.177 for slot + trench
+# alone, and we get 0.193. So the 17 % gap was a definition mismatch, not slot physics. The published $n^3r_{33}$ is
+# the slot mean of a profile that also poles the trench and the cladding, and a model that poles only the slot has
+# to use a larger value (about 2800 pm/V, from 0.315 V·mm) to reproduce the same $U_\pi L$.
+#
+# **What remains.** Our $\Gamma_\mathrm{K}$ is 3.2 % *above* the published 0.208. It is mesh-converged (0.04 % from
+# 64 to 128 cells across the slot) and insensitive to the two inputs [2] does not state precisely: the polymer RF
+# permittivity (3.28 to 5: 0.05 %) and the trench depth (110 to 170 nm: 0.3 %). The residual lies within their own
+# stated uncertainty (±0.011 from the index, ±170 pm/V overall). It is also comparable to the inconsistency between
+# their published numbers: 2300 pm/V with $\Gamma$ = 0.208 implies 0.308 V·mm, while 210 mV × 1.5 mm = 0.315 V·mm.
+#
+# The trends agree in sign but not exactly in size:
+#
+# * $d\Gamma/dn$ is 8 % below theirs (0.101 against 0.11 per unit index, Fig. S5);
+# * our $\Gamma(w)$ falls 28 % more steeply with slot width than in Fig. S4. The residual grows from +0.8 % at 310 nm
+#   to +6 % at 110 nm.
+#
+# Eq. (S6) has no $r_{13}$. Adding $r_{13} = r_{33}/3$ along the same poling profile would raise $\Gamma$ by another
+# 2.5 % (diagonal part, 0.204 to 0.209). Their quoted $n^3r_{33}$ would then be a few per cent lower.
+#
+# A residual that grows in narrow slots, together with our own coarse meshes landing near 0.204, points to grid
+# resolution in the original CST computation. That is a hypothesis we cannot test without their mesh. The rail
+# width (measured at the top or at mid-height) and corner rounding are the other unknowns.
 # ## 6. Free-carrier loss against RC bandwidth
 #
 # **Optical loss.** The doped Si absorbs through free carriers; at 1550 nm, for electrons,
@@ -419,10 +521,13 @@ show("08_td_crosscheck.png")
 # %% [markdown]
 # ## 8. Limits & failure modes
 #
-# * **Overlap vs the reference device.** The slot-only model gives a smaller $\Gamma$ than the one implied by [2]
-#   (Section 5); the geometry of the fabricated device (slot width, sidewall angle, rail rounding) and the poling of
-#   the cladding are not known to us. $r_{33}$ is fixed at the 190 nm value; in narrow slots poling is less
-#   efficient [2], so the narrow-slot advantage at fixed $r_{33}$ overstates the real one.
+# * **Overlap vs the reference device.** The published in-device $n^3r_{33}$ of [2] is the slot mean of a poling
+#   profile $r\propto|E|$ that extends into the trench and the cladding (Section 5b). The slot-only model of Section 5
+#   therefore needs a larger $n^3r_{33}$ (about 2800 pm/V) than [2] quotes to reproduce their $U_\pi L$. On their
+#   cross-section and with their definition, our $\Gamma$ is 3.2 % above theirs (0.215 against 0.208). We also get a
+#   different split between trench and cladding (slot + trench 0.193 against 0.177) and a 28 % steeper fall of
+#   $\Gamma$ with slot width. $r_{33}$ is fixed at the 190 nm value; in narrow slots poling is less efficient [2],
+#   so the narrow-slot advantage at fixed $r_{33}$ overstates the real one.
 # * **Poled-polymer model.** $r_{13} = r_{33}/3$ is the low-field isotropic limit [5]; at high poling fields the
 #   ratio grows. The diagonal part of $\Delta\varepsilon$ only is kept; the poled-cladding variant assumes
 #   $r\propto|E_\mathrm{pol}|$ capped at the slot value and the RF field as the poling-field shape. Thermal
@@ -438,8 +543,10 @@ show("08_td_crosscheck.png")
 #   surfaces (implant damage, accumulation layers) the loss differs [4]; the real-index change and holes are omitted.
 # * **Grid.** The slot field ratio carries an $O(h)$ error: at 16 cells across the slot it is 5-12 % low and at 4
 #   cells 16-32 % low. $\Gamma$ and $V_\pi L$ (integrals over the slot, where the field error averages out) are much
-#   less sensitive: they move by at most 1.6 % from 4 to 128 cells across the slot. Rail corners are exactly
-#   rectangular on the grid (no sidewall angle, no rounding).
+#   less sensitive: they move by at most 1.6 % from 4 to 128 cells across the slot. Rail corners are rectangular
+#   (no rounding). Tilted sidewalls (Section 5b) are resolved by sub-cell fill fractions for the optics but staircased
+#   for the conductor. That cross-section converges more slowly ($\Gamma_\mathrm{K}$ 0.204, 0.211, 0.213, 0.215,
+#   0.215 for 8 to 128 cells across the slot).
 # * **Time-domain check.** $\Delta n_\mathrm{eff}$ (biased minus unbiased) agrees with the same-grid reference to
 #   0.3 %, but the *absolute* unbiased $n_\mathrm{eff}$ read from the phase delay between the two monitors differs from
 #   the monitor-mode index by a few $10^{-3}$ with alternating sign (Figure 8b); this cancels in the difference and is
@@ -454,7 +561,10 @@ show("08_td_crosscheck.png")
 # first-order convergence of the enhancement ratio while the tangential field stays continuous; perturbation = exact
 # re-solve (wrong tensor component and $n^3$ instead of $n^4$ fail by > 40 %); the $V_\pi L$/$\Gamma$ identity
 # (single-arm formula fails by 2×); the rails carry the voltage (undoped Si fails); free-carrier and RC formulas
-# against the general absorption formula and the circuit of [4]; and the committed Batch summaries.
+# against the general absorption formula and the circuit of [4]; the Eq. (S6) overlap of [2]. That last check means
+# perturbation = exact re-solve for their poling model, the $A_\mathrm{EO}$ window and the published 0.208 (within
+# their ±0.011), their $d\Gamma/dn$ (30 %) and Fig. S4 (±0.011 inside its 112-317 nm range). Mutations that drop the trench, cap $r$ at the slot
+# value, drop the cross term or keep the slot-only definition fail it. The committed Batch summaries are tested too.
 #
 # ## 9. References
 #
@@ -485,3 +595,5 @@ show("08_td_crosscheck.png")
 #     [doi:10.1364/OE.18.016902](https://doi.org/10.1364/OE.18.016902) (RC model of slot modulators; fringing capacitance)
 # 11. W. C. Elmore, "The transient response of damped linear networks with particular regard to wideband
 #     amplifiers," *J. Appl. Phys.* **19**, 55 (1948). [doi:10.1063/1.1697872](https://doi.org/10.1063/1.1697872)
+# 12. C. Kieninger *et al.*, "Ultra-high electro-optic activity demonstrated in a silicon-organic hybrid modulator:
+#     supplementary material," Optica (2018), CC BY 4.0. [doi:10.6084/m9.figshare.6002063](https://doi.org/10.6084/m9.figshare.6002063)

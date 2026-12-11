@@ -1694,6 +1694,57 @@ lle_out = wakis.solve_lle(
 See `examples/013_kerr_nonlinear_optics.py` and [Tutorial 3.4 · Kerr ($\chi^{(3)}$) Nonlinear Media in FIT and FIT-Informed Soliton Microcombs](../tutorials/03_nonlinear_and_time_varying_materials/03-04_kerr_microcomb/kerr_microcomb.ipynb) for complete worked examples.
 ```
 
+### Two-photon absorption and free carriers (silicon at 1550 nm)
+
+`KerrMaterial` also models two-photon absorption (TPA, the imaginary part of $\chi^{(3)}$) and the free carriers it
+creates. In a real-field time-domain solver TPA is the cubic conduction current
+
+$$J_\mathrm{TPA} = \kappa E^3,\qquad \kappa = \tfrac{2}{3}\,\beta_\mathrm{TPA}\,(\varepsilon_0 c n_0)^2,$$
+
+whose cycle average $\langle \kappa E^4\rangle = \tfrac38\kappa E_0^4$ equals $\beta I^2$ with
+$I = \tfrac12 c\varepsilon_0 n_0 E_0^2$ (equivalently $\operatorname{Im}\chi^{(3)} = \kappa/(\varepsilon_0\omega)$,
+$\beta = 3\omega\operatorname{Im}\chi^{(3)}/(2\varepsilon_0 c^2 n_0^2)$). The current is centred at $t^{n+1/2}$ as
+$\kappa (E^{n+1\,3} + E^{n\,3})/2$ and solved implicitly with the Kerr Newton update, so the step is passive
+(dissipation $\propto (a+b)^2(a^2-ab+b^2) \ge 0$) and adds no time-step restriction. TPA-generated electron-hole pairs
+obey $\mathrm dN/\mathrm dt = p_\mathrm{TPA}/(2\hbar\omega) - N/\tau_c$, driven by the *discrete* TPA dissipation on each
+edge, and add Soref-Bennett free-carrier absorption (a conductivity $\sigma = \Delta\alpha\, c\varepsilon_0 n_0$) and
+dispersion (a D-form permittivity change $(n_0+\Delta n)^2 - n_0^2$).
+
+```python
+from wakis.nonlinear import KerrMaterial, SOREF_BENNETT_1550NM
+
+si = KerrMaterial(
+    eps_inf=3.476**2,
+    n2=2.3e-18,                 # [m^2/W]
+    beta_tpa=0.5e-11,           # [m/W] (0.5 cm/GW)
+    carrier_lifetime=1e-9,      # [s]; None or 0: TPA without free carriers
+    wavelength=1.55e-6,         # [m] photon energy of the carrier generation
+    **SOREF_BENNETT_1550NM,     # Delta n, Delta alpha coefficients at 1550 nm
+)
+solver.add_nonlinear_material(si, center=(0, 0, 0), size=(Lx, Ly, Lz))
+...
+solver.get_free_carrier_density(group=0)      # N [1/m^3] per edge
+solver.get_nonlinear_absorbed_energy()        # {"tpa": J, "fca": J}, exact discrete work
+```
+
+Supported: `coupling="edge"`, `method="newton"`; CPU, GPU, MPI, CPML (TPA and carriers are clipped inside the layer
+with the other nonlinear terms), linear poles, Kerr and Raman, checkpoints. Not supported: `coupling="cell"/"octant"`,
+$\chi^{(2)}$ materials, the fused GPU step.
+
+**Limits & failure modes.** The cubic current also has a $3\omega$ component ($\tfrac14\kappa E_0^3$) that has no
+counterpart in the measured degenerate TPA; it is phase mismatched and weak but present in broadband spectra. TPA uses
+the per-edge field, i.e. the isotropic, single-component form (no silicon anisotropy or cross-polarisation TPA).
+Carriers do not diffuse and are tracked per edge; the generation uses the instantaneous $E^4$, whose $2\omega, 4\omega$
+ripple averages out only when $\tau_c \gg 1/\omega$. The free-carrier permittivity is updated once per step from
+$N^n$ (first order in a slow variable) and does parametric work on the field, so with $\Delta n \ne 0$ the energy balance
+contains a non-dissipative term. Soref-Bennett coefficients are empirical fits at 1550 nm; `KerrMaterial.is_stable`
+does not include the (small, negative) free-carrier $\Delta\varepsilon$.
+
+```{seealso}
+[Tutorial 3.12 · Two-photon and free-carrier absorption in a silicon waveguide](../tutorials/03_nonlinear_and_time_varying_materials/03-12_si_tpa_fca/si_tpa_fca.ipynb)
+and `tests/test_164_tpa_free_carriers.py`.
+```
+
 ## ⚡ Relativistic Particle-in-Cell (`wakis.particles`)
 
 `wakis.particles` couples relativistic charged macroparticles (`Species`, `ParticleSolver`, `BeamInjector`, `Collector`) self-consistently to `SolverFIT3D` via a leapfrog `mid_step` hook between the magnetic and electric field updates, with exact 3D Esirkepov charge-conserving current deposition on uniform and graded meshes:

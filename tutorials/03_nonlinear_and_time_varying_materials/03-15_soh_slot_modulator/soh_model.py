@@ -155,6 +155,11 @@ class Geometry:
     w_slab: float = 1.66e-6  # rail edge to via (Zwickel et al. 2020, Fig. 10)
     y_min: float = -1.0e-6  # BOX below y = 0 (truncated; the real BOX is 2-3 um)
     y_max: float = 1.0e-6  # EO cladding above (assumed thickness, truncated)
+    sidewall_deg: float = 0.0  # rail sidewall angle from the wafer normal (rails wider at the bottom)
+    over_etch: float = 0.0  # depth of the EO-filled trench etched into the BOX under the slot [m]
+
+    # ``w_slot`` and ``w_rail`` are measured at half the rail height (as in Kieninger et al. 2018,
+    # Supplement 1); with ``sidewall_deg = 0`` and ``over_etch = 0`` the walls are vertical.
 
     @property
     def x_rail(self):
@@ -164,6 +169,40 @@ class Geometry:
     @property
     def x_half(self):
         return self.x_rail + self.w_slab
+
+    @property
+    def tan_wall(self):
+        return float(np.tan(np.radians(self.sidewall_deg)))
+
+    def half_slot(self, y):
+        """Half slot width ``a(y)`` [m] at height ``y`` (inner rail walls; continued into the trench)."""
+        return 0.5 * self.w_slot + (np.asarray(y, float) - 0.5 * self.h_rail) * self.tan_wall
+
+    def rail_outer(self, y):
+        """Outer rail edge ``|x|`` [m] at height ``y``."""
+        return self.x_rail - (np.asarray(y, float) - 0.5 * self.h_rail) * self.tan_wall
+
+
+KIENINGER_2018_SUPP = {
+    "gamma_190nm": 0.208,  # Fig. S5 caption: Gamma = 0.208 +- 0.011 for n = 1.81 +- 0.1, w = 190 nm
+    "dgamma_for_dn_0p1": 0.011,  # same caption
+    "n3r33_pm_per_V": 2300.0,  # Eq. (S6) with their Gamma; main text p. 5, "(2300 +- 170) pm/V"
+    "n3r33_slot_area_only_pm_per_V": 2700.0,  # Fig. S3(a): A_EO = slot + over-etch volume only
+    "u_pi_V": 0.210,  # main text, Fig. 2 caption
+    "length_mm": 1.5,  # main text p. 3 ("1.5 mm-long devices")
+    "vpil_Vmm": 0.32,  # main text, Fig. 2 caption (rounded)
+    "over_etch_measured_nm": (130.0, 20.0),  # Supplement p. 3 (FIB cross-section)
+    "window_um": (0.9, 0.7),  # Fig. S3(b): A_EO width x height
+    # Fig. S4 (Gamma vs slot width, n = 1.81), read off the published plot by eye (+-2 nm, +-0.001):
+    "fig_s4_w_nm": (112.0, 153.0, 193.0, 235.0, 276.0, 317.0),
+    "fig_s4_gamma": (0.2300, 0.2179, 0.2076, 0.1969, 0.1900, 0.1836),
+}
+"""Published numbers of Kieninger et al. (2018), Supplement 1 (CC BY 4.0, doi:10.6084/m9.figshare.6002063)."""
+
+KIENINGER_2018_SIM = {"sidewall_deg": 5.0, "over_etch": 150e-9}
+"""Cross-section details of the simulation model of Kieninger et al., Optica 5, 739 (2018), Supplement 1
+(Fig. S2 caption and p. 3): slot over-etched by 150 nm into the BOX and filled with the EO material,
+sidewalls inclined by 5 deg to the wafer normal, slot width measured at half the rail height."""
 
 
 def cell_size(cpw):
@@ -185,31 +224,73 @@ def build_mesh(geom, cpw=20, n_slot=16, corner_refine=True, x_half=None):
     hs = min(h, g.w_slot / n_slot)
     xh = g.x_half if x_half is None else x_half
     a = 0.5 * g.w_slot
-    regions_x = [(-g.x_rail - 0.3e-6, g.x_rail + 0.3e-6, h), (-a - 3 * hs, a + 3 * hs, hs)]
+    tilt = (0.5 * g.h_rail + g.over_etch) * g.tan_wall  # lateral excursion of a tilted slot wall
+    regions_x = [(-g.x_rail - 0.3e-6, g.x_rail + 0.3e-6, h), (-a - 3 * hs - tilt, a + 3 * hs + tilt, hs)]
     snaps_x = [0.0, -a, a, -g.x_rail, g.x_rail]
     x = em14.graded_nodes(-xh, xh, snaps_x, regions_x, 0.1e-6)
     regions_y = [(-0.4e-6, g.h_rail + 0.4e-6, h)]
     if corner_refine:
-        regions_y += [(-2 * hs, 2 * hs, hs), (g.h_rail - 2 * hs, g.h_rail + 2 * hs, hs)]
-    snaps_y = [0.0, g.h_slab, g.h_rail]
+        regions_y += [(-2 * hs - g.over_etch, 2 * hs, hs), (g.h_rail - 2 * hs, g.h_rail + 2 * hs, hs)]
+    snaps_y = [0.0, g.h_slab, g.h_rail] + ([-g.over_etch] if g.over_etch > 0 else [])
     y = em14.graded_nodes(g.y_min, g.y_max, snaps_y, regions_y, 0.1e-6)
     return x, y
 
 
-def cell_masks(geom, x, y):
-    """Boolean masks of the primary cells (nx-1, ny-1): 'si', 'box', 'eo', 'slot', 'left'."""
-    g = geom
-    xc, yc = 0.5 * (x[1:] + x[:-1]), 0.5 * (y[1:] + y[:-1])
-    X, Y = np.meshgrid(xc, yc, indexing="ij")
+_REGIONS = ("clad", "si", "box", "slot", "trench")
+
+
+def _region_code(g, X, Y):
+    """Region index (see ``_REGIONS``) of points ``(X, Y)``: EO cladding, Si, BOX, EO slot, EO trench."""
     ax = np.abs(X)
-    a = 0.5 * g.w_slot
-    rail = (ax > a) & (ax < g.x_rail) & (Y > 0) & (Y < g.h_rail)
+    a = g.half_slot(Y)
+    rail = (ax > a) & (ax < g.rail_outer(Y)) & (Y > 0) & (Y < g.h_rail)
     slab = (ax > a) & (Y > 0) & (Y < g.h_slab)
-    si = rail | slab
-    box = Y < 0
-    eo = ~si & ~box
     slot = (ax < a) & (Y > 0) & (Y < g.h_rail)
-    return {"si": si, "box": box, "eo": eo, "slot": slot, "left": X < 0}
+    trench = (ax < a) & (Y <= 0) & (Y > -g.over_etch)
+    box = (Y < 0) & ~trench
+    code = np.zeros(np.broadcast(X, Y).shape, int)
+    code[rail | slab] = 1
+    code[box] = 2
+    code[slot] = 3
+    code[trench] = 4
+    return code
+
+
+def cell_fills(geom, x, y, sub=None):
+    """
+    Area fractions of every primary cell (nx-1, ny-1) in each region of ``_REGIONS`` (sum = 1).
+
+    Vertical walls and the horizontal interfaces coincide with nodes, so one sample per cell is exact
+    (``sub = 1``); with tilted sidewalls the fractions are integrated with ``sub x sub`` samples.
+    """
+    g = geom
+    if sub is None:
+        sub = 1 if g.sidewall_deg == 0 else 8
+    xc, yc = 0.5 * (x[1:] + x[:-1]), 0.5 * (y[1:] + y[:-1])
+    dx, dy = np.diff(x), np.diff(y)
+    off = (np.arange(sub) + 0.5) / sub - 0.5
+    acc = np.zeros((len(_REGIONS), xc.size, yc.size))
+    for ox in off:
+        for oy in off:
+            code = _region_code(g, (xc + ox * dx)[:, None], (yc + oy * dy)[None, :])
+            for k in range(len(_REGIONS)):
+                acc[k] += code == k
+    acc /= sub * sub
+    return {r: acc[k] for k, r in enumerate(_REGIONS)}
+
+
+def cell_masks(geom, x, y):
+    """
+    Boolean masks of the primary cells (nx-1, ny-1): 'si', 'box', 'eo', 'slot', 'trench', 'left'
+    (majority region of each cell; staircase), plus the area fractions under 'fill' (`cell_fills`).
+    """
+    f = cell_fills(geom, x, y)
+    stack = np.stack([f[r] for r in _REGIONS])
+    major = np.argmax(stack, axis=0)
+    xc = 0.5 * (x[1:] + x[:-1])
+    si, box = major == 1, major == 2
+    return {"si": si, "box": box, "eo": ~si & ~box, "slot": major == 3, "trench": major == 4,
+            "left": np.broadcast_to(xc[:, None] < 0, si.shape), "fill": f}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -287,12 +368,24 @@ def parallel_plate_C_per_m(geom, eps_rf_eo=EPS_RF_EO):
 # ----------------------------------------------------------------------------------------------
 # Optical permittivity and mode
 # ----------------------------------------------------------------------------------------------
-def optical_permittivity(geom, x, y, masks=None):
-    """Edge permittivities (eps_x on x-edges, eps_y on y-edges, eps_z on nodes), isotropic media."""
+def optical_permittivity(geom, x, y, masks=None, eps_eo=EPS_OPT_EO):
+    """
+    Edge permittivities (eps_x on x-edges, eps_y on y-edges, eps_z on nodes), isotropic media.
+
+    Cells cut by a (near-vertical) tilted sidewall get the harmonic mean of their fill for the
+    x component (field normal to the wall) and the arithmetic mean for y and z (tangential), the
+    diagonal limit of the subpixel tensor average for a wall within a few degrees of the y axis.
+    Cells that are not cut are unchanged (identical to the plain staircase for vertical walls).
+    """
     m = cell_masks(geom, x, y) if masks is None else masks
-    cell = np.where(m["si"], EPS_OPT_SI, np.where(m["box"], EPS_OPT_SIO2, EPS_OPT_EO)).astype(float)
-    ex, ey = edge_permittivity(x, y, cell)
-    ez = em14._node_average(x, y, cell)
+    f = m["fill"]
+    f_si, f_box = f["si"], f["box"]
+    f_eo = 1.0 - f_si - f_box
+    arith = f_si * EPS_OPT_SI + f_box * EPS_OPT_SIO2 + f_eo * eps_eo
+    harm = 1.0 / (f_si / EPS_OPT_SI + f_box / EPS_OPT_SIO2 + f_eo / eps_eo)
+    ex, _ = edge_permittivity(x, y, harm)
+    _, ey = edge_permittivity(x, y, arith)
+    ez = em14._node_average(x, y, arith)
     return ex, ey, ez
 
 
@@ -375,25 +468,33 @@ def pockels_delta_eps(geom, x, y, rf, voltage_scale=1.0, model="slot", include_r
     ``model='slot'``: only the polymer in the slot is poled (uniform r33). ``model='cladding'``:
     every polymer cell is poled with ``r(x) = r33 * min(1, |E_pol| / E_slot)`` (linear
     low-field poling regime, ``E_pol`` proportional to the RF field, normalised to the slot-centre
-    field). ``axis_from_field=False`` forces the poling axis along x (``Delta eps_xx = -n^4 r33
+    field). ``model='kieninger'``: the poling model of Kieninger et al. (2018), Supplement 1, Eq. (S3):
+    every polymer cell (slot, trench, cladding) is poled with ``r(x) = r33 |E_RF| / mean_slot |E_RF|``,
+    uncapped, where the mean runs over the polymer between the rails (`mean_slot_field`). ``axis_from_field=False`` forces the poling axis along x (``Delta eps_xx = -n^4 r33
     E_x``), the textbook slot model used in the definition of Gamma. The off-diagonal
     ``Delta eps_xy`` (non-zero where the field is oblique) is dropped: the mode solver takes
     diagonal tensors.
     """
     m = cell_masks(geom, x, y) if masks is None else masks
-    region = m["slot"] if model == "slot" else m["eo"]
+    f = m["fill"]
+    region = f["slot"] if model == "slot" else 1.0 - f["si"] - f["box"]
     fx, fy, fz = mask_edge_fill(x, y, region)
     on_x, on_y, on_n = _fields_at_all_samples(x, y, rf)
     r33 = R33_M_PER_V
     r13 = R13_OVER_R33 * r33 if include_r13 else 0.0
-    e_ref = abs(slot_centre_field(geom, x, y, rf))
+    e_ref = mean_slot_field(x, y, rf, f["slot"]) if model == "kieninger" else abs(slot_centre_field(geom, x, y, rf))
     n4 = N_EO**4
     out = []
     for (ex, ey), fill, comp in ((on_x, fx, "x"), (on_y, fy, "y"), (on_n, fz, "z")):
         ex = voltage_scale * ex
         ey = voltage_scale * ey
         mag = np.hypot(ex, ey)
-        scale = np.ones_like(mag) if model == "slot" else np.minimum(1.0, mag / (voltage_scale * e_ref))
+        if model == "slot":
+            scale = np.ones_like(mag)
+        elif model == "kieninger":
+            scale = mag / (voltage_scale * e_ref)
+        else:
+            scale = np.minimum(1.0, mag / (voltage_scale * e_ref))
         if axis_from_field:
             safe = np.where(mag > 0, mag, 1.0)
             if comp == "x":
@@ -416,7 +517,7 @@ def gamma_overlap(geom, mode, plane, rf, voltage=1.0, masks=None):
     """
     xn, yn = np.asarray(plane.solver.grid.x, float), np.asarray(plane.solver.grid.y, float)
     m = cell_masks(geom, xn, yn) if masks is None else masks
-    fx, _, _ = mask_edge_fill(xn, yn, m["slot"])
+    fx, _, _ = mask_edge_fill(xn, yn, m["fill"]["slot"])
     Ex = rf["Ex"]
     eb = mode.e["b"][: Ex.shape[0], : Ex.shape[1]]
     dAb = plane.dA_b[: Ex.shape[0], : Ex.shape[1]]
@@ -424,6 +525,106 @@ def gamma_overlap(geom, mode, plane, rf, voltage=1.0, masks=None):
     tot = np.sum(np.abs(mode.e["b"]) ** 2 * plane.dA_b) + np.sum(np.abs(mode.e["c"]) ** 2 * plane.dA_c)
     w = geom.w_slot
     return (w / voltage) * c * epsilon_0 * N_EO * num / 2.0, (w / voltage) * num / tot
+
+
+def _cell_rf(rf):
+    """RF (E_x, E_y) at the primary-cell centres (averages of the two edges on either side)."""
+    return 0.5 * (rf["Ex"][:, 1:] + rf["Ex"][:, :-1]), 0.5 * (rf["Ey"][1:, :] + rf["Ey"][:-1, :])
+
+
+def mean_slot_field(x, y, rf, slot_fill):
+    """Area-weighted mean of ``|E_RF|`` over the polymer between the rails [V/m] (``|E_RF|_slot`` in Eq. S3)."""
+    ex, ey = _cell_rf(rf)
+    w = slot_fill * np.outer(np.diff(x), np.diff(y))
+    return float(np.sum(np.hypot(ex, ey) * w) / np.sum(w))
+
+
+def gamma_kieninger(geom, mode, plane, rf, region_fill, slot_fill, voltage=1.0, n_eo=N_EO, window=None):
+    """
+    Interaction factor of Kieninger et al., Optica 5, 739 (2018), Supplement 1, Eq. (S6):
+
+    ``Gamma = (eps0 c n / 2P) int rho |E_RF|^2 / (mean_slot|E_RF| U / w) |E_opt|^2 cos^2(theta) dA``,
+
+    i.e. the poling profile ``r33(x) = mean_r33 |E_RF| / mean_slot|E_RF|`` (Eq. S3, chromophores along the
+    local RF/poling field) weighted by the optical field component along that axis. With
+    ``|E_RF|^2 |e|^2 cos^2 = |E_RF . e|^2`` the integrand splits into ``E_x^2 |e_x|^2`` (on the x-edges),
+    ``E_y^2 |e_y|^2`` (y-edges) and the cross term ``2 E_x E_y Re(e_x e_y*)`` (cell centres); the
+    longitudinal optical component is orthogonal to the transverse RF field and drops out.
+
+    ``region_fill`` (cells) is ``rho`` (EO material counted), ``slot_fill`` (cells) defines the mean slot
+    field; ``window = (x_half_width, y_lo, y_hi)`` [m] limits the integration area (``A_EO``, Fig. S3).
+    Returns ``(gamma, gamma_diagonal, mean_slot_field)``; ``P = 1 W`` by the mode normalisation.
+    """
+    xn, yn = np.asarray(plane.solver.grid.x, float), np.asarray(plane.solver.grid.y, float)
+    rho = np.asarray(region_fill, float)
+    if window is not None:
+        xc, yc = 0.5 * (xn[1:] + xn[:-1]), 0.5 * (yn[1:] + yn[:-1])
+        hw, ylo, yhi = window
+        rho = rho * ((np.abs(xc)[:, None] < hw) & (yc[None, :] > ylo) & (yc[None, :] < yhi))
+    e_bar = mean_slot_field(xn, yn, rf, slot_fill)
+    fx, fy, _ = mask_edge_fill(xn, yn, rho)
+    Ex, Ey = rf["Ex"], rf["Ey"]
+    eb = mode.e["b"][: Ex.shape[0], : Ex.shape[1]]
+    ec = mode.e["c"][: Ey.shape[0], : Ey.shape[1]]
+    s_x = np.sum(fx * Ex**2 * np.abs(eb) ** 2 * plane.dA_b[: Ex.shape[0], : Ex.shape[1]])
+    s_y = np.sum(fy * Ey**2 * np.abs(ec) ** 2 * plane.dA_c[: Ey.shape[0], : Ey.shape[1]])
+    ex_c, ey_c = _cell_rf(rf)
+    eb_c = 0.5 * (eb[:, 1:] + eb[:, :-1])
+    ec_c = 0.5 * (ec[1:, :] + ec[:-1, :])
+    dA = np.outer(np.diff(xn), np.diff(yn))
+    s_xy = np.sum(rho * 2.0 * ex_c * ey_c * np.real(eb_c * np.conj(ec_c)) * dA)
+    pre = c * epsilon_0 * n_eo / 2.0 * geom.w_slot / (voltage**2 * e_bar)
+    return float(pre * (s_x + s_y + s_xy)), float(pre * (s_x + s_y)), e_bar
+
+
+def analyse_kieninger(geom, cpw=20, n_slot=16, n_eo=N_EO, eps_rf_eo=EPS_RF_EO, exact_volts=0.05,
+                      window=(0.45e-6, None, 0.7e-6)):
+    """
+    One cross-section evaluated with both overlap definitions, for the Gamma reconciliation with
+    Kieninger et al. (2018).
+
+    * ``gamma_ours``: this tutorial's slot model (`gamma_overlap`: E_x only, uniform r33, slot only).
+    * ``gamma_k_*``: Eq. (S6) (`gamma_kieninger`) with rho = slot only, slot + trench, all polymer inside the
+      ``A_EO`` window (0.9 um wide, 0.7 um high above the trench bottom when ``window[1]`` is None, Fig. S3b),
+      and all polymer in the domain. ``*_diag`` drops the oblique cross term.
+    * ``gamma_k_exact``: the diagonal Eq. (S6) model checked by an exact mode re-solve with the
+      corresponding diagonal ``Delta eps`` (`pockels_delta_eps`, ``model='kieninger'``, no r13) at
+      ``exact_volts``; ``gamma_k_r13``: the same poling profile with ``r13 = r33/3`` (first order).
+    """
+    x, y = build_mesh(geom, cpw, n_slot)
+    m = cell_masks(geom, x, y)
+    f = m["fill"]
+    rf = rf_field(geom, x, y, 1.0, eps_rf_eo, m)
+    ex, ey, ez = optical_permittivity(geom, x, y, m, eps_eo=n_eo**2)
+    solver = em14.optical_solver(x, y, ex, ey, ez)
+    mode = te_slot_mode(solver, geom)
+    plane = em14.plane_of(solver)
+    eo = 1.0 - f["si"] - f["box"]
+    if window is not None and window[1] is None:
+        window = (window[0], -geom.over_etch - 1e-12, window[2] - geom.over_etch)
+    out = {"geometry": asdict(geom), "cpw": cpw, "n_slot": n_slot, "n_eo": n_eo, "eps_rf_eo": eps_rf_eo,
+           "nx": int(x.size), "ny": int(y.size), "neff": float(mode.neff), "mode_rank": mode.rank,
+           "window_m": list(window) if window is not None else None}
+    g_ours, _ = gamma_overlap(geom, mode, plane, rf, 1.0, m)
+    out["gamma_ours"] = float(g_ours) * n_eo / N_EO
+    for key, rho, win in (("slot", f["slot"], None), ("slot_trench", f["slot"] + f["trench"], None),
+                          ("window", eo, window), ("all", eo, None)):
+        g, gd, e_bar = gamma_kieninger(geom, mode, plane, rf, rho, f["slot"], 1.0, n_eo, win)
+        out[f"gamma_k_{key}"], out[f"gamma_k_{key}_diag"] = g, gd
+    out["mean_slot_field_w_over_V"] = e_bar * geom.w_slot
+    out["E_centre_w_over_V"] = slot_centre_field(geom, x, y, rf) * geom.w_slot
+    # exact re-solve of the diagonal Eq. (S6) model (all polymer, no window, r13 = 0)
+    if n_eo == N_EO:
+        dxk, dyk, dzk = pockels_delta_eps(geom, x, y, rf, 1.0, "kieninger", include_r13=False, masks=m)
+        dn_pert = em14.perturbative_dneff(mode, plane, dxk, dyk)
+        s2 = em14.optical_solver(x, y, ex + exact_volts * dxk, ey + exact_volts * dyk, ez + exact_volts * dzk)
+        m2 = te_slot_mode(s2, geom, n_modes=3, neff_target=mode.neff)
+        to_gamma = 2.0 * geom.w_slot / (N3R33_M_PER_V * 1.0)
+        out["gamma_k_pert_diag"] = float(-dn_pert * to_gamma)
+        out["gamma_k_exact_diag"] = float(-(m2.neff - mode.neff) / exact_volts * to_gamma)
+        dxr, dyr, _ = pockels_delta_eps(geom, x, y, rf, 1.0, "kieninger", include_r13=True, masks=m)
+        out["gamma_k_r13_diag"] = float(-em14.perturbative_dneff(mode, plane, dxr, dyr) * to_gamma)
+    return out
 
 
 def vpil_mzm_Vmm(dn_per_volt):
@@ -621,7 +822,7 @@ def analyse(geom, cpw=20, n_slot=16, exact_volts=(0.05,), keep_fields=False, eps
     col_x, col_s = fca_column_overlap(geom, mode, plane, x, y, masks)
     pb = np.abs(mode.e["b"]) ** 2 * plane.dA_b
     pc = np.abs(mode.e["c"]) ** 2 * plane.dA_c
-    fxs, fys, _ = mask_edge_fill(x, y, masks["slot"])
+    fxs, fys, _ = mask_edge_fill(x, y, masks["fill"]["slot"])
     out = {
         "geometry": asdict(geom),
         "cpw": cpw,
