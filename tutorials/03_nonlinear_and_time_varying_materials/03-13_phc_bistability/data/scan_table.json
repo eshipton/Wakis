@@ -1,0 +1,182 @@
+[
+ {
+  "name": "scan_na14_rd0.00_nb2",
+  "rd_over_a": 0.0,
+  "n_barrier": 2,
+  "modes_f_norm_Q": [
+   [
+    0.3753,
+    333.8
+   ],
+   [
+    0.30646,
+    162.0
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.00_nb3",
+  "rd_over_a": 0.0,
+  "n_barrier": 3,
+  "modes_f_norm_Q": [
+   [
+    0.37545,
+    3788.9
+   ],
+   [
+    0.30748,
+    106.6
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.10_nb2",
+  "rd_over_a": 0.1,
+  "n_barrier": 2,
+  "modes_f_norm_Q": [
+   [
+    0.32746,
+    929.5
+   ],
+   [
+    0.30649,
+    155.3
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.10_nb3",
+  "rd_over_a": 0.1,
+  "n_barrier": 3,
+  "modes_f_norm_Q": [
+   [
+    0.32772,
+    8415.3
+   ],
+   [
+    0.30747,
+    106.6
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.30_nb2",
+  "rd_over_a": 0.3,
+  "n_barrier": 2,
+  "modes_f_norm_Q": [
+   [
+    0.35593,
+    781.3
+   ],
+   [
+    0.30649,
+    154.3
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.30_nb3",
+  "rd_over_a": 0.3,
+  "n_barrier": 3,
+  "modes_f_norm_Q": [
+   [
+    0.35601,
+    7592.7
+   ],
+   [
+    0.30748,
+    106.6
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.35_nb2",
+  "rd_over_a": 0.35,
+  "n_barrier": 2,
+  "modes_f_norm_Q": [
+   [
+    0.31936,
+    817.2
+   ],
+   [
+    0.30648,
+    155.3
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.35_nb3",
+  "rd_over_a": 0.35,
+  "n_barrier": 3,
+  "modes_f_norm_Q": [
+   [
+    0.31958,
+    8560.9
+   ],
+   [
+    0.30747,
+    106.7
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.40_nb2",
+  "rd_over_a": 0.4,
+  "n_barrier": 2,
+  "modes_f_norm_Q": [
+   [
+    0.30649,
+    154.1
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.40_nb3",
+  "rd_over_a": 0.4,
+  "n_barrier": 3,
+  "modes_f_norm_Q": [
+   [
+    0.30747,
+    106.8
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.45_nb2",
+  "rd_over_a": 0.45,
+  "n_barrier": 2,
+  "modes_f_norm_Q": [
+   [
+    0.38509,
+    1743.6
+   ],
+   [
+    0.39675,
+    1069.6
+   ],
+   [
+    0.30649,
+    154.2
+   ]
+  ]
+ },
+ {
+  "name": "scan_na14_rd0.45_nb3",
+  "rd_over_a": 0.45,
+  "n_barrier": 3,
+  "modes_f_norm_Q": [
+   [
+    0.38507,
+    11928.3
+   ],
+   [
+    0.39674,
+    3817.5
+   ],
+   [
+    0.30748,
+    106.6
+   ]
+  ]
+ }
+]
