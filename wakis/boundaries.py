@@ -15,7 +15,15 @@ from scipy.sparse import diags, eye, hstack, kron, vstack
 
 
 def _dia_view(vec, dtype):
-    """Return a zero-copy diagonal sparse matrix view of a 1D vector."""
+    """Return a diagonal SciPy sparse matrix of a 1D host or device vector.
+
+    Host (NumPy) input is wrapped without a copy when ``dtype`` matches. A device
+    (CuPy) vector, e.g. ``solver.ieps.toarray()`` after the material Fields moved
+    to the GPU, is copied to the host first: the diagonal matrices are host-side
+    setup data on every backend (``np.asarray`` on a CuPy array raises TypeError).
+    """
+    if hasattr(vec, "get"):  # CuPy ndarray (no implicit device-to-host conversion)
+        vec = vec.get()
     v = np.asarray(vec, dtype=dtype)
     n = v.size
     return dia_matrix((v[np.newaxis, :], np.array([0], dtype=np.int32)), shape=(n, n))

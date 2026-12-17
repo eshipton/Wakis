@@ -54,7 +54,8 @@
 #
 # 1. Physics from first principles · 2. Setup and assumptions · 3. Linear cavity: $\omega_0$, $Q$, mode, $\kappa$ ·
 # 4. The Kerr coefficient checked directly · 5. Hysteresis loop · 6. Detuning below $\sqrt3$ and mutations ·
-# 7. Convergence · 8. Real devices: is it Kerr? · 9. Limits & failure modes · 10. Reproduce · 11. References
+# 7. Convergence · 7b. Study: what ends the upper branch, and the few-per-cent $P_0$ gap · 8. Real devices: is it
+# Kerr? · 9. Limits & failure modes · 10. Reproduce · 11. References
 
 # %% [markdown]
 # ## 1. Physics from first principles
@@ -320,7 +321,7 @@ for n in ["cpw10", "cpw15", "main", "dt_half", "slow"]:
               f"kappa_rd/pred {rd.get('kappa_over_pred', float('nan')):.4f}, P0_fit/pred {s['P0_fit_over_pred']:.4f}")
 if "slow" in SUMMARY and "cpw10" in SUMMARY:
     # up-switch (first crossing of the mid-branch level), in units of the P0 fitted to the 30-tau run of the same
-    # grid; the 90-tau run's own fit is spoiled by the upper-branch instability (Section 9, item 3)
+    # grid; the 90-tau run's own fit is spoiled by the upper-branch instability (Section 7b)
     r = SUMMARY["cpw10"]["P0_fit_over_pred"]
     up_st = SUMMARY["cpw10"]["steady_thresholds"]["P_in_up"]
     fit = {n: SUMMARY[n]["fit_cross"]["P_in_up"] / r - up_st
@@ -336,47 +337,159 @@ if "slow" in SUMMARY and "cpw10" in SUMMARY:
 # run extracts its own $\omega_0$, $Q$ and $\kappa$. With that, the Kerr physics converges: $\kappa_\mathrm{FIT}/
 # \kappa_\mathrm{pred}$ = 1.016, 1.009, 1.010 and $P_0^\mathrm{fit}/P_0^\mathrm{pred}$ = 0.951, 0.966, 0.970 at
 # 11, 16, 23 cpw; halving $\Delta t$ moves them by 0.02 % and 0.7 %. The remaining 3 % between the loop and the
-# prediction is a CMT approximation, not a grid error (Section 9). The 3x slower sweep cuts the up-switch overshoot
-# by 1.95 in FIT and 1.91 in the CMT, against the saddle-node factor $3^{2/3}=2.08$.
+# prediction is not a grid error; Section 7b splits it into two measured parts. The 3x slower sweep cuts the
+# up-switch overshoot by 1.95 in FIT and 1.91 in the CMT, against the saddle-node factor $3^{2/3}=2.08$.
 
 # %%
 display(Image(filename=str(FIG_DIR / "08_slow_sweep.png")))
 
 # %% [markdown]
+# ## 7b. Study: what ends the upper branch, and the few-per-cent $P_0$ gap
+#
+# **The observation.** In the 90 $\tau$ sweep (figure above) $P_\mathrm{out}$ dips at $P_\mathrm{in}\approx9.4\,P_0$
+# and then stays about 15 % lower, which no single-mode CMT can do. The first diagnosis used the probe at the centre
+# of the defect rod, and that probe turned out to sit on a *node* of the cavity mode (the mode is odd in $x$): it
+# only saw the non-resonant background, proportional to $\sqrt{P_\mathrm{in}}$, so it could not show what the
+# cavity did. The study (`upper_branch.py`) records the right signals: the projection of $E_z$ on the cavity mode,
+# the y-odd share of the field energy in the cavity box, the reflected power, the power leaving a closed box on all
+# four sides, and windowed DFTs at $\omega_d$ and $3\omega_d$.
+#
+# **Four hypotheses, nine runs, predictions written down before running** (module docstring of `upper_branch.py`,
+# committed before the jobs were launched): (a) another cavity mode takes part, possibly one of the other mirror
+# parity in $y$ (structure and drive are exactly y-symmetric, so such a mode can only grow from round-off) or a
+# resonant third harmonic; (b) the access waveguides' Fabry-Perot resonances; (c) Kerr in the waveguide-wall rods;
+# (d) a numerical artefact. One argument settles (b) on paper: at a fixed drive frequency any *linear* resonator
+# coupled to the Kerr mode can be eliminated exactly, which leaves a cubic again, with at most two stable states
+# (`two_resonator_steady`; the test suite checks it against the time-domain two-resonator CMT). The runs: the 90
+# $\tau$ sweep repeated with the new monitors, and a "hold" protocol (ramp to 9.4 $P_0$ in 30 $\tau$, hold 70
+# $\tau$) with no change, with a y-odd seed of $10^{-9}$ or $10^{-5}$ in the source, with Kerr only in the cavity
+# rods, with access waveguides 6 $a$ longer, with $\Delta t/2$, and at 16 cpw; plus a linear search for cavity modes
+# of both y parities with point sources inside the cavity.
+
+# %%
+display(Image(filename=str(FIG_DIR / "09_upper_branch_instability.png")))
+UB = json.loads((DATA_DIR / "upper_branch" / "diag.json").read_text())
+print(f"{'run':14s} {'t_event/tau':>11s} {'gamma*tau':>9s} {'P_out after/before':>18s} {'y-odd share after':>17s}")
+for n in ("hold", "hold_seed9", "hold_seed5", "hold_kerrcav", "hold_long", "hold_dt", "hold_cpw15", "slow_diag"):
+    d = UB[n]
+    print(f"{n:14s} {d['t_event_tau']:11.1f} {d['odd_growth_per_tau']:9.2f} {d.get('pout_post_over_pre', float('nan')):18.3f} "
+          f"{d.get('post', {}).get('odd_frac', float('nan')):17.2f}")
+for k, v in UB["_seed_test"].items():
+    print(f"{k}: event earlier by {v['observed_shift_tau']:.1f} tau, predicted ln(seed ratio)/(2 gamma) = "
+          f"{v['predicted_shift_tau']:.1f} tau")
+h = UB["hold"]
+print(f"hold, before -> after: P_out {h['pre']['pout_P0']:.2f} -> {h['post']['pout_P0']:.2f} P0, P_refl "
+      f"{h['pre']['prefl_P0']:.2f} -> {h['post']['prefl_P0']:.2f} P0, sideways {h['post']['pside_P0']:.3f} P0, "
+      f"3 omega {h['pre']['p3w_over_pin']:.1e} -> {h['post']['p3w_over_pin']:.1e} of P_in")
+
+# %% [markdown]
+# **Verdict: (a), a y-symmetry-breaking instability of a dark cavity mode.** The linear search finds, next to the
+# bright y-even mode ($Q=781$), a y-odd mode $2.8\times10^{-4}$ above it in frequency with $Q\approx7\times10^4$
+# (harmonic inversion of a 12 $\tau$ record: an estimate, not converged): it cannot couple to the y-even
+# waveguide mode, so it is dark from the ports. Once the bright mode is on the upper branch its Kerr
+# cross-coupling drives this mode parametrically at $\omega_d$ (degenerate four-wave mixing: the odd field oscillates at $\omega_d$, with no sideband above the window's
+# leakage floor), and the y-odd share grows from the round-off floor ($\sim10^{-29}$) at a rate $\gamma\approx1.2/\tau$
+# until it carries about a third of the field energy in the cavity box. The dark mode's cross-phase shift detunes the
+# bright mode further; the power it no longer transmits is reflected (the reflected power rises by as much as
+# $P_\mathrm{out}$ falls), and the system settles in a stationary, symmetry-broken state with $P_\mathrm{out}$ at
+# 0.85 of the single-mode value. Every pre-registered discriminator agrees: the seeds move the event earlier by
+# $\ln(\text{seed ratio})/2\gamma$ (within 0.6 $\tau$), while Kerr only in the cavity rods, longer access
+# waveguides, $\Delta t/2$ and 16 cpw all keep the event, its growth rate (within 8 %) and the 15 % drop. The 30
+# $\tau$ sweeps stay above the growth threshold ($P_\mathrm{in}\approx6\,P_0$ at $\delta=-3$) for only about 23
+# $\tau$, too short to grow from $10^{-29}$; that is why they agree with the single-mode CMT. The $\delta=-2$ and
+# mirrored $n_2<0$ events were not rerun; they look the same but are not tested here.
+#
+# Two pre-registered expectations failed and are worth saying: the third harmonic leaving the box is about $10^{-2}$
+# of $P_\mathrm{in}$ at 11 cpw and $2\times10^{-3}$ at 16 cpw on the upper branch (we expected below $10^{-3}$; it is
+# not converged, because $3\omega_d$ is resolved by fewer than 4 cells per wavelength in Si at 11 cpw), and the
+# $\omega$-power balance of the closed box closes to that same 3$\omega$ loss. Neither comes near the 15 % of the
+# event. The longer access waveguides change the loaded $Q$ by 8 % (781 to 717): the access sections do matter for
+# the linear parameters, which every run extracts for itself, but not for the instability.
+#
+# **Physics lesson.** A symmetric structure driven symmetrically can still choose an asymmetric state when a mode of
+# the other parity sits within reach of the Kerr shift; a dark mode, invisible in any port spectrum, sets the limit
+# of the bistable device. A two-mode CMT (bright + dark, with self-, cross- and four-wave-mixing overlaps from the two
+# FIT mode profiles) is the model that should predict the threshold and $\gamma$; it is not built here.
+#
+# **The few-per-cent $P_0$ gap.** The one-parameter fit (detuning fixed at the harminv value $\delta=-3$) gives
+# $P_0$ 4.9, 3.4 and 3.0 % below the mode-volume prediction at 11, 16 and 23 cpw. Fitting $P_0$ and $\delta$
+# together removes the gap down to the Kerr coefficient that the ring-down measures directly:
+
+# %%
+display(Image(filename=str(FIG_DIR / "10_p0_gap.png")))
+GAP = json.loads((DATA_DIR / "upper_branch" / "gap.json").read_text())
+for n, r in GAP["runs"].items():
+    print(f"{n:8s} cpw {r['cpw_si']:5.1f}: P0 fit/pred 1-param {r['P0_fit_over_pred_1p']:.4f} (rms {r['rms_1p']:.4f}), "
+          f"2-param {r['P0_fit_over_pred_2p']:.4f} (rms {r['rms_2p']:.4f}), kappa_pred/kappa_FIT {r['inv_kappa_rd']:.4f}, "
+          f"delta_fit {r['delta_fit_2p']:+.4f}")
+c0 = GAP["chi3_zero"]
+print(f"chi3 = 0 run (11 cpw): transmission at the drive {c0['T_sym']:.4f} (Lorentzian 0.1000) -> |delta_eff| = "
+      f"{c0['delta_eff_abs']:.4f}")
+
+# %% [markdown]
+# With $\delta$ free the fitted $P_0$ is 0.986 of the prediction at every resolution and the rms misfit drops 5-12
+# times; 0.986 is $\kappa_\mathrm{pred}/\kappa_\mathrm{FIT}$ from the ring-down within 0.5 %. The fitted detuning
+# at 11 cpw, $|\delta|=2.949$, is the one the $\chi^{(3)}=0$ run measures independently from its transmission at the
+# drive frequency ($T = 0.1031$ instead of the Lorentzian's 0.1000). So the gap is two measured, small effects: the
+# Kerr coefficient is 1-1.6 % above first-order perturbation theory, and the drive sees a detuning 0.8-1.7 %
+# smaller than $(\omega_d-\omega_0)\tau$ from the harmonic-inversion pole (it converges towards 3 with the grid:
+# 2.949, 2.970, 2.977). We did not separate the cause of the second (a coupling that varies over the 0.2 % between
+# $\omega_0$ and $\omega_d$, or the input-power calibration); a transmission spectrum on the 23 cpw grid would.
+
+# %% [markdown]
 # ## 8. Real devices: is a silicon photonic-crystal bistability Kerr-driven?
 #
-# Silicon photonic-crystal nanocavities have shown bistable switching (Notomi et al. 2005 [6]) and nonlinear
-# red shifts at microwatt powers (Uesugi et al. 2006 [7]: $Q\approx230\,000$, mode volume $\approx1.2$ cubic
-# wavelengths, nonlinear response from about 10 µW; their coupled-mode model includes two-photon absorption,
-# free-carrier absorption and dispersion, the thermo-optic effect and Kerr). We had access to the abstracts only
-# (the publisher's site blocks automated download); the numbers below use nothing else.
+# Two classic measurements on silicon photonic-crystal slab nanocavities (full texts read; every number below is
+# quoted from them):
 #
-# **Kerr alone.** For an ideal in-line cavity, Section 1.3 gives $P_0 = n^2V\omega_0/(4cn_2Q^2)$ and the smallest
-# bistable input power $8/(3\sqrt3)\,P_0$. With the Uesugi $Q$ and $V$ (read as $1.2(\lambda/n)^3$, the smaller
-# reading, which favours Kerr) and the silicon $n_2$ of this tutorial:
-
+# | | Notomi et al. 2005 [6] | Uesugi et al. 2006 [7] |
+# |---|---|---|
+# | Device | in-line cavity (input and output line-defect waveguides), $a = 420$ nm, $t = 200$ nm | double-heterostructure cavity side-coupled to one waveguide, light collected from the top |
+# | Q | mode A: loaded $Q_L = 33\,400$, $T = 40\,\%$, unloaded $Q_U = 9.0\times10^4$, at 1568.7 nm | $Q \approx 230\,000$ (FWHM at 4 µW); $Q_\mathrm{in} = 3.7\times10^5$, $Q_v = 6\times10^5$ |
+# | Mode volume | 0.102 µm³ (mode A, calculated) | $\approx1.2\,(\lambda/n)^3$; for TPA and Kerr $V_\mathrm{TPA} = V_\mathrm{Kerr} = 4.9\,(\lambda/n)^3 = 0.47$ µm³ |
+# | Powers | nonlinear from 10 µW, bistable from about 40 µW; hysteresis for detuning $> 60$ pm; at 180 pm the loop is 8 dB wide | asymmetric (red-shifted) lineshapes at 10, 28, 54 µW; no hysteresis measured (input chopped at about 1 kHz so that none persisted) |
+# | Timescales | switch-off (thermal relaxation) about 100 ns; incident switching energy about 4 pJ, switch-on energy at least about 11 pJ; critical slowing down near threshold | 0.5 ms pulses, long enough for thermal equilibrium; carrier recombination time 0.5 ns (model input) |
+# | Mechanism (authors) | thermal nonlinearity, primarily due to TPA (time-resolved measurements and rate equations); at 40 µW about 7 % of $P_\mathrm{in}$ is absorbed by TPA (280 fJ) against about 210 fJ of heat needed for the minimum detuning | CMT with TPA, FCA, carrier plasma dispersion, thermo-optic effect and Kerr: the total index change is dominated by the thermo-optic term (their Fig. 6), the absorption by TPA (their Fig. 5) |
+#
+# **Kerr alone, with their numbers.** The ideal in-line two-port of Section 1.3 gives $P_0 = n^2V_\mathrm{Kerr}
+# \omega_0/(4cn_2Q^2)$ and the smallest bistable input $8/(3\sqrt3)\,P_0$. Uesugi's own Kerr volume is
+# $V_\mathrm{Kerr} = 4.9\,(\lambda/n)^3$ (the abstract's 1.2 is the electromagnetic mode volume; an earlier version
+# of this section used it and was 4x too optimistic for Kerr):
 # %%
 import analyse  # noqa: E402
 
-k = analyse.kerr_only_scale_3d(2.3e5, 1.2)
-tau_u = 2 * 2.3e5 / (2 * np.pi * sim.C0 / 1.55e-6)
-print(f"Kerr-only P0 = {k['P0_W'] * 1e6:.1f} uW, cusp (minimum bistable input) = {k['P_cusp_W'] * 1e6:.1f} uW, "
-      f"photon lifetime tau = {tau_u * 1e9:.2f} ns")
+ue = analyse.kerr_only_scale_3d(2.3e5, 4.9, wavelength_m=1580.96e-9)
+ue_their_n2 = analyse.kerr_only_scale_3d(2.3e5, 4.9, wavelength_m=1580.96e-9, n2=4.5e-18)
+no = analyse.kerr_only_scale_3d(33400, 0.102e-18 / (1568.7e-9 / sim.N_SI) ** 3, wavelength_m=1568.7e-9)
+print(f"Uesugi (Q 2.3e5, V_Kerr 4.9 (lambda/n)^3): Kerr-only cusp {ue['P_cusp_W'] * 1e6:.0f} uW with n2 = 2.3e-18 m^2/W,"
+      f" {ue_their_n2['P_cusp_W'] * 1e6:.0f} uW with their n2 = 4.5e-18 m^2/W")
+print(f"Notomi (Q_L 33400, V 0.102 um^3 used as V_Kerr): Kerr-only cusp {no['P_cusp_W'] * 1e6:.0f} uW "
+      f"(measured bistability from ~40 uW)")
 print(f"Kerr shift per unit TPA damping rate (same overlap): 4 pi NFOM = {4 * np.pi * sim.NFOM:.2f}")
 
 # %% [markdown]
-# So at this $Q$ the Kerr effect alone would already act at the 10 µW scale: Kerr is *not* negligible. But in
-# silicon it never comes alone. With the same $|E|^4$ overlap, the Kerr frequency shift divided by the TPA damping
-# rate it brings along is $|\Delta\omega|/(\alpha_\mathrm{TPA}c/2n) = 2\omega n_2/(\beta c) = 4\pi\,\mathrm{NFOM}
-# \approx 3.8$ (derivation: $\Delta n = n_2 I$, $\alpha_\mathrm{TPA}=\beta I$); every absorbed photon pair leaves a
-# carrier pair that lives about a nanosecond (Lin et al. [4], Tutorial 3.12), comparable to $\tau$, and the
-# absorbed power heats the cavity, which integrates it over the much slower thermal response. Free carriers
-# blue-shift the resonance (Tutorial 3.12); Kerr and heat red-shift it. The observed CW shift is a red shift, so
-# carrier dispersion is not the dominant term; Kerr and heating remain, and the authors' model contains both.
-# Our model addresses the Kerr part exactly, and the carrier part in principle (`KerrMaterial(beta_tpa=...,
-# carrier_lifetime=...)` from Tutorial 3.12), but one nanosecond is already about $2\times10^5$ optical periods:
-# carrier and thermal dynamics belong in a CMT with FIT-extracted parameters (the workflow of this tutorial),
-# not in a time-domain sweep. Wakis has no thermal model.
+# Two caveats keep these as scale estimates: Uesugi's cavity is side-coupled with $Q_v < \infty$ (not our lossless
+# in-line two-port), and Notomi's 0.102 µm³ is an electromagnetic mode volume, not the $|E|^4$-weighted
+# $V_\mathrm{Kerr}$, which is larger (a factor of 4 for Uesugi's cavity), so the Notomi Kerr-only threshold is if
+# anything higher than printed. The verdict is the same for both experiments and matches their authors' own
+# analyses:
+#
+# * **Notomi 2005: thermal.** Instantaneous Kerr alone would need roughly 0.7 mW at the cusp, more than ten times
+#   the measured 40 µW; the 100 ns recovery is a thermal time, and the absorbed TPA energy matches the heat needed.
+# * **Uesugi 2006: thermal, fed by TPA.** Kerr alone would reach its cusp at a few tens of µW, i.e. it is *not*
+#   negligible at $Q\approx2.3\times10^5$, but the authors' CMT, with the same TPA that comes with Kerr in silicon
+#   ($|\Delta\omega_\mathrm{Kerr}|/(1/\tau_\mathrm{TPA}) = 4\pi\,\mathrm{NFOM}\approx3.8$ with our $n_2$, $\beta$), puts
+#   most of the red shift into heating, which reaches equilibrium within their 0.5 ms pulses.
+#   Free carriers blue-shift (Tutorial 3.12) and do not dominate in either experiment.
+#
+# **What our model can and cannot address.** FIT with `KerrMaterial` gives the instantaneous Kerr part exactly
+# and, with Tutorial 3.12's `beta_tpa` and `carrier_lifetime`, the TPA and free-carrier parts in principle. But
+# the measured switching is set by heat: 100 ns is about $2\times10^7$ optical periods and Wakis has no thermal
+# model, so neither measurement is a time-domain FIT problem. The workflow that does address them is the one of
+# this tutorial: extract $\omega_0$, $Q$ and the overlap volumes ($V_\mathrm{Kerr}$, $V_\mathrm{TPA}$, carrier
+# volume) from a linear FIT run of the real 3D cavity, then integrate a CMT with Kerr, TPA, FCA, carrier dispersion
+# and a thermal resistance as in Uesugi's Eq. (1)-(12). The thermal resistance (50 K/mW there) must come from a
+# heat model or a measurement.
 #
 # **Where Kerr bistability is the right model:** materials with a large nonlinear figure of merit (no TPA at the
 # operating wavelength, e.g. operation below the half-bandgap), and pulsed operation shorter than the carrier and
@@ -388,25 +501,22 @@ print(f"Kerr shift per unit TPA damping rate (same overlap): 4 pi NFOM = {4 * np
 # 1. **2D.** Rods are infinite along $z$, powers are per unit length, there is no out-of-plane loss. A slab adds a
 #    radiative $Q$ and turns the mode area into a volume; the CMT and the checks carry over.
 # 2. **Instantaneous Kerr only.** No TPA, free carriers, heating, or dispersion of $n_2$ (Section 8). The real
-#    field also generates a third harmonic ($\cos^3$ term), which this model radiates through the crystal; at the
-#    Kerr index changes used here ($\Delta\omega/\omega_0 \lesssim 0.3\,\%$) it is a small loss not included in
-#    the CMT.
-# 3. **Single-mode CMT and an upper-branch instability.** When the cavity sits on the upper branch for long
-#    enough, FIT shows dips and a lasting drop of $P_\mathrm{out}$ that the single-mode CMT does not have: in the
-#    90 $\tau$ sweep it starts at $P_\mathrm{in}\approx9.4\,P_0$ after about 85 $\tau$ (figure below), in the
-#    $\delta=-2$ run and in the mirrored $n_2<0$, $\delta=+3$ run near the down-switch (Section 6 figure); the
-#    30 $\tau$, $\delta=-3$ runs pass through before it develops. What we know: the cavity-centre probe changes
-#    smoothly through the dip, its spectrum shows no sideband above $10^{-4}$ of the pump within $\pm10\,\%$, and the
-#    third-harmonic line seen at $10^{-4}$ before the event falls below $10^{-6}$ after it. The linear spectrum also
-#    contains low-$Q$ ($Q\approx15$-30) resonances of the finite waveguide sections, one 1.2 % below $f_0$.
-#    Hypotheses: coupling to these external resonances, or a resonant third-harmonic channel. Not resolved here
-#    (open question); the claims of this tutorial use the 30 $\tau$ sweeps and the up-switch of the 90 $\tau$ sweep.
+#    field also generates a third harmonic ($\cos^3$ term), which this model radiates through the crystal: on the
+#    upper branch about 1 % of $P_\mathrm{in}$ at 11 cpw and 0.2 % at 16 cpw (Section 7b; not converged, $3\omega$
+#    is under-resolved), a loss not included in the CMT.
+# 3. **Single-mode CMT and the dark mode.** A y-odd cavity mode $2.8\times10^{-4}$ above the bright one, invisible
+#    from the ports, is driven parametrically once the bright mode is on the upper branch; from round-off it needs
+#    about 30 $\tau$ above $P_\mathrm{in}\approx6\,P_0$, after which the device sits in a symmetry-broken state with
+#    $P_\mathrm{out}$ 15 % lower (Section 7b). The single-mode CMT, and every claim of this tutorial except Section
+#    7b, holds only before that; a real device with fabrication disorder has a much larger seed than round-off and
+#    would break the symmetry sooner. The nonlinear-stage probe of the original runs sat on a node of the cavity
+#    mode; it now sits off axis.
 # 4. **Sweep rate.** A 30 $\tau$ sweep overshoots both turning points by about one $P_0$ (Section 7); compare
 #    with the time-domain CMT, not the steady S-curve, unless the sweep is 100x slower.
-# 5. **CMT approximations.** First-order perturbation, a frequency-independent coupling to the waveguides and a
-#    constant $Q$ while the resonance moves by several linewidths: together a few per cent in $P_0$ (the fitted
-#    $P_0$ is 3.0 % below the prediction at 23 cpw, 4.9 % at 11 cpw, while the directly measured $\kappa$ agrees
-#    within 1.0-1.6 %).
+# 5. **CMT approximations.** First-order perturbation and the detuning taken from the harmonic-inversion pole:
+#    together a few per cent in $P_0$ (the one-parameter fit is 3.0 % below the prediction at 23 cpw, 4.9 % at 11
+#    cpw). Section 7b splits this into the measured Kerr coefficient (1.0-1.6 % high) and the effective detuning at
+#    the drive (0.8-1.7 % smaller); with both, the loop agrees with the prediction within 0.5 %.
 # 6. **Calibration.** $P_\mathrm{in}$ comes from a linear straight-waveguide reference run with the same source,
 #    so the input region must stay linear (Kerr only near the cavity; the $|E|^4$ overlap outside is $2\times10^{-6}$).
 # 7. **Discrete material rule.** Rod edges are averaged arithmetically, exact for $E_z$ parallel to the walls; the
@@ -425,11 +535,15 @@ print(f"Kerr shift per unit TPA damping rate (same overlap): 4 pi NFOM = {4 * np
 # # cpw15 on c3-standard-4, main with --gpu on one L4
 # python run_batch.py <case> [--gpu]
 # python analyse.py        # data/summary.json
+# # Section 7b study: one job per run (python upper_branch.py <run>; runs: slow_diag, hold, hold_seed9, hold_seed5,
+# # hold_kerrcav, hold_long, hold_dt, hold_cpw15, modes) on c3-standard-4, then, with the raw outputs in <dir>:
+# python analyse_upper_branch.py <dir>   # data/upper_branch/
 # python make_figures.py   # figures/
 # ```
 #
 # Runtimes (Batch): about 2 h per 11-cpw case on c3-standard-4 (4 h with $\Delta t/2$, 5.4 h for the 90 $\tau$
-# sweep), 9 h for 16 cpw on c3-standard-4, 12.7 h for 23 cpw on one L4 (the GPU is latency-bound here: 12-16 ms
+# sweep), 9 h for 16 cpw on c3-standard-4 (Section 7b runs: 3.7-5.6 h each at 11 cpw, 8.1 h with $\Delta t/2$,
+# 10 h at 16 cpw, 30 min for the mode search), 12.7 h for 23 cpw on one L4 (the GPU is latency-bound here: 12-16 ms
 # per step at every grid size, so it only pays at the finest grid).
 
 # %% [markdown]
@@ -447,10 +561,10 @@ print(f"Kerr shift per unit TPA damping rate (same overlap): 4 pi NFOM = {4 * np
 #    *J. Opt. Soc. Am.* **47**, 244 (1957), doi:10.1364/JOSA.47.000244.
 # 6. M. Notomi, A. Shinya, S. Mitsugi, G. Kira, E. Kuramochi, T. Tanabe, "Optical bistable switching action of Si
 #    high-Q photonic-crystal nanocavities," *Opt. Express* **13**, 2678 (2005), doi:10.1364/OPEX.13.002678
-#    (abstract only).
+#    (open access; full text read).
 # 7. T. Uesugi, B.-S. Song, T. Asano, S. Noda, "Investigation of optical nonlinearities in an ultra-high-Q Si
 #    nanocavity in a two-dimensional photonic crystal slab," *Opt. Express* **14**, 377 (2006),
-#    doi:10.1364/OPEX.14.000377 (abstract only).
+#    doi:10.1364/OPEX.14.000377 (open access; full text read).
 # 8. M. F. Yanik, S. Fan, M. Soljačić, "High-contrast all-optical bistable switching in photonic crystal
 #    microcavities," *Appl. Phys. Lett.* **83**, 2739 (2003), doi:10.1063/1.1615835 (not consulted; further reading).
 # 9. J. Bravo-Abad, S. Fan, S. G. Johnson, J. D. Joannopoulos, M. Soljačić, "Modeling nonlinear optical phenomena

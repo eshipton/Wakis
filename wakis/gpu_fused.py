@@ -804,7 +804,8 @@ class FusedStep:
             for hook in self.post:
                 hook()
             return
-        if s.step_0:
+        if s.step_0:  # same first-step initialization as SolverFIT3D._one_step
+            s._set_ghosts_to_0()
             s.step_0 = False
             s._attrcleanup()
             if s.source_type == "direct" or s.use_conductivity:

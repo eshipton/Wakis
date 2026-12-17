@@ -283,6 +283,124 @@ def fig_slow(summary):
     plt.close(fig)
 
 
+def fig_upper_branch():
+    """Study: the upper-branch event is a y-symmetry-breaking instability of a dark cavity mode (data/upper_branch)."""
+    ub = DATA / "upper_branch"
+    diag = json.loads((ub / "diag.json").read_text())
+    z = lambda n: np.load(ub / f"diag_{n}.npz")  # noqa: E731
+    fig, ax = plt.subplots(2, 2, figsize=(11.5, 7.6))
+    # (a) the 90 tau sweep with the new monitors
+    d = z("slow_diag")
+    a = ax[0, 0]
+    a.plot(d["t_tau"], d["pin_P0"], color=C_ST, lw=1, label="$P_\\mathrm{in}$")
+    a.plot(d["t_tau"], d["pout_P0"], color=C_UP, lw=1.3, label="$P_\\mathrm{out}$, FIT")
+    a.plot(d["t_tau"], d["prefl_P0"], color=C_DN, lw=1.0, label="$P_\\mathrm{refl}$, FIT")
+    a.plot(d["t_tau"], d["cmt_P0"], "--", color=C_CMT, lw=1, label="single-mode CMT (no fit)")
+    te = diag["slow_diag"]["t_event_tau"]
+    a.axvline(te, color="k", lw=0.6, ls=":")
+    a.set_xlabel("time $t/\\tau$")
+    a.set_ylabel("power / $P_0$")
+    a.set_title("(a) 90 $\\tau$ sweep, $\\delta=-3$, 11 cpw: the event at "
+                f"{te:.0f} $\\tau$", fontsize=10)
+    a.legend(fontsize=7.5, loc="upper left")
+    # (b) y-odd energy fraction
+    a = ax[0, 1]
+    styles = [("hold", "hold (round-off seed)", C_UP, "-"), ("hold_seed9", "y-odd seed $10^{-9}$", "#5b8bd0", "-"),
+              ("hold_seed5", "y-odd seed $10^{-5}$", "#9bbbe6", "-"), ("hold_kerrcav", "Kerr only in cavity rods", "#d98c1f", "--"),
+              ("hold_long", "access waveguides +6 $a$", "#2a9d55", "--"), ("hold_dt", "$\\Delta t/2$", "#7a3fa0", ":"),
+              ("hold_cpw15", "16 cpw", C_DN, "-.")]
+    for n, lab, col, ls in styles:
+        if n in diag:
+            d = z(n)
+            a.semilogy(d["odd_t_tau"], np.maximum(d["odd_frac"], 1e-32), color=col, ls=ls, lw=1.1, label=lab)
+    h = diag["hold"]
+    tt = np.array([25.0, 45.0])
+    a.semilogy(tt, 1e-28 * np.exp(2 * h["odd_growth_per_tau"] * (tt - 25.0)), color="k", lw=0.8)
+    a.text(33, 1e-24, f"$e^{{2\\gamma t}}$, $\\gamma = {h['odd_growth_per_tau']:.2f}/\\tau$", fontsize=8)
+    st = diag.get("_seed_test", {})
+    if st:
+        a.text(56, 2e-31, "event shift vs round-off seed:\n" + "\n".join(
+            f"{k[5:]}: predicted {v['predicted_shift_tau']:.1f} $\\tau$, observed {v['observed_shift_tau']:.1f} $\\tau$"
+            for k, v in st.items()), fontsize=7.5)
+    a.set_ylim(1e-31, 3)
+    a.set_xlabel("time $t/\\tau$")
+    a.set_ylabel("y-odd share of $\\sum E_z^2$ in the cavity box")
+    a.set_title("(b) hold at 9.4 $P_0$: the y-odd field grows from round-off", fontsize=10)
+    a.legend(fontsize=7, loc="center right", bbox_to_anchor=(1.0, 0.5))
+    # (c) P_out of the hold variants
+    a = ax[1, 0]
+    for n, lab, col, ls in styles:
+        if n in diag and n not in ("hold_seed9",):
+            d = z(n)
+            a.plot(d["t_tau"], d["pout_P0"], color=col, ls=ls, lw=1.0, label=lab)
+    d = z("hold")
+    a.plot(d["t_tau"], d["cmt_P0"], color=C_CMT, ls="--", lw=0.9, label="single-mode CMT")
+    a.set_xlim(0, 135)
+    a.set_ylim(0, 5)
+    a.set_xlabel("time $t/\\tau$")
+    a.set_ylabel("$P_\\mathrm{out}$ / $P_0$")
+    r = diag["hold"]["pout_post_over_pre"]
+    a.set_title(f"(c) after the event $P_\\mathrm{{out}}$ settles at {r:.3f} of its upper-branch value", fontsize=10)
+    a.legend(fontsize=6.8, ncol=2, loc="lower center")
+    # (d) the cavity modes (linear, point-source pulses)
+    a = ax[1, 1]
+    md = diag["_modes"]
+    for par, col, mk in (("even", C_UP, "o"), ("odd", C_DN, "s")):
+        f, q = np.array(md[par]).T
+        m = (f > 0.350) & (f < 0.362)
+        a.semilogy(f[m], q[m], mk, color=col, ms=7, label=f"y-{par} modes")
+    lin = diag["hold"]
+    f_d = lin["f0_norm"] * (1 + lin["delta"] / (2 * lin["Q"]))
+    a.axvline(f_d, color="k", lw=0.8, ls="--")
+    a.text(f_d, 3e2, " drive $\\omega_d$", fontsize=8)
+    a.annotate("Q from a 12 $\\tau$ record:\nan estimate, not converged", (0.35603, 7.4e4), (0.3546, 1.2e5),
+               fontsize=7.5, arrowprops=dict(arrowstyle="->"))
+    a.set_xlim(0.3545, 0.3570)
+    a.set_ylim(1e2, 3e5)
+    a.set_xlabel("frequency [$c/a$]")
+    a.set_ylabel("$Q$ (harmonic inversion)")
+    a.set_title("(d) a dark y-odd mode 2.8e-4 above the bright one", fontsize=10)
+    a.legend(fontsize=8, loc="center right")
+    fig.tight_layout()
+    fig.savefig(FIG / "09_upper_branch_instability.png")
+    plt.close(fig)
+
+
+def fig_p0_gap():
+    """The few-per-cent P0 gap = Kerr coefficient (ring-down) + effective detuning at the drive (chi3 = 0 run)."""
+    g = json.loads((DATA / "upper_branch" / "gap.json").read_text())
+    runs = g["runs"]
+    names = [n for n in ("cpw10", "cpw15", "main") if n in runs]
+    cpw = np.array([runs[n]["cpw_si"] for n in names])
+    fig, ax = plt.subplots(1, 2, figsize=(10.5, 3.9))
+    a = ax[0]
+    a.plot(cpw, [runs[n]["P0_fit_over_pred_1p"] for n in names], "o-", color=C_DN, label="fit of $P_0$ ($\\delta=-3$ fixed)")
+    a.plot(cpw, [runs[n]["P0_fit_over_pred_2p"] for n in names], "s-", color=C_UP, label="fit of $P_0$ and $\\delta$")
+    a.plot(cpw, [runs[n]["inv_kappa_rd"] for n in names], "^--", color=C_CMT,
+           label="$\\kappa_\\mathrm{pred}/\\kappa_\\mathrm{FIT}$ (ring-down)")
+    if "dt_half" in runs:
+        a.plot(runs["dt_half"]["cpw_si"], runs["dt_half"]["P0_fit_over_pred_2p"], "x", color=C_UP, ms=8,
+               label="$\\Delta t/2$ (2-parameter)")
+    a.axhline(1.0, color=C_ST, lw=0.8)
+    a.set_xlabel("cells per wavelength in Si")
+    a.set_ylabel("$P_0$ / mode-volume prediction")
+    a.set_title("(a) the loop's $P_0$ against the prediction", fontsize=10)
+    a.legend(fontsize=7.5)
+    a = ax[1]
+    a.plot(cpw, [-runs[n]["delta_fit_2p"] for n in names], "s-", color=C_UP, label="$|\\delta|$ fitted to the loop")
+    c0 = g["chi3_zero"]
+    a.plot(runs["cpw10"]["cpw_si"], c0["delta_eff_abs"], "D", color=C_DN, ms=8, mfc="none",
+           label=f"$\\chi^{{(3)}}=0$ run: $T={c0['T_sym']:.4f}$ $\\Rightarrow|\\delta_\\mathrm{{eff}}|$")
+    a.axhline(3.0, color=C_ST, lw=0.8, label="$(\\omega_d-\\omega_0)\\tau$ from harminv")
+    a.set_xlabel("cells per wavelength in Si")
+    a.set_ylabel("effective detuning $|\\delta|$")
+    a.set_title("(b) the detuning the drive actually sees", fontsize=10)
+    a.legend(fontsize=7.5)
+    fig.tight_layout()
+    fig.savefig(FIG / "10_p0_gap.png")
+    plt.close(fig)
+
+
 def main():
     FIG.mkdir(exist_ok=True)
     case = run_batch.cases()["main"]
@@ -301,6 +419,10 @@ def main():
     fig_mutations(summary)
     if "slow" in summary and "cpw10" in summary:
         fig_slow(summary)
+    if (DATA / "upper_branch" / "diag.json").exists():
+        fig_upper_branch()
+    if (DATA / "upper_branch" / "gap.json").exists():
+        fig_p0_gap()
 
 
 if __name__ == "__main__":

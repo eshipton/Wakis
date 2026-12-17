@@ -243,3 +243,95 @@ def test_mirror_symmetry_and_sweep_rate_law(summary):
     assert ratio == pytest.approx(3 ** (2 / 3), rel=0.15)
     assert ratio == pytest.approx(cmt["cpw10"] / cmt["slow"], rel=0.10)
     assert abs(ratio / 3.0 - 1.0) > 0.15
+
+
+# ---------------------------------------------------------------------------------------------------------
+# 4. Upper-branch study (data/upper_branch, runs of 2026-12-16) and the P0 gap
+# ---------------------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def diag():
+    p = DATA / "upper_branch" / "diag.json"
+    if not p.exists():
+        pytest.skip("upper_branch/diag.json not committed")
+    return json.loads(p.read_text())
+
+
+HOLD_VARIANTS = ("hold", "hold_kerrcav", "hold_long", "hold_dt", "hold_cpw15")
+
+
+def test_upper_branch_event_is_y_symmetry_breaking(diag):
+    """In every hold run (11 cpw, Kerr only in the cavity rods, longer access waveguides, dt / 2, 16 cpw) the y-odd
+    share of the cavity-box field sits at the round-off floor (< 1e-26) until the up-switch, grows exponentially at
+    the same rate (within 15 % of the 11-cpw run) and reaches > 0.1 at the event; P_out then settles at 0.83-0.87 of
+    its upper-branch value. Mutation: a mechanism in the access sections or the waveguide-wall Kerr would have
+    removed or moved the event in hold_long / hold_kerrcav; a numerical one would have changed with dt or grid."""
+    g0 = diag["hold"]["odd_growth_per_tau"]
+    for n in HOLD_VARIANTS:
+        d = diag[n]
+        assert d["odd_frac_floor"] < 1e-26, n
+        assert d["odd_frac_max"] > 0.1, n
+        assert np.isfinite(d["t_event_tau"]) and d["pin_at_event_P0"] == pytest.approx(9.4, rel=1e-3), n
+        assert d["odd_growth_per_tau"] == pytest.approx(g0, rel=0.15), n
+        assert 0.83 < d["pout_post_over_pre"] < 0.87, n
+        assert d["post"]["odd_frac"] > 0.2 and d["pre"]["odd_frac"] < 1e-3, n
+    # the reflected power takes up what the output loses; sideways leakage stays below 1 % of P_in
+    h = diag["hold"]
+    d_out = h["pre"]["pout_P0"] - h["post"]["pout_P0"]
+    d_ref = h["post"]["prefl_P0"] - h["pre"]["prefl_P0"]
+    assert d_ref == pytest.approx(d_out, rel=0.1)
+    assert h["post"]["pside_P0"] < 0.01 * 9.4
+
+
+def test_upper_branch_seed_moves_the_event_by_log_seed_over_gamma(diag):
+    """A y-odd seed in the source moves the event earlier by ln(seed energy ratio) / (2 gamma) (pitchfork from
+    noise) within 1 tau. Mutation: an instability not seeded by the y-odd round-off would not move (shift 0, more
+    than 1 tau off for the 1e-5 seed)."""
+    for k, v in diag["_seed_test"].items():
+        assert v["observed_shift_tau"] == pytest.approx(v["predicted_shift_tau"], abs=1.0), k
+    assert diag["_seed_test"]["hold_seed5"]["predicted_shift_tau"] > 5.0
+
+
+def test_dark_y_odd_mode_next_to_the_bright_mode(diag):
+    """The linear point-source search finds one y-even mode near f_0 (the bright mode, Q ~ 781) and a y-odd mode
+    within 0.1 % above it with a Q more than 20x higher (dark: no overlap with the y-even waveguide mode)."""
+    f0 = diag["hold"]["f0_norm"]
+    ev = [(f, q) for f, q in diag["_modes"]["even"] if abs(f / f0 - 1) < 0.005]
+    od = [(f, q) for f, q in diag["_modes"]["odd"] if abs(f / f0 - 1) < 0.005]
+    assert len(ev) == 1 and ev[0][1] == pytest.approx(diag["hold"]["Q"], rel=0.01)
+    assert len(od) == 1 and 0 < od[0][0] / f0 - 1 < 1e-3 and od[0][1] > 20 * ev[0][1]
+
+
+def test_two_resonator_cmt_has_no_third_state(sim):
+    """Hypothesis (b) as a CMT: a Kerr mode coupled to a linear access resonator (Q 16, 1.2 % below, as in the
+    linear spectrum) still has at most three steady states (a cubic), and the time-domain model settles on one of
+    them. Mutation: dropping the access resonator (g = 0) gives a different upper-branch power, so the check is
+    sensitive to the coupling."""
+    import upper_branch as ub
+
+    for g in (0.0, 2.0, 5.0, 8.0):
+        n_max = max(len(r) for r in ub.two_resonator_steady(np.linspace(0.01, 12.0, 400), -3.0, g, -15.6, 49.0))
+        assert n_max <= 3
+    t = np.linspace(0.0, 150.0, 15001)
+    s = np.where(t < 30.0, 9.4 * t / 30.0, 9.4)
+    pb, _ = ub.two_resonator_dynamics(t, s, -3.0, 5.0, -15.6, 49.0)
+    roots = ub.two_resonator_steady(9.4, -3.0, 5.0, -15.6, 49.0)[0]
+    assert np.min(np.abs(roots - pb[-1])) < 1e-6
+    assert abs(pb[-1] - sim.cmt_steady(9.4, -3.0)[0].max()) > 0.1
+
+
+def test_p0_gap_is_kappa_plus_effective_detuning():
+    """Fitting P0 and delta to the 30-tau loops gives P0 / prediction = 1 / (kappa_FIT / kappa_pred) within 0.6 % at
+    every resolution (the ring-down measures kappa independently), and at 11 cpw the fitted |delta| equals the one
+    from the chi3 = 0 transmission at the drive within 0.005. Mutation: the one-parameter fit (delta fixed at -3)
+    misses 1 / kappa by more than 1.5 % at 11 cpw."""
+    p = DATA / "upper_branch" / "gap.json"
+    if not p.exists():
+        pytest.skip("gap.json not committed")
+    g = json.loads(p.read_text())
+    for n, r in g["runs"].items():
+        assert r["P0_fit_over_pred_2p"] == pytest.approx(r["inv_kappa_rd"], rel=0.006), n
+        assert r["rms_2p"] < r["rms_1p"], n
+    assert -g["runs"]["cpw10"]["delta_fit_2p"] == pytest.approx(g["chi3_zero"]["delta_eff_abs"], abs=0.005)
+    assert g["synthetic_cpw10"]["P0_fit_over_pred_1p"] == pytest.approx(g["synthetic_cpw10"]["measured_1p"], rel=0.005)
+    r = g["runs"]["cpw10"]
+    assert abs(r["P0_fit_over_pred_1p"] / r["inv_kappa_rd"] - 1.0) > 0.015

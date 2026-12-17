@@ -929,14 +929,26 @@ class SolverFIT3D(
             print("Re-Pre-computing ...")
         # Same assembly as __init__: the CSR layout (zeros dropped, index order) fixes the
         # summation order of the sparse matvec, so both paths must agree to stay bit-identical
+        # (on the GPU, __init__ scales the curl on the device with _scale_csr_lr_gpu).
+        on_gpu = (
+            self.use_gpu
+            and imported_cupyx
+            and self.scheme == "yee"
+            and not self.activate_cpml
+        )
+        scale_lr = (
+            (lambda M, dl, dr, dt: _scale_csr_lr_gpu(M, dl, dr, dt, cp, gpu_sparse_mat))
+            if on_gpu
+            else _scale_csr_lr
+        )
         if self.iDa.format == "dia" and self.iDmu.format == "dia":
-            self.tDsiDmuiDaC = _scale_csr_lr(
+            self.tDsiDmuiDaC = scale_lr(
                 self.C, self.iDa.data[0] * self.iDmu.data[0], self.Ds.data[0], self.dtype
             )
         else:
             self.tDsiDmuiDaC = self.iDa * self.iDmu * self.C * self.Ds
         if self.iDeps.format == "dia" and self.itDa.format == "dia":
-            self.itDaiDepsDstC = _scale_csr_lr(
+            self.itDaiDepsDstC = scale_lr(
                 self.C.conj().transpose(),
                 self.iDeps.data[0] * self.itDa.data[0],
                 self.tDs.data[0],
@@ -956,9 +968,11 @@ class SolverFIT3D(
         elif imported_mkl and not self.use_gpu and not self.activate_cpml:
             self.tDsiDmuiDaC = mkl_sparse_mat(self.tDsiDmuiDaC)
             self.itDaiDepsDstC = mkl_sparse_mat(self.itDaiDepsDstC)
-        elif self.use_gpu and imported_cupyx and not self.activate_cpml:
-            self.tDsiDmuiDaC = gpu_sparse_mat(self.tDsiDmuiDaC)
-            self.itDaiDepsDstC = gpu_sparse_mat(self.itDaiDepsDstC)
+        elif on_gpu:
+            if not isinstance(self.tDsiDmuiDaC, gpu_sparse_mat):
+                self.tDsiDmuiDaC = gpu_sparse_mat(self.tDsiDmuiDaC)
+            if not isinstance(self.itDaiDepsDstC, gpu_sparse_mat):
+                self.itDaiDepsDstC = gpu_sparse_mat(self.itDaiDepsDstC)
         self.step_0 = False
 
     def _apply_stl_materials(self):

@@ -1869,6 +1869,13 @@ for _ in range(40):
 print("GPU Gauss law relative residual:", gauss_residual(solver_gpu, [electrons_gpu]))
 ```
 
+**Changing materials on the GPU.** With `use_gpu=True` the material Fields `ieps`, `imu` and `sigma` live on the
+device. Write the change on the device (`solver.ieps.array[idx] = ...`, `solver.ieps[i, j, k, "z"] = ...` or
+`solver.ieps.fromarray(cupy_array)`) and call `solver.update_tensors("ieps" | "imu" | "sigma" | "all")` before
+time stepping, as on the CPU: the operators are rebuilt on the device with the layout of `__init__`
+(`tests/test_165_update_tensors_gpu.py` checks the fields against the CPU solver to 1e-12 relative, with PEC, CPML
+and `fused=True`). Rebuilding needs the setup matrices that the first time step releases, so call it before stepping.
+
 ### MPI and Multi-GPU Execution (`use_mpi=True`)
 
 When `GridFIT3D(..., use_mpi=True)` and `SolverFIT3D(..., use_mpi=True)` partition the domain into longitudinal $z$-slabs (requiring `Nz % size == 0`, `NZ // size >= 2`, and `shape=1` CIC splines), `ParticleSolver` automatically filters initial particles to each rank's owned slab $[z_{\text{own,min}}, z_{\text{own,max}})$, preallocates `capacity_headroom` (default `0.05` when `size > 1`), migrates slab-crossing particles after each step's current deposition, and performs additive Esirkepov guard-plane reductions across neighbouring ranks. On multi-GPU runs (`use_gpu=True`, `use_mpi=True`, `size > 1`), `particles_comm` selects between `"auto"` / `None` (uses GPU-to-GPU `"nccl"` when available and warns/falls back to `"mpi"` otherwise), explicit `"nccl"` (raises `RuntimeError` collectively if NCCL is unavailable), and pinned-host MPI staging (`"mpi"`); on single-rank runs (`size == 1`), `particles_comm` resolves to `"none"`:

@@ -712,7 +712,9 @@ def nonlinear_stage(case: Case, lin, ref, verbose=True):
     flux = np.empty(n_steps)
     pin = np.empty(n_steps)
     probe = np.empty(n_steps, np.float32)
-    ip, jp = pr.p_idx[0]
+    # off-axis probe: the defect-rod centre (p_idx[0]) is a node of the cavity mode (odd in x) and only sees the
+    # non-resonant background, ~sqrt(P_in) (runs of 2026-12-12; Tutorial 3.13 upper-branch study)
+    ip, jp = pr.p_idx[1]
     t0 = time.perf_counter()
     for n in range(n_steps):
         t = (n + 0.5) * dt
